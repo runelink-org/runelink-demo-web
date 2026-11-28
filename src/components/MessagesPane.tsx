@@ -57,6 +57,9 @@ import { messageScrollAtom, setScrollTop } from "@/lib/message-scroll-store";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageListItem } from "./messages/MessageListItem";
+import { TypingIndicator } from "./messages/TypingIndicator";
+import { ownedTextChannelRefOf } from "@/lib/runelink-store-utils";
+import { noteDraftChanged, noteMessageSent } from "@/lib/typing-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
@@ -505,6 +508,10 @@ export function MessagesPane({
       : (byChannelKey[selectedChannelKey] ?? EMPTY_COMPOSER)
   );
   const { draft, editing, sendError } = composer;
+  const textChannelRef = useMemo(
+    () => (selectedChannel ? ownedTextChannelRefOf(selectedChannel) : null),
+    [selectedChannel]
+  );
   const editingMessage = editing?.message ?? null;
   const isSending = composer.sending !== null;
   const replyTarget =
@@ -516,6 +523,9 @@ export function MessagesPane({
     if (selectedChannelKey !== null) {
       const nextDraft = input.value;
       const selection = readTextareaSelection(input);
+      if (textChannelRef !== null && nextDraft !== draft) {
+        noteDraftChanged(textChannelRef, nextDraft);
+      }
       updateChannel(selectedChannelKey, (state) =>
         state.draft === nextDraft &&
         sameTextareaSelection(state.selection, selection)
@@ -893,6 +903,9 @@ export function MessagesPane({
       onSendMessage(nextBody, replyTarget?.id ?? null).pipe(
         Effect.match({
           onSuccess: () => {
+            if (textChannelRef !== null) {
+              noteMessageSent(textChannelRef);
+            }
             updateChannel(selectedChannelKey, (state) =>
               state.sending === sending
                 ? {
@@ -1268,6 +1281,12 @@ export function MessagesPane({
                   <SendHorizonal className="size-4" />
                 </Button>
               </form>
+              {textChannelRef === null ? null : (
+                <TypingIndicator
+                  textChannelRef={textChannelRef}
+                  activeAccount={activeAccount}
+                />
+              )}
             </div>
           ) : null}
 
