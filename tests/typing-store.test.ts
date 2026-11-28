@@ -41,23 +41,23 @@ function typingIn(now: number) {
   );
 }
 
-it("typing lasts 30s after the last change to a draft", () => {
+it("typing lasts 10s after the last change to a draft", () => {
   typing.noteDraftChanged(general, "hi", 0);
-  assert.deepEqual(typingIn(29_999), [general]);
-  typing.noteDraftChanged(general, "hi there", 20_000);
-  assert.deepEqual(typingIn(49_999), [general]);
-  assert.deepEqual(typingIn(50_000), []);
+  assert.deepEqual(typingIn(9999), [general]);
+  typing.noteDraftChanged(general, "hi there", 5000);
+  assert.deepEqual(typingIn(14_999), [general]);
+  assert.deepEqual(typingIn(15_000), []);
 });
 
-it("clearing a draft ends typing 2s later, never later than before", () => {
+it("clearing a draft ends typing 5s later, never later than before", () => {
   typing.noteDraftChanged(general, "hi", 0);
-  typing.noteDraftChanged(general, "", 5000);
+  typing.noteDraftChanged(general, "", 2000);
   assert.deepEqual(typingIn(6999), [general]);
   assert.deepEqual(typingIn(7000), []);
   typing.noteDraftChanged(random, "hi", 0);
-  typing.noteDraftChanged(random, "", 29_000);
-  assert.deepEqual(typingIn(29_999), [random]);
-  assert.deepEqual(typingIn(30_000), []);
+  typing.noteDraftChanged(random, "", 8000);
+  assert.deepEqual(typingIn(9999), [random]);
+  assert.deepEqual(typingIn(10_000), []);
 });
 
 it("the latest channels are sent first", () => {
@@ -75,11 +75,11 @@ it("sending a message ends typing there", () => {
 
 it("forgetting ended typing keeps the rest and says when the next one ends", () => {
   typing.noteDraftChanged(general, "hi", 0);
-  typing.noteDraftChanged(random, "hi", 10_000);
-  assert.equal(typing.forgetEndedTyping(30_000), 40_000);
+  typing.noteDraftChanged(random, "hi", 5000);
+  assert.equal(typing.forgetEndedTyping(10_000), 15_000);
   assert.deepEqual(
     Object.keys(registry.get(typing.accountTypingAtom).typingByTextChannelKey),
     [resourceKey(random)]
   );
-  assert.equal(typing.forgetEndedTyping(40_000), null);
+  assert.equal(typing.forgetEndedTyping(15_000), null);
 });
