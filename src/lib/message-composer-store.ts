@@ -20,7 +20,7 @@ type MessageEditState = {
   error: string | null;
 };
 
-type ChannelComposerState = {
+export type ChannelComposerState = {
   focusedInput: "draft" | "edit";
   draft: string;
   selection: TextareaSelection | null;

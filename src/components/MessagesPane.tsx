@@ -1,10 +1,6 @@
 import { resourceKey } from "@runelink/sdk";
 import * as Arr from "effect/Array";
-import {
-  readTextareaSelection,
-  restoreTextareaSelection,
-  sameTextareaSelection,
-} from "@/lib/textarea-selection";
+import { restoreTextareaSelection } from "@/lib/textarea-selection";
 import { formatMessagePreview } from "@/lib/message-preview";
 import type {
   ActiveMessage,
@@ -29,7 +25,6 @@ import {
   ArrowLeft,
   Hash,
   PanelRight,
-  SendHorizonal,
   ServerCrash,
   Users,
   X,
@@ -38,7 +33,6 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Separator } from "@/components/ui/separator";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Tooltip,
   TooltipContent,
@@ -53,13 +47,15 @@ import {
   messageComposerAtom,
   updateComposer as updateChannel,
 } from "@/lib/message-composer-store";
+import type { ChannelComposerState } from "@/lib/message-composer-store";
 import { messageScrollAtom, setScrollTop } from "@/lib/message-scroll-store";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
+import { MessageComposerForm } from "./messages/MessageComposerForm";
 import { MessageListItem } from "./messages/MessageListItem";
 import { TypingIndicator } from "./messages/TypingIndicator";
 import { ownedTextChannelRefOf } from "@/lib/runelink-store-utils";
-import { noteDraftChanged, noteMessageSent } from "@/lib/typing-store";
+import { noteMessageSent } from "@/lib/typing-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
@@ -465,6 +461,21 @@ function ChannelHeader({
   );
 }
 
+// Select a primitive or an existing reference, never a new object, or the
+// component renders again on every change
+function useComposerValue<A>(
+  channelKey: ResourceKey<ServerChannelId> | null,
+  select: (state: ChannelComposerState) => A
+): A {
+  return useAtomValue(messageComposerAtom, (byChannelKey) =>
+    select(
+      channelKey === null
+        ? EMPTY_COMPOSER
+        : (byChannelKey[channelKey] ?? EMPTY_COMPOSER)
+    )
+  );
+}
+
 export function MessagesPane({
   selectedServer,
   selectedChannel,
@@ -502,38 +513,34 @@ export function MessagesPane({
   );
   const hasMembersPane = Boolean(membersPane);
   const isMembersPaneShown = hasMembersPane && isMembersPaneOpen;
-  const composer = useAtomValue(messageComposerAtom, (byChannelKey) =>
-    selectedChannelKey === null
-      ? EMPTY_COMPOSER
-      : (byChannelKey[selectedChannelKey] ?? EMPTY_COMPOSER)
+  const editingMessage = useComposerValue(
+    selectedChannelKey,
+    (state) => state.editing?.message ?? null
   );
-  const { draft, editing, sendError } = composer;
+  const focusedInput = useComposerValue(
+    selectedChannelKey,
+    (state) => state.focusedInput
+  );
+  const replyToId = useComposerValue(
+    selectedChannelKey,
+    (state) => state.replyTo
+  );
+  const isSending = useComposerValue(
+    selectedChannelKey,
+    (state) => state.sending !== null
+  );
+  const sendError = useComposerValue(
+    selectedChannelKey,
+    (state) => state.sendError
+  );
   const textChannelRef = useMemo(
     () => (selectedChannel ? ownedTextChannelRefOf(selectedChannel) : null),
     [selectedChannel]
   );
-  const editingMessage = editing?.message ?? null;
-  const isSending = composer.sending !== null;
   const replyTarget =
-    composer.replyTo != null && composer.replyTo !== ""
-      ? selectedMessages.find((message) => message.id === composer.replyTo)
+    replyToId != null && replyToId !== ""
+      ? selectedMessages.find((message) => message.id === replyToId)
       : undefined;
-
-  function updateDraft(input: HTMLTextAreaElement) {
-    if (selectedChannelKey !== null) {
-      const nextDraft = input.value;
-      const selection = readTextareaSelection(input);
-      if (textChannelRef !== null && nextDraft !== draft) {
-        noteDraftChanged(textChannelRef, nextDraft);
-      }
-      updateChannel(selectedChannelKey, (state) =>
-        state.draft === nextDraft &&
-        sameTextareaSelection(state.selection, selection)
-          ? state
-          : { ...state, draft: nextDraft, selection }
-      );
-    }
-  }
 
   function setEditing(message: ActiveMessage | null) {
     if (selectedChannelKey !== null) {
@@ -632,11 +639,8 @@ export function MessagesPane({
     targetMessageId,
   ]);
 
-  const isSendDisabled =
-    !canCompose ||
-    isSending ||
-    draft.trim().length === 0 ||
-    (replyTarget !== undefined && replyTarget.deleted_at !== null);
+  const isReplyDeleted =
+    replyTarget !== undefined && replyTarget.deleted_at !== null;
 
   const isAtBottom = useCallback((element: HTMLDivElement): boolean => {
     const threshold = 32;
@@ -708,7 +712,7 @@ export function MessagesPane({
     if (
       !canCompose ||
       isSending ||
-      (composer.focusedInput === "edit" && editingMessage)
+      (focusedInput === "edit" && editingMessage)
     ) {
       return;
     }
@@ -724,7 +728,7 @@ export function MessagesPane({
   }, [
     canCompose,
     isSending,
-    composer.focusedInput,
+    focusedInput,
     editingMessage,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Refocus the composer on channel navigation.
     selectedChannelKey,
@@ -871,11 +875,9 @@ export function MessagesPane({
   }
 
   async function handleSubmit() {
-    const nextBody = draft.trim();
-
-    if (!nextBody || !canCompose || selectedChannelKey === null || isSending) {
-      return;
-    }
+    if (!canCompose || selectedChannelKey === null || isSending) return;
+    const nextBody = getComposer(selectedChannelKey).draft.trim();
+    if (!nextBody) return;
 
     if (replyTarget && replyTarget.deleted_at !== null) {
       setSendError(
@@ -941,7 +943,7 @@ export function MessagesPane({
       !event.ctrlKey &&
       !event.metaKey &&
       !event.nativeEvent.isComposing &&
-      draft === "" &&
+      event.currentTarget.value === "" &&
       !editingMessage
     ) {
       const latest = Arr.reverse(selectedMessages).find(
@@ -1248,45 +1250,18 @@ export function MessagesPane({
                   </Button>
                 </div>
               ) : null}
-              <form
-                className="flex items-end gap-3 rounded-3xl bg-muted/55 px-4 py-3 transition-colors focus-within:bg-muted/70"
+              <MessageComposerForm
+                channel={selectedChannel}
+                textChannelRef={textChannelRef}
+                textareaRef={textareaRef}
+                height={composerHeight}
+                isSending={isSending}
+                isReplyDeleted={isReplyDeleted}
+                onKeyDown={(event) => {
+                  void handleKeyDown(event);
+                }}
                 onSubmit={handleFormSubmit}
-              >
-                <Textarea
-                  ref={textareaRef}
-                  value={draft}
-                  onChange={(event) => {
-                    updateDraft(event.currentTarget);
-                  }}
-                  onFocus={() => {
-                    if (selectedChannelKey === null) return;
-                    updateChannel(selectedChannelKey, (state) =>
-                      state.focusedInput === "draft"
-                        ? state
-                        : { ...state, focusedInput: "draft" }
-                    );
-                  }}
-                  onSelect={(event) => {
-                    updateDraft(event.currentTarget);
-                  }}
-                  onKeyDown={(event) => {
-                    void handleKeyDown(event);
-                  }}
-                  placeholder={`Message #${selectedChannel.title}`}
-                  className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-                  style={{ height: `${composerHeight}px` }}
-                  disabled={isSending}
-                />
-                <Button
-                  type="submit"
-                  size="icon"
-                  className="mb-0.5 size-10 rounded-2xl sm:hidden"
-                  disabled={isSendDisabled}
-                  aria-label={isSending ? "Sending message" : "Send message"}
-                >
-                  <SendHorizonal className="size-4" />
-                </Button>
-              </form>
+              />
             </div>
           ) : null}
 
