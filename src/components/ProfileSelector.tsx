@@ -15,6 +15,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
+import { PRESENCE_STATUS_DISPLAY } from "@/components/members/member-display";
+import { usePresenceStatus } from "@/components/members/use-presence-status";
+import { PresenceStatusSubmenu } from "@/components/PresenceStatusSubmenu";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +42,7 @@ import {
   selectAccount as openAccount,
 } from "@/lib/auth-store";
 import { connectionAtom } from "@/lib/runelink-session";
+import { cn } from "@/lib/utils";
 
 type ProfileSelectorProps = {
   isAuthScreenOpen: boolean;
@@ -190,6 +194,9 @@ export function ProfileSelector({
               aria-hidden
             />
           ) : null}
+          {activeAccount ? (
+            <AccountPresenceStatus account={activeAccount} />
+          ) : null}
         </DropdownMenuTrigger>
 
         <DropdownMenuContent
@@ -230,6 +237,8 @@ export function ProfileSelector({
                 </div>
               </DropdownMenuItem>
             ) : null}
+
+            <PresenceStatusSubmenu />
           </DropdownMenuGroup>
 
           <DropdownMenuSeparator />
@@ -308,6 +317,28 @@ export function ProfileSelector({
         }}
       />
     </>
+  );
+}
+
+// The account's own status, in the corner like the members pane shows it
+function AccountPresenceStatus({ account }: { account: UserRef }) {
+  const isSupported = useAtomValue(
+    connectionAtom,
+    (state) =>
+      !state.capabilityIssues.some(
+        (issue) => issue.capability === "presence.status"
+      )
+  );
+  const status = PRESENCE_STATUS_DISPLAY[usePresenceStatus(account)];
+  if (!isSupported) return null;
+  return (
+    <span
+      role="img"
+      aria-label={status.label}
+      className="bg-sidebar absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full"
+    >
+      <status.Icon className={cn("size-3.5", status.className)} />
+    </span>
   );
 }
 
