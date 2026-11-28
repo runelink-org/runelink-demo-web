@@ -14,9 +14,9 @@ import {
 
 // How long the account keeps typing in a channel after its last change to the
 // draft there, wherever it navigates meanwhile
-const DRAFT_TYPING_MS = 30_000;
+const DRAFT_TYPING_MS = 10_000;
 // How long it keeps typing after clearing the draft, in case it starts again
-const CLEARED_TYPING_MS = 2000;
+const CLEARED_TYPING_MS = 5000;
 
 type TypingState = {
   // Who is typing in each text channel, as its host last said, which may

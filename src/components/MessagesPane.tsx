@@ -320,7 +320,7 @@ function MessageList({
         ref={scrollContainerRef}
         data-message-scroll
         onScroll={onScroll}
-        className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 py-5 sm:px-6"
+        className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 pt-5 pb-6 sm:px-6"
       >
         {activeMessages.map((message, index) => {
           const authorName = message.author?.name ?? "Unknown user";
@@ -1206,7 +1206,13 @@ export function MessagesPane({
           {renderConversation()}
 
           {canCompose ? (
-            <div className="border-t border-border/70 bg-background px-4 py-2 sm:px-6">
+            <div className="relative border-t border-border/70 bg-background px-4 py-2 sm:px-6">
+              {textChannelRef === null ? null : (
+                <TypingIndicator
+                  textChannelRef={textChannelRef}
+                  activeAccount={activeAccount}
+                />
+              )}
               <button
                 type="button"
                 className="group mb-1 flex h-2 w-full cursor-row-resize items-start justify-center"
@@ -1281,12 +1287,6 @@ export function MessagesPane({
                   <SendHorizonal className="size-4" />
                 </Button>
               </form>
-              {textChannelRef === null ? null : (
-                <TypingIndicator
-                  textChannelRef={textChannelRef}
-                  activeAccount={activeAccount}
-                />
-              )}
             </div>
           ) : null}
 
