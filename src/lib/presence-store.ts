@@ -6,19 +6,10 @@ import type {
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { sameUserRef } from "@/lib/account-storage";
-import {
-  appAtomRegistry,
-  getState,
-  setState,
-  stateAtom,
-} from "@/lib/atom-registry";
-import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import { omitRecordKey } from "@/lib/record";
-import { connectionAtom, request } from "@/lib/runelink-session";
-import {
-  bindStoreToActiveAccount,
-  userRefKey,
-} from "@/lib/runelink-store-utils";
+import { request } from "@/lib/runelink-session";
+import { bindStoreToSocket, userRefKey } from "@/lib/runelink-store-utils";
 
 /** What the app shows for a user, including the connected account's own
  * chosen status. */
@@ -82,27 +73,5 @@ function reset(): void {
   setState(presenceAtom, initialState);
 }
 
-// Statuses belong to the socket rather than the account. Hosts send a socket
-// every status it should know as soon as it authenticates, which can be before
-// the reply, so statuses from an earlier socket are dropped before
-// authenticating again. Only a change of status drops them, since other writes
-// to the connection can come while it is still authenticating.
-let previousConnectionStatus = getState(connectionAtom).status;
-appAtomRegistry.subscribe(connectionAtom, ({ status }) => {
-  if (status !== previousConnectionStatus && status !== "connected") {
-    reset();
-  }
-  previousConnectionStatus = status;
-});
-
-// A login saves its account only after the socket authenticated, which keeps
-// the statuses its host already sent. Switching to another account drops them
-// while the old socket is still open.
-bindStoreToActiveAccount(() => {
-  const { connectedAccount } = getState(connectionAtom);
-  if (
-    !sameUserRef(connectedAccount, authAtom.pipe(getState, getActiveAccount))
-  ) {
-    reset();
-  }
-});
+// Statuses belong to the socket rather than the account.
+bindStoreToSocket(reset);

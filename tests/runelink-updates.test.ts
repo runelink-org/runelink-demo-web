@@ -5,6 +5,7 @@ import type * as MembershipsStoreModule from "../src/lib/memberships-store.ts";
 import type * as MessagesStoreModule from "../src/lib/messages-store.ts";
 import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as ServersStoreModule from "../src/lib/servers-store.ts";
+import type * as TypingStoreModule from "../src/lib/typing-store.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
 import { resourceKey } from "@runelink/sdk";
@@ -24,6 +25,7 @@ let memberships: typeof MembershipsStoreModule;
 let messages: typeof MessagesStoreModule;
 let updates: typeof RunelinkUpdatesModule;
 let servers: typeof ServersStoreModule;
+let typing: typeof TypingStoreModule;
 
 // Two servers on different hosts with the same IDs throughout
 const serverId = fixtures.serverId(fixtures.uuid(1));
@@ -113,6 +115,7 @@ beforeAll(() =>
     updates = yield* Effect.promise(
       () => import("../src/lib/runelink-updates.ts")
     );
+    typing = yield* Effect.promise(() => import("../src/lib/typing-store.ts"));
   })
 );
 
@@ -122,6 +125,7 @@ afterAll(() => {
 
 beforeEach(() => {
   registry.set(composer.messageComposerAtom, {});
+  registry.set(typing.typingAtom, { userRefsByTextChannelKey: {} });
   const entries = <T>(value: (host: Host) => T) =>
     Object.fromEntries(hosts.map((host) => [serverKey(host), value(host)]));
   registry.set(servers.serversAtom, {
@@ -228,4 +232,45 @@ it("deleting a message closes only its own host's edit", () => {
   updates.handleRunelinkUpdate({ type: "message_upserted", data: deleted });
   assert.equal(composer.getComposer(resourceKey(channel(a))).editing, null);
   assert.notEqual(composer.getComposer(resourceKey(channel(b))).editing, null);
+});
+
+it("only a new message hides its author's typing", () => {
+  const textChannelRef = { host: a, id: textChannelId };
+  const author = { name: bob.name, host: bob.host };
+  const other = { name: "carol", host: b };
+  const typingUsers = () =>
+    registry.get(typing.typingAtom).userRefsByTextChannelKey[textChannelKey(a)];
+  typing.applyChannelTyping({
+    text_channel_ref: textChannelRef,
+    user_refs: [author, other],
+  });
+  // The host sends a save without changes like the message it saved.
+  updates.handleRunelinkUpdate({
+    type: "message_upserted",
+    data: { ...message(a), author: bob },
+  });
+  assert.deepEqual(typingUsers(), [author, other]);
+  updates.handleRunelinkUpdate({
+    type: "message_upserted",
+    data: {
+      ...message(a, "new"),
+      id: fixtures.messageId(fixtures.uuid(5)),
+      author: bob,
+      created_at: "2026-11-27T12:00:01Z",
+      updated_at: "2026-11-27T12:00:01Z",
+    },
+  });
+  assert.deepEqual(typingUsers(), [other]);
+});
+
+it("leaving a server forgets who is typing in its channels", () => {
+  typing.applyChannelTyping({
+    text_channel_ref: { host: a, id: textChannelId },
+    user_refs: [{ name: bob.name, host: bob.host }],
+  });
+  updates.removeServerState({ host: a, id: serverId });
+  assert.deepEqual(
+    registry.get(typing.typingAtom).userRefsByTextChannelKey,
+    {}
+  );
 });

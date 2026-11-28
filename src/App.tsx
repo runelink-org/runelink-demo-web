@@ -69,6 +69,7 @@ import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import { runFork, runPromise, startApp } from "@/lib/runtime";
+import { startTypingSender } from "@/lib/typing-sender";
 import {
   createServer,
   fetchServers,
@@ -265,6 +266,7 @@ export function App() {
   }, [activeAccount, isSignedIn, navigate, route]);
 
   useEffect(() => {
+    startTypingSender();
     startApp((message) => {
       toast(message);
     });

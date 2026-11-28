@@ -17,6 +17,7 @@ import {
   getActiveAccount,
   getActiveAccountAuth,
 } from "@/lib/auth-store";
+import { connectionAtom } from "@/lib/runelink-session";
 
 export type TargetHost = Host | null;
 
@@ -66,6 +67,35 @@ export function bindStoreToActiveAccount(reset: () => void): () => void {
     previousHasAuth = nextHasAuth;
 
     if (accountChanged || authChanged) {
+      reset();
+    }
+  });
+}
+
+/** Resets state that belongs to the socket rather than the account.
+ *
+ * Hosts send a socket what it should know as soon as it authenticates, which
+ * can be before the reply to its authentication request, so state from an
+ * earlier socket is dropped before authenticating again. Only a change of
+ * status drops it, since other writes to the connection can come while it is
+ * still authenticating.
+ *
+ * A login saves its account only after the socket authenticated, which keeps
+ * what its host already sent. Switching to another account drops it while the
+ * old socket is still open. */
+export function bindStoreToSocket(reset: () => void): void {
+  let previousStatus = getState(connectionAtom).status;
+  appAtomRegistry.subscribe(connectionAtom, ({ status }) => {
+    if (status !== previousStatus && status !== "connected") {
+      reset();
+    }
+    previousStatus = status;
+  });
+  bindStoreToActiveAccount(() => {
+    const { connectedAccount } = getState(connectionAtom);
+    if (
+      !sameUserRef(connectedAccount, authAtom.pipe(getState, getActiveAccount))
+    ) {
       reset();
     }
   });

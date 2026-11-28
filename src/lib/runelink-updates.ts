@@ -48,6 +48,11 @@ import {
   ownedTextChannelRefOf,
 } from "@/lib/runelink-store-utils";
 import { debugRunelink } from "@/lib/runelink-debug";
+import {
+  applyChannelTyping,
+  applyMessageSent,
+  forgetChannelTyping,
+} from "@/lib/typing-store";
 import { serversAtom } from "@/lib/servers-store";
 import { usersAtom } from "@/lib/users-store";
 
@@ -86,6 +91,7 @@ function getKnownTextChannelKeysForServer(
 function removeMessageState(
   deletedTextChannelKeys: ResourceKey<TextChannelId>[]
 ): void {
+  forgetChannelTyping(deletedTextChannelKeys);
   setState(messagesAtom, (state) => ({
     hasFetchedByTextChannelKey: omitRecordKeys(
       state.hasFetchedByTextChannelKey,
@@ -349,8 +355,21 @@ export function removeChannelState(
 function handleMessageUpsert(message: Message): void {
   captureChannelNavigationUpdate(message);
   const textChannelKey = resourceKey(textChannelRefOf(message));
-  if (!(textChannelKey in getState(messagesAtom).messagesByTextChannelKey)) {
-    return;
+  const loadedMessages: readonly Message[] | undefined =
+    getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
+  if (loadedMessages === undefined) return;
+  // Only a message newer than every loaded one is new: edits, deletions, and
+  // saves without changes are of older messages. In channels that aren't
+  // loaded, the author's own client ends their typing soon after.
+  const latest = loadedMessages.at(-1);
+  if (
+    message.author !== null &&
+    message.edited_at === null &&
+    message.deleted_at === null &&
+    (latest === undefined ||
+      Date.parse(latest.created_at) < Date.parse(message.created_at))
+  ) {
+    applyMessageSent(textChannelRefOf(message), message.author);
   }
 
   setState(messagesAtom, (state) => ({
@@ -420,6 +439,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "chosen_presence_status_updated": {
       applyChosenPresenceStatus(update.data.status);
+      break;
+    }
+    case "presence_typing_updated": {
+      applyChannelTyping(update.data);
       break;
     }
   }
