@@ -49,6 +49,7 @@ import {
 } from "@/lib/message-composer-store";
 import type { ChannelComposerState } from "@/lib/message-composer-store";
 import { messageScrollAtom, setScrollTop } from "@/lib/message-scroll-store";
+import { getState } from "@/lib/atom-registry";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageComposerForm } from "./messages/MessageComposerForm";
@@ -588,7 +589,6 @@ export function MessagesPane({
   const previousMessageCountRef = useRef(0);
   const wasAtBottomRef = useRef(true);
   const lastKnownScrollTopRef = useRef(0);
-  const scrollTopByChannelKey = useAtomValue(messageScrollAtom);
 
   const canCompose =
     Boolean(selectedServer) &&
@@ -808,7 +808,9 @@ export function MessagesPane({
             `#${CSS.escape(`message-${targetMessageId}`)}`
           )
         : null;
-    const savedScrollTop = scrollTopByChannelKey[selectedChannelKey];
+    // Read here rather than followed, since saving it on every scroll would
+    // otherwise render all the messages again
+    const savedScrollTop = getState(messageScrollAtom)[selectedChannelKey];
     if (target && element.contains(target)) {
       element.scrollTo({
         top:
