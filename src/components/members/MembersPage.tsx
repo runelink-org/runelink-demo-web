@@ -2,17 +2,13 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
-type ServerMembersPageProps = {
-  serverTitle: string;
+type MembersPageProps = {
+  subtitle: string;
   children: ReactNode;
   onBack: () => void;
 };
 
-export function ServerMembersPage({
-  serverTitle,
-  onBack,
-  children,
-}: ServerMembersPageProps) {
+export function MembersPage({ subtitle, onBack, children }: MembersPageProps) {
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <header className="border-b border-border/70 bg-background/80 px-4 py-4 backdrop-blur">
@@ -31,9 +27,7 @@ export function ServerMembersPage({
             <h1 className="truncate text-xl font-semibold text-foreground">
               Members
             </h1>
-            <p className="truncate text-sm text-muted-foreground">
-              {serverTitle}
-            </p>
+            <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
           </div>
         </div>
       </header>

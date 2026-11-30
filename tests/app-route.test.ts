@@ -99,3 +99,21 @@ it("percent-encoded server IDs decode before validation", () => {
     { screen: "server", serverRef }
   );
 });
+
+it("DM routes name the DM channel's host and keep message links", () => {
+  const dmChannelRef = fixtures.dmChannelRef({
+    host: "localhost:7001",
+    id: fixtures.uuid(4),
+  });
+  const path = `/dms/${encodeURIComponent(dmChannelRef.host)}/${dmChannelRef.id}`;
+  const route = { screen: "dm" as const, dmChannelRef, messageId };
+  const url = new URL(getAppRoutePath(route), "https://app.runelink.chat");
+  assert.equal(url.pathname, path);
+  assert.deepEqual(parseAppRoute(url.pathname, url.search), route);
+  assert.deepEqual(parseAppRoute(`${path}/members`), {
+    screen: "dm-members",
+    dmChannelRef,
+  });
+  assert.deepEqual(parseAppRoute("/dms"), { screen: "dms" });
+  assert.equal(parseAppRoute(`/dms/localhost/not-a-uuid`), null);
+});

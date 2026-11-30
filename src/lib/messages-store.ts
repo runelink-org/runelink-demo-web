@@ -17,11 +17,20 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
-import { getState, setState, stateAtom } from "@/lib/atom-registry";
+import {
+  appAtomRegistry,
+  getState,
+  setState,
+  stateAtom,
+} from "@/lib/atom-registry";
+import { messageComposerAtom } from "@/lib/message-composer-store";
+import { messageScrollAtom } from "@/lib/message-scroll-store";
+import { omitRecordKeys } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { request } from "@/lib/runelink-session";
 import type { RequestFailure, RunelinkSession } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import { forgetChannelTyping } from "@/lib/typing-store";
 
 type MessagesState = {
   messagesByTextChannelKey: Record<
@@ -204,6 +213,37 @@ export const deleteMessage = Effect.fn("Messages.delete")(function* (
 
   storeMessages(resourceKey(textChannelRefOf(message)), [reply.data]);
 });
+
+/** Removes everything loaded for text channels that are gone. */
+export function removeTextChannelState(
+  textChannelKeys: readonly ResourceKey<TextChannelId>[]
+): void {
+  forgetChannelTyping(textChannelKeys);
+  setState(messagesAtom, (state) => ({
+    hasFetchedByTextChannelKey: omitRecordKeys(
+      state.hasFetchedByTextChannelKey,
+      textChannelKeys
+    ),
+    messagesByTextChannelKey: omitRecordKeys(
+      state.messagesByTextChannelKey,
+      textChannelKeys
+    ),
+    isLoadingByTextChannelKey: omitRecordKeys(
+      state.isLoadingByTextChannelKey,
+      textChannelKeys
+    ),
+    errorByTextChannelKey: omitRecordKeys(
+      state.errorByTextChannelKey,
+      textChannelKeys
+    ),
+  }));
+  appAtomRegistry.update(messageComposerAtom, (byKey) =>
+    omitRecordKeys(byKey, textChannelKeys)
+  );
+  appAtomRegistry.update(messageScrollAtom, (byKey) =>
+    omitRecordKeys(byKey, textChannelKeys)
+  );
+}
 
 export function resetMessages(): void {
   cancelChannelNavigationPrefetch();

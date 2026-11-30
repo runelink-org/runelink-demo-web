@@ -4,6 +4,8 @@ import { compareResourceVersions } from "./resource-version";
 import { mergeMessages } from "./message-cache";
 import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
+  DmChannel,
+  DmChannelRef,
   FullServerMembership,
   Message,
   ResourceKey,
@@ -21,6 +23,18 @@ import { getState, setState } from "@/lib/atom-registry";
 import { isDeletingAccount } from "@/lib/account-deletion";
 import { channelsAtom } from "@/lib/channel-state";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { sameUserRef } from "@/lib/account-storage";
+import {
+  applyDmChannelUpsert,
+  applyDmMemberRemoved,
+  applyDmMembershipUpsert,
+  dmChannelsAtom,
+  findDmMembership,
+  isLeavingDmChannel,
+  markDmMembershipsStale,
+  removeDmChannelState,
+} from "@/lib/dm-channels-store";
+import { dmChannelName } from "@/lib/dm-display";
 import {
   applyChannelUpserts,
   removeChannelFromCaches,
@@ -35,7 +49,11 @@ import {
 } from "@/lib/membership-utils";
 import { isDeletingMembership, membershipsAtom } from "@/lib/memberships-store";
 import { closeMessageEdit } from "@/lib/message-composer-store";
-import { isDeletingMessage, messagesAtom } from "@/lib/messages-store";
+import {
+  isDeletingMessage,
+  messagesAtom,
+  removeTextChannelState,
+} from "@/lib/messages-store";
 import { navigationAtom } from "@/lib/navigation-store";
 import {
   applyChosenPresenceStatus,
@@ -48,11 +66,7 @@ import {
   ownedTextChannelRefOf,
 } from "@/lib/runelink-store-utils";
 import { debugRunelink } from "@/lib/runelink-debug";
-import {
-  applyChannelTyping,
-  applyMessageSent,
-  forgetChannelTyping,
-} from "@/lib/typing-store";
+import { applyChannelTyping, applyMessageSent } from "@/lib/typing-store";
 import { serversAtom } from "@/lib/servers-store";
 import { usersAtom } from "@/lib/users-store";
 
@@ -88,30 +102,6 @@ function getKnownTextChannelKeysForServer(
   ];
 }
 
-function removeMessageState(
-  deletedTextChannelKeys: ResourceKey<TextChannelId>[]
-): void {
-  forgetChannelTyping(deletedTextChannelKeys);
-  setState(messagesAtom, (state) => ({
-    hasFetchedByTextChannelKey: omitRecordKeys(
-      state.hasFetchedByTextChannelKey,
-      deletedTextChannelKeys
-    ),
-    messagesByTextChannelKey: omitRecordKeys(
-      state.messagesByTextChannelKey,
-      deletedTextChannelKeys
-    ),
-    isLoadingByTextChannelKey: omitRecordKeys(
-      state.isLoadingByTextChannelKey,
-      deletedTextChannelKeys
-    ),
-    errorByTextChannelKey: omitRecordKeys(
-      state.errorByTextChannelKey,
-      deletedTextChannelKeys
-    ),
-  }));
-}
-
 /**
  * Removes a server and everything loaded for it. Deleting it does this on the
  * reply, so that the update, which may come later, has nothing left to do.
@@ -135,7 +125,7 @@ export function removeServerState(serverRef: ServerRef): void {
       serverKey
     ),
   }));
-  removeMessageState(deletedTextChannelKeys);
+  removeTextChannelState(deletedTextChannelKeys);
   setState(channelsAtom, (state) => ({
     channelsByServerKey: omitRecordKey(state.channelsByServerKey, serverKey),
     channelByKey: omitRecordKeys(
@@ -159,6 +149,47 @@ export function removeServerState(serverRef: ServerRef): void {
       serverKey
     ),
   }));
+}
+
+function handleDmChannelUpsert(dmChannel: DmChannel): void {
+  const { memberships } = getState(dmChannelsAtom);
+  if (
+    memberships !== null &&
+    findDmMembership(memberships, dmChannel) === undefined
+  ) {
+    // A new DM channel's other members only receive the channel, so its
+    // membership is listed again
+    markDmMembershipsStale();
+    return;
+  }
+  applyDmChannelUpsert(dmChannel);
+}
+
+function handleDmMembershipDeleted(
+  dmChannelRef: DmChannelRef,
+  userRef: UserRef
+): void {
+  const activeAccount = authAtom.pipe(getState, getActiveAccount);
+  if (!sameUserRef(activeAccount, userRef)) {
+    applyDmMemberRemoved(dmChannelRef, userRef);
+    return;
+  }
+
+  const membership = findDmMembership(
+    getState(dmChannelsAtom).memberships,
+    dmChannelRef
+  );
+  // Also while the DMs load, whose reply may predate this
+  removeDmChannelState(dmChannelRef);
+  if (
+    membership &&
+    !isLeavingDmChannel(dmChannelRef, userRef) &&
+    !isDeletingAccount(userRef)
+  ) {
+    notify?.(
+      `You're no longer in ${dmChannelName(membership.dm_channel, userRef)}.`
+    );
+  }
 }
 
 function handleUserUpsert(user: User): void {
@@ -338,7 +369,7 @@ export function removeChannelState(
     );
   const textChannelRef = channel && ownedTextChannelRefOf(channel);
   if (textChannelRef) {
-    removeMessageState([resourceKey(textChannelRef)]);
+    removeTextChannelState([resourceKey(textChannelRef)]);
   }
   removeChannelFromCaches(serverRef, channelId);
   setState(navigationAtom, (state) => ({
@@ -431,6 +462,25 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "message_upserted": {
       handleMessageUpsert(update.data);
+      break;
+    }
+    case "dm_channel_upserted": {
+      handleDmChannelUpsert(update.data);
+      break;
+    }
+    case "dm_channel_deleted": {
+      removeDmChannelState(update.data.dm_channel_ref);
+      break;
+    }
+    case "dm_membership_upserted": {
+      applyDmMembershipUpsert(update.data);
+      break;
+    }
+    case "dm_membership_deleted": {
+      handleDmMembershipDeleted(
+        update.data.dm_channel_ref,
+        update.data.user_ref
+      );
       break;
     }
     case "presence_status_updated": {

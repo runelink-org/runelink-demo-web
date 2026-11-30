@@ -13,14 +13,17 @@ import type {
 } from "@runelink/sdk";
 import { Layers3, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { toast } from "sonner";
 import { ProfileSelector } from "@/components/ProfileSelector";
 import { AddServerMenu } from "@/components/sidebar/AddServerMenu";
 import { CreateChannelDialog } from "@/components/sidebar/CreateChannelDialog";
 import type { CreateChannelRequest } from "@/components/sidebar/CreateChannelDialog";
 import { ChannelSection } from "@/components/sidebar/ChannelSection";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
-import { LeaveServerDialog } from "@/components/sidebar/LeaveServerDialog";
+import { DmsRailButton } from "@/components/sidebar/DmsRailButton";
+import { LeaveDialog } from "@/components/LeaveDialog";
 import { ServerRailSettingsMenu } from "@/components/sidebar/ServerRailSettingsMenu";
 import { ServerActionsMenu } from "@/components/sidebar/ServerActionsMenu";
 import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
@@ -44,6 +47,10 @@ type SidebarProps = {
   isSelectedServerHydrating: boolean;
   activeHost: Host | null;
   accountRailOnly?: boolean;
+  isDmsSelected: boolean;
+  // Shown in place of the selected server's channels while DMs are selected
+  dmsPanel: ReactNode;
+  onSelectDms: () => void;
   onManageAccounts: () => void;
   onSelectAccount: () => void;
   onSelectServer: (serverRef: ServerRef) => void;
@@ -118,6 +125,9 @@ export function Sidebar({
   isSelectedServerHydrating,
   activeHost,
   accountRailOnly = false,
+  isDmsSelected,
+  dmsPanel,
+  onSelectDms,
   onManageAccounts,
   onSelectAccount,
   onSelectServer,
@@ -158,6 +168,7 @@ export function Sidebar({
   });
   const pendingNavigationTimeoutRef = useRef<number | null>(null);
 
+  const isDmsShown = isDmsSelected && pendingSelection === null;
   const effectiveSelectedServerKey =
     pendingSelection?.serverKey ?? selectedServerKey;
   // A pending selection of no channel is kept, rather than showing the
@@ -372,6 +383,13 @@ export function Sidebar({
           className="flex min-h-0 w-full flex-1 flex-col items-center gap-3 overflow-y-auto px-3 pb-1"
           data-sidebar-scroll
         >
+          {accountRailOnly ? null : (
+            <>
+              <DmsRailButton isSelected={isDmsShown} onSelect={onSelectDms} />
+              <Separator className="w-8 bg-sidebar-border" />
+            </>
+          )}
+
           {renderServerRail()}
 
           {accountRailOnly ? null : (
@@ -400,94 +418,105 @@ export function Sidebar({
           className="flex min-w-0 flex-1 flex-col bg-sidebar sm:flex-none"
           style={{ width: `${channelPanelWidth}px` }}
         >
-          <div className="border-b border-sidebar-border/80 px-4 py-4">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <h2
-                {...(selectedServer ? serverMenu.targetProps : {})}
-                className="min-w-0 flex-1 truncate text-lg font-semibold text-sidebar-foreground"
-              >
-                {selectedServer ? (
-                  <button
-                    type="button"
-                    className="block w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    onClick={() => {
-                      onOpenServerSettings(selectedServer.server);
-                    }}
+          {isDmsShown ? (
+            dmsPanel
+          ) : (
+            <>
+              <div className="border-b border-sidebar-border/80 px-4 py-4">
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <h2
+                    {...(selectedServer ? serverMenu.targetProps : {})}
+                    className="min-w-0 flex-1 truncate text-lg font-semibold text-sidebar-foreground"
                   >
-                    {selectedServer.server.title}
-                  </button>
-                ) : (
-                  "Choose a server"
-                )}
-              </h2>
-              {selectedServer ? (
-                <ServerActionsMenu
-                  contextMenu={serverMenu}
-                  server={selectedServer.server}
-                  onOpenServerSettings={onOpenServerSettings}
-                  canCreateChannels={canManageServer(selectedServer.server)}
-                  onCreateChannel={openCreateChannel}
-                  onLeaveServer={(server) => {
-                    setServerPendingLeave(server);
-                  }}
-                />
-              ) : null}
-            </div>
-            <p className="mt-1 line-clamp-2 text-sm text-sidebar-foreground/70">
-              {selectedServer
-                ? (selectedServer.server.description ?? "")
-                : serverSelectionHint}
-            </p>
-          </div>
+                    {selectedServer ? (
+                      <button
+                        type="button"
+                        className="block w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        onClick={() => {
+                          onOpenServerSettings(selectedServer.server);
+                        }}
+                      >
+                        {selectedServer.server.title}
+                      </button>
+                    ) : (
+                      "Choose a server"
+                    )}
+                  </h2>
+                  {selectedServer ? (
+                    <ServerActionsMenu
+                      contextMenu={serverMenu}
+                      server={selectedServer.server}
+                      onOpenServerSettings={onOpenServerSettings}
+                      canCreateChannels={canManageServer(selectedServer.server)}
+                      onCreateChannel={openCreateChannel}
+                      onLeaveServer={(server) => {
+                        setServerPendingLeave(server);
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm text-sidebar-foreground/70">
+                  {selectedServer
+                    ? (selectedServer.server.description ?? "")
+                    : serverSelectionHint}
+                </p>
+              </div>
 
-          <ChannelSection
-            // Channel IDs are only unique on their host, so tree interaction
-            // state starts over for each server
-            key={shownServerKey ?? "none"}
-            selectedServer={selectedServer}
-            selectedChannelId={effectiveSelectedChannelId}
-            collapsedIds={
-              (shownServerKey === null
-                ? undefined
-                : collapsedIdsByServerKey[shownServerKey]) ?? NO_COLLAPSED_IDS
-            }
-            onCollapsedIdsChange={(update) => {
-              if (shownServerKey === null) return;
-              const key = shownServerKey;
-              setCollapsedIdsByServerKey((current) => {
-                const previous = current[key] ?? NO_COLLAPSED_IDS;
-                const next = update(previous);
-                return next === previous
-                  ? current
-                  : { ...current, [key]: next };
-              });
-            }}
-            isLoading={isLoading}
-            error={error}
-            isSelectedServerHydrating={isSelectedServerHydrating}
-            canManageChannels={canManageChannels}
-            onOpenCreateChannel={(kind, parentChannelId) => {
-              if (selectedServer) {
-                openCreateChannel(selectedServer.server, kind, parentChannelId);
-              }
-            }}
-            onSelectChannel={(channel) => {
-              scheduleSelectionCommit(
-                {
-                  serverKey: resourceKey(serverRefOf(channel)),
-                  channelId: channel.id,
-                },
-                () => {
-                  onSelectChannel(channel);
+              <ChannelSection
+                // Channel IDs are only unique on their host, so tree interaction
+                // state starts over for each server
+                key={shownServerKey ?? "none"}
+                selectedServer={selectedServer}
+                selectedChannelId={effectiveSelectedChannelId}
+                collapsedIds={
+                  (shownServerKey === null
+                    ? undefined
+                    : collapsedIdsByServerKey[shownServerKey]) ??
+                  NO_COLLAPSED_IDS
                 }
-              );
-            }}
-            onDeleteChannel={(channel) => {
-              setChannelPendingDelete(channel);
-            }}
-            onMoveChannel={onMoveChannel}
-            onEditChannel={onEditChannel}
-          />
+                onCollapsedIdsChange={(update) => {
+                  if (shownServerKey === null) return;
+                  const key = shownServerKey;
+                  setCollapsedIdsByServerKey((current) => {
+                    const previous = current[key] ?? NO_COLLAPSED_IDS;
+                    const next = update(previous);
+                    return next === previous
+                      ? current
+                      : { ...current, [key]: next };
+                  });
+                }}
+                isLoading={isLoading}
+                error={error}
+                isSelectedServerHydrating={isSelectedServerHydrating}
+                canManageChannels={canManageChannels}
+                onOpenCreateChannel={(kind, parentChannelId) => {
+                  if (selectedServer) {
+                    openCreateChannel(
+                      selectedServer.server,
+                      kind,
+                      parentChannelId
+                    );
+                  }
+                }}
+                onSelectChannel={(channel) => {
+                  scheduleSelectionCommit(
+                    {
+                      serverKey: resourceKey(serverRefOf(channel)),
+                      channelId: channel.id,
+                    },
+                    () => {
+                      onSelectChannel(channel);
+                    }
+                  );
+                }}
+                onDeleteChannel={(channel) => {
+                  setChannelPendingDelete(channel);
+                }}
+                onMoveChannel={onMoveChannel}
+                onEditChannel={onEditChannel}
+              />
+            </>
+          )}
         </div>
       )}
 
@@ -536,14 +565,28 @@ export function Sidebar({
         onDeleteChannel={onDeleteChannel}
       />
 
-      <LeaveServerDialog
-        server={serverPendingLeave}
+      <LeaveDialog
+        open={serverPendingLeave !== null}
         onOpenChange={(open) => {
           if (!open) {
             setServerPendingLeave(null);
           }
         }}
-        onLeaveServer={onLeaveServer}
+        title="Leave Server?"
+        description={`You will leave ${serverPendingLeave?.title ?? "the selected server"} and remove it from your sidebar.`}
+        confirmLabel="Leave Server"
+        failureTitle="Couldn't leave server"
+        onLeave={() =>
+          serverPendingLeave
+            ? onLeaveServer(serverPendingLeave).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    toast.success(`Left server: ${serverPendingLeave.title}`);
+                  })
+                )
+              )
+            : Effect.void
+        }
       />
     </aside>
   );

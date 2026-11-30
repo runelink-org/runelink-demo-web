@@ -1,8 +1,16 @@
-import type { ServerRef, ServerRole, UserRef } from "@runelink/sdk";
-import { Ellipsis, Shield, ShieldOff, Trash2 } from "lucide-react";
-import { useState } from "react";
+import type { ServerRole, UserRef } from "@runelink/sdk";
+import type { LucideIcon } from "lucide-react";
+import {
+  Ellipsis,
+  MessageCircle,
+  Shield,
+  ShieldOff,
+  Trash2,
+  UserMinus,
+} from "lucide-react";
+import { useContext, useState } from "react";
 import { toast } from "sonner";
-import { copyToClipboard } from "@/lib/clipboard";
+import * as Effect from "effect/Effect";
 import { IdIcon } from "@/components/icons/IdIcon";
 import {
   AlertDialog,
@@ -21,58 +29,84 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAtomValue } from "@effect/atom-react";
+import { sameUserRef } from "@/lib/account-storage";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
-import { deleteMembership, upsertMembership } from "@/lib/memberships-store";
+import { copyToClipboard } from "@/lib/clipboard";
+import { OpenDmContext } from "@/lib/open-dm-context";
+import type { RequestEffect } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
-import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
-import * as Effect from "effect/Effect";
 import { toastFailure } from "@/lib/toast-failure";
+import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
-type MemberActionsMenuProps = {
+// How the menu words removing a member from where they are
+const PLACES: Record<
+  "server" | "group",
+  {
+    removeLabel: string;
+    RemoveIcon: LucideIcon;
+    removed: (name: string) => string;
+    removeFailed: (name: string) => string;
+  }
+> = {
+  server: {
+    removeLabel: "Kick Member",
+    RemoveIcon: Trash2,
+    removed: (name) => `Kicked ${name} from the server.`,
+    removeFailed: (name) => `Couldn't kick ${name}`,
+  },
+  group: {
+    removeLabel: "Remove from Group",
+    RemoveIcon: UserMinus,
+    removed: (name) => `Removed ${name} from the group.`,
+    removeFailed: (name) => `Couldn't remove ${name}`,
+  },
+};
+
+export type MemberActionsMenuProps = {
   contextMenu?: ReturnType<typeof useContextActionsMenu>;
   contextOnly?: boolean;
-  serverRef: ServerRef;
   userRef: UserRef;
-  role?: ServerRole;
+  // Unknown until the members load
+  role: ServerRole | undefined;
   canModerateMembers: boolean;
 };
 
-function formatUserId(user: { name: string; host: string }): string {
-  return `${user.name}@${user.host}`;
-}
-
+/** The menu of a server's or group's member. */
 export function MemberActionsMenu({
   contextMenu,
   contextOnly = false,
-  serverRef,
   userRef,
   role,
   canModerateMembers,
-}: MemberActionsMenuProps) {
+  place,
+  canMessage,
+  canStepDown,
+  onChangeRole,
+  onRemove,
+}: MemberActionsMenuProps & {
+  place: "server" | "group";
+  canMessage: boolean;
+  // Whether the account can remove its own admin role, which the only admin
+  // of a group can't
+  canStepDown: boolean;
+  onChangeRole: (role: ServerRole) => RequestEffect<unknown>;
+  onRemove: () => RequestEffect<void>;
+}) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
+  const openDm = useContext(OpenDmContext);
   const [isConfirmingSelfDemotion, setIsConfirmingSelfDemotion] =
     useState(false);
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
+  const { removeLabel, RemoveIcon, removed, removeFailed } = PLACES[place];
+  const isActiveAccount = sameUserRef(activeAccount, userRef);
+  const canModerate = canModerateMembers && role !== undefined;
+  const isSelfDemotion = isActiveAccount && role === "admin";
+  const userId = `${userRef.name}@${userRef.host}`;
 
-  function handleCopyUserId() {
-    const userId = formatUserId(userRef);
-    void copyToClipboard(
-      userId,
-      `Copied user ID: ${userId}`,
-      "Failed to copy user ID."
-    );
-  }
-
-  async function handleUpdateMemberRole(nextRole: ServerRole) {
-    if (!canModerateMembers || !role) return;
+  async function handleChangeRole(nextRole: ServerRole) {
     setIsUpdatingRole(true);
-
     await runPromise(
-      upsertMembership({
-        user_ref: userRef,
-        server_ref: { host: serverRef.host, id: serverRef.id },
-        role: nextRole,
-      }).pipe(
+      onChangeRole(nextRole).pipe(
         Effect.match({
           onSuccess: () => {
             toast.success(
@@ -96,27 +130,17 @@ export function MemberActionsMenu({
     });
   }
 
-  const isActiveAccount =
-    activeAccount?.name === userRef.name && activeAccount.host === userRef.host;
-
-  async function handleKickMember() {
-    if (!activeAccount || !canModerateMembers || !role || isActiveAccount) {
-      return;
-    }
-
-    await runPromise(
-      deleteMembership(serverRef, userRef).pipe(
+  function handleRemove() {
+    void runPromise(
+      onRemove().pipe(
         Effect.match({
-          onSuccess: () =>
-            toast.success(`Kicked ${userRef.name} from the server.`),
+          onSuccess: () => toast.success(removed(userRef.name)),
           onFailure: (failure) =>
-            toastFailure(`Couldn't kick ${userRef.name}`, failure),
+            toastFailure(removeFailed(userRef.name), failure),
         })
       )
     );
   }
-
-  const isSelfDemotion = isActiveAccount && role === "admin";
 
   return (
     <>
@@ -144,13 +168,28 @@ export function MemberActionsMenu({
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
             onClick={() => {
-              handleCopyUserId();
+              void copyToClipboard(
+                userId,
+                `Copied user ID: ${userId}`,
+                "Failed to copy user ID."
+              );
             }}
           >
             <IdIcon className="size-4" />
             <span className="font-medium">Copy User ID</span>
           </DropdownMenuItem>
-          {canModerateMembers && role ? (
+          {openDm && canMessage && !isActiveAccount ? (
+            <DropdownMenuItem
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              onClick={() => {
+                openDm(userRef);
+              }}
+            >
+              <MessageCircle className="size-4" />
+              <span className="font-medium">Message</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canModerate && (!isSelfDemotion || canStepDown) ? (
             <DropdownMenuItem
               variant={role === "admin" ? "destructive" : "default"}
               className="cursor-pointer gap-3 rounded-xl px-3 py-2"
@@ -159,10 +198,7 @@ export function MemberActionsMenu({
                   setIsConfirmingSelfDemotion(true);
                   return;
                 }
-
-                void handleUpdateMemberRole(
-                  role === "admin" ? "member" : "admin"
-                );
+                void handleChangeRole(role === "admin" ? "member" : "admin");
               }}
             >
               {role === "admin" ? (
@@ -175,16 +211,14 @@ export function MemberActionsMenu({
               </span>
             </DropdownMenuItem>
           ) : null}
-          {canModerateMembers && role && !isActiveAccount ? (
+          {canModerate && !isActiveAccount ? (
             <DropdownMenuItem
               variant="destructive"
               className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={() => {
-                void handleKickMember();
-              }}
+              onClick={handleRemove}
             >
-              <Trash2 className="size-4" />
-              <span className="font-medium">Kick Member</span>
+              <RemoveIcon className="size-4" />
+              <span className="font-medium">{removeLabel}</span>
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
@@ -202,7 +236,7 @@ export function MemberActionsMenu({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove Your Admin Role?</AlertDialogTitle>
             <AlertDialogDescription>
-              You will lose access to member management for this server after
+              You will lose access to member management for this {place} after
               demoting yourself.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -216,7 +250,7 @@ export function MemberActionsMenu({
               variant="destructive"
               disabled={isUpdatingRole}
               onClick={() => {
-                void handleUpdateMemberRole("member");
+                void handleChangeRole("member");
               }}
             >
               {isUpdatingRole ? "Removing..." : "Remove Admin"}

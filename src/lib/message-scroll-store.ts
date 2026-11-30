@@ -1,14 +1,14 @@
-import type { ResourceKey, ServerChannelId } from "@runelink/sdk";
+import type { ResourceKey, TextChannelId } from "@runelink/sdk";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
-// Scroll positions by channel key
+// Scroll positions by text channel key
 export const messageScrollAtom = stateAtom<
-  Record<ResourceKey<ServerChannelId>, number>
+  Record<ResourceKey<TextChannelId>, number>
 >({});
 
 export function setScrollTop(
-  channelKey: ResourceKey<ServerChannelId>,
+  channelKey: ResourceKey<TextChannelId>,
   scrollTop: number
 ): void {
   appAtomRegistry.update(messageScrollAtom, (scrollTopByChannelKey) => ({

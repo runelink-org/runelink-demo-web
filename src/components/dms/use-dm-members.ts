@@ -1,0 +1,69 @@
+import { resourceKey } from "@runelink/sdk";
+import type { DmChannel, DmChannelMember } from "@runelink/sdk";
+import { useAtomValue } from "@effect/atom-react";
+import * as Effect from "effect/Effect";
+import { useEffect, useState } from "react";
+import { dmChannelsAtom, fetchDmMembers } from "@/lib/dm-channels-store";
+import { requestFailureMessage } from "@/lib/request-failure";
+import { connectionAtom } from "@/lib/runelink-session";
+import { runPromise } from "@/lib/runtime";
+
+const NO_MEMBERS: readonly DmChannelMember[] = [];
+
+/**
+ * The members of the open DM channel, which are listed once it opens. Like a
+ * server's, they are kept up to date by updates rather than listed again
+ * after reconnecting, and a failed listing is tried again after reconnecting
+ * or opening the DM channel again.
+ */
+export function useDmMembers(dmChannel: DmChannel | null) {
+  const key = dmChannel ? resourceKey(dmChannel) : null;
+  const connectionStatus = useAtomValue(
+    connectionAtom,
+    (state) => state.status
+  );
+  const members = useAtomValue(dmChannelsAtom, (state) =>
+    key === null ? undefined : state.membersByDmChannelKey[key]
+  );
+  const isLoading = useAtomValue(dmChannelsAtom, (state) =>
+    key === null ? false : (state.isLoadingMembersByDmChannelKey[key] ?? false)
+  );
+  const [failure, setFailure] = useState<{
+    key: string | null;
+    connectionStatus: string;
+    error: string | null;
+  }>({ key, connectionStatus, error: null });
+  if (failure.key !== key || failure.connectionStatus !== connectionStatus) {
+    setFailure({ key, connectionStatus, error: null });
+  }
+  const { error } = failure;
+
+  useEffect(() => {
+    if (
+      dmChannel === null ||
+      connectionStatus !== "connected" ||
+      members !== undefined ||
+      isLoading ||
+      error !== null
+    ) {
+      return;
+    }
+    const failedKey = resourceKey(dmChannel);
+    void runPromise(
+      fetchDmMembers(dmChannel).pipe(
+        Effect.asVoid,
+        Effect.catch((error_) =>
+          Effect.sync(() => {
+            setFailure((current) =>
+              current.key === failedKey
+                ? { ...current, error: requestFailureMessage(error_) }
+                : current
+            );
+          })
+        )
+      )
+    );
+  }, [connectionStatus, dmChannel, error, isLoading, members]);
+
+  return { members: members ?? NO_MEMBERS, isLoading, error };
+}

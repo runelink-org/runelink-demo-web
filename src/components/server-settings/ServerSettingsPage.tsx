@@ -23,14 +23,16 @@ import {
 } from "@/lib/runelink-updates";
 import { resourceKey } from "@runelink/sdk";
 import type {
+  Server,
   ServerMember,
   ServerRef,
   ServerWithChannels,
 } from "@runelink/sdk";
 import { ArrowLeft, LogOut, Trash2, Users } from "lucide-react";
+import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DeleteServerDialog } from "@/components/sidebar/DeleteServerDialog";
-import { LeaveServerDialog } from "@/components/sidebar/LeaveServerDialog";
+import { LeaveDialog } from "@/components/LeaveDialog";
 import { Button } from "@/components/ui/button";
 import { memberNameOrder } from "@/components/members/member-display";
 import { ServerMembersTable } from "@/components/server-settings/ServerMembersTable";
@@ -206,11 +208,10 @@ function ServerSettingsContent({
     });
   }
 
-  const handleLeaveServer = withLeaveServerSpan(function* (
-    serverRef: ServerRef
-  ) {
+  const handleLeaveServer = withLeaveServerSpan(function* (leftServer: Server) {
     if (!activeAccount) return;
-    yield* deleteMembership(serverRef, activeAccount);
+    yield* deleteMembership(leftServer, activeAccount);
+    toast.success(`Left server: ${leftServer.title}`);
     onDone();
   });
 
@@ -497,12 +498,18 @@ function ServerSettingsContent({
           </AlertDialogContent>
         </AlertDialog>
 
-        <LeaveServerDialog
-          server={isLeaveDialogOpen && server ? server.server : null}
+        <LeaveDialog
+          open={isLeaveDialogOpen && server !== null}
           onOpenChange={(open) => {
             setIsLeaveDialogOpen(open);
           }}
-          onLeaveServer={handleLeaveServer}
+          title="Leave Server?"
+          description={`You will leave ${server?.server.title ?? "the selected server"} and remove it from your sidebar.`}
+          confirmLabel="Leave Server"
+          failureTitle="Couldn't leave server"
+          onLeave={() =>
+            server ? handleLeaveServer(server.server) : Effect.void
+          }
         />
 
         <DeleteServerDialog
