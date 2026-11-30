@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import * as Option from "effect/Option";
+import { enteredUserRef } from "../src/lib/account-storage.ts";
+import { dmChannelName, primaryOneToOneDm } from "../src/lib/dm-display.ts";
+import * as fixtures from "./fixtures.ts";
+
+const ana = fixtures.userRef({ name: "ana", host: "localhost" });
+const ben = fixtures.userRef({ name: "ben", host: "localhost:7001" });
+const dan = fixtures.userRef({ name: "dan", host: "localhost:7001" });
+
+function oneToOne(
+  n: number,
+  host: string,
+  createdAt: string,
+  userRefs: readonly [typeof ana, typeof ana]
+) {
+  return fixtures.dmChannel({
+    id: fixtures.uuid(n),
+    host,
+    text_channel_id: fixtures.uuid(100 + n),
+    created_at: createdAt,
+    updated_at: createdAt,
+    kind: "one_to_one",
+    user_refs: userRefs,
+  });
+}
+
+function group(title?: string) {
+  return fixtures.dmChannel({
+    id: fixtures.uuid(2),
+    host: "localhost",
+    text_channel_id: fixtures.uuid(102),
+    created_at: "2026-11-30T12:00:00Z",
+    updated_at: "2026-11-30T12:00:00Z",
+    kind: "group",
+    title,
+  });
+}
+
+it("one-to-one DMs are named for the other user, and groups for their title", () => {
+  const dm = oneToOne(1, "localhost", "2026-11-30T12:00:00Z", [ana, ben]);
+  assert.equal(dmChannelName(dm, ana), "ben");
+  assert.equal(dmChannelName(dm, ben), "ana");
+  assert.equal(dmChannelName(group(), ana), "Group DM");
+  assert.equal(dmChannelName(group("Plans"), ana), "Plans");
+});
+
+it("the primary one-to-one DM is the earliest, then by host and ID", () => {
+  const at = "2026-11-30T12:00:00.000001Z";
+  const later = oneToOne(1, "localhost", "2026-11-30T12:00:00.000002Z", [
+    ana,
+    ben,
+  ]);
+  const otherPair = oneToOne(2, "localhost", "2026-11-29T12:00:00Z", [
+    ana,
+    dan,
+  ]);
+  const onPeerHost = oneToOne(3, "localhost:7001", at, [ben, ana]);
+  const secondId = oneToOne(5, "localhost", at, [ana, ben]);
+  const firstId = oneToOne(4, "localhost", at, [ben, ana]);
+  const dms = [later, otherPair, onPeerHost, secondId, firstId];
+
+  assert.equal(primaryOneToOneDm(dms, ana, ben), firstId);
+  assert.equal(primaryOneToOneDm(dms, ben, ana), firstId);
+  assert.equal(primaryOneToOneDm([later, onPeerHost], ana, ben), onPeerHost);
+  assert.equal(primaryOneToOneDm(dms, ben, dan), null);
+});
+
+it("users are entered as NAME@HOST", () => {
+  assert.deepEqual(enteredUserRef(" Ben@LocalHost:7001 "), Option.some(ben));
+  for (const input of ["ben", "@localhost", "ben@", "a@b@c", ""]) {
+    assert.ok(Option.isNone(enteredUserRef(input)), input);
+  }
+});

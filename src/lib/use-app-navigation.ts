@@ -17,6 +17,7 @@ import {
   getAppRoutePath,
   getContentRoute,
   isAppHistoryEntry,
+  isDmRoute,
   parseAppRoute,
   writeAppRoute,
 } from "@/lib/app-route";
@@ -149,8 +150,10 @@ export function useAppNavigation() {
         currentRoute.screen === "channel-members" &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
         currentRoute.channelId === nextSelection.channelId;
+      // DM routes don't depend on servers
       if (
         currentRoute.screen !== "auth" &&
+        !isDmRoute(currentRoute) &&
         !isValidChannelRoute &&
         !isValidSettingsRoute &&
         !isValidMembersRoute
@@ -208,7 +211,10 @@ export function useAppNavigation() {
         selectServer(route.serverRef);
         break;
       }
-      case "auth": {
+      case "auth":
+      case "dms":
+      case "dm":
+      case "dm-members": {
         break;
       }
     }

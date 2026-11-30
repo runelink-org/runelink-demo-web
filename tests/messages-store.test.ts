@@ -584,10 +584,7 @@ it.effect(
           [textChannelKey(channel)]: [message, other],
         },
       }));
-      const channelKey = resourceKey({
-        host: peer,
-        id: fixtures.serverChannelId(fixtures.uuid(104)),
-      });
+      const channelKey = textChannelKey(fixtures.uuid(104));
       const edit = (target: ActiveMessage) => {
         composer.updateComposer(channelKey, (currentComposer) => ({
           ...currentComposer,

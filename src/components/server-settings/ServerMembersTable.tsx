@@ -1,6 +1,6 @@
 import type { ServerMember, ServerRef } from "@runelink/sdk";
 import { Badge } from "@/components/ui/badge";
-import { MemberActionsMenu } from "@/components/members/MemberActionsMenu";
+import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import {
   PRESENCE_STATUS_DISPLAY,
@@ -96,7 +96,7 @@ function ServerMemberTableRow({
         {formatServerTimestamp(member.joined_at)}
       </TableCell>
       <TableCell className="w-0 pr-3 text-right">
-        <MemberActionsMenu
+        <ServerMemberActionsMenu
           contextMenu={contextMenu}
           serverRef={serverRef}
           userRef={member.user}

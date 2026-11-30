@@ -3,11 +3,7 @@ import {
   restoreTextareaSelection,
   sameTextareaSelection,
 } from "@/lib/textarea-selection";
-import type {
-  ActiveMessage,
-  ResourceKey,
-  ServerChannelId,
-} from "@runelink/sdk";
+import type { ActiveMessage, ResourceKey, TextChannelId } from "@runelink/sdk";
 import { useCallback, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -33,7 +29,7 @@ export function InlineMessageEditor({
   onDelete,
 }: {
   message: ActiveMessage;
-  channelKey: ResourceKey<ServerChannelId>;
+  channelKey: ResourceKey<TextChannelId>;
   onClose: (reason: "cancel" | "saved") => void;
   onDelete: () => void;
 }) {

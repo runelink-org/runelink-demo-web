@@ -1,4 +1,4 @@
-import { resourceKey } from "@runelink/sdk";
+import { resourceKey, serverRefOf } from "@runelink/sdk";
 import { InlineMessageEditor } from "./InlineMessageEditor";
 import { cn } from "@/lib/utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -6,22 +6,29 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { formatMessagePreview } from "@/lib/message-preview";
 import type {
   ActiveMessage,
+  DmChannel,
   Message,
   MessageId,
-  ResourceKey,
-  ServerChannelId,
+  UserRef,
 } from "@runelink/sdk";
 import { MessageActionsMenu } from "./MessageActionsMenu";
-import type { AppRoute } from "@/lib/app-route";
-import { MemberActionsMenu } from "@/components/members/MemberActionsMenu";
+import { DmMemberActionsMenu } from "@/components/dms/DmMemberList";
+import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
 import { useAtomValue } from "@effect/atom-react";
 import { membershipsAtom } from "@/lib/memberships-store";
 import { sameUserRef } from "@/lib/account-storage";
+import {
+  conversationRoute,
+  conversationTextChannelRef,
+} from "@/lib/conversation";
+import type { Conversation } from "@/lib/conversation";
+import { dmChannelsAtom } from "@/lib/dm-channels-store";
+import { hasSeveralAdmins } from "@/lib/dm-display";
+import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import type { MouseEvent } from "react";
 
 type MessageListItemProps = {
-  channelKey: ResourceKey<ServerChannelId>;
-  channelRoute: Extract<AppRoute, { screen: "channel" }>;
+  conversation: Conversation;
   message: ActiveMessage;
   authorName: string;
   isCompact: boolean;
@@ -39,9 +46,71 @@ type MessageListItemProps = {
   onDeleteMessage: (message: ActiveMessage) => void;
 };
 
+type AuthorActionsMenuProps = {
+  contextMenu: ReturnType<typeof useContextActionsMenu>;
+  author: UserRef;
+  canModerateMembers: boolean;
+};
+
+function ServerAuthorActionsMenu({
+  channel,
+  author,
+  ...props
+}: AuthorActionsMenuProps & { channel: TextServerChannel }) {
+  const serverRef = serverRefOf(channel);
+  const role = useAtomValue(
+    membershipsAtom,
+    (state) =>
+      state.membersByServerKey[resourceKey(serverRef)]?.find((member) =>
+        sameUserRef(member.user, author)
+      )?.role
+  );
+  return (
+    <ServerMemberActionsMenu
+      {...props}
+      contextOnly
+      serverRef={serverRef}
+      userRef={author}
+      role={role}
+    />
+  );
+}
+
+function DmAuthorActionsMenu({
+  dmChannel,
+  author,
+  ...props
+}: AuthorActionsMenuProps & { dmChannel: DmChannel }) {
+  const members = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.membersByDmChannelKey[resourceKey(dmChannel)]
+  );
+  return (
+    <DmMemberActionsMenu
+      {...props}
+      contextOnly
+      dmChannel={dmChannel}
+      userRef={author}
+      role={members?.find((member) => sameUserRef(member.user, author))?.role}
+      canStepDown={members !== undefined && hasSeveralAdmins(members)}
+    />
+  );
+}
+
+// Each looks up the author's role in the store of its conversation's members
+function AuthorActionsMenu({
+  conversation,
+  ...props
+}: AuthorActionsMenuProps & { conversation: Conversation }) {
+  return conversation.kind === "channel" ? (
+    <ServerAuthorActionsMenu {...props} channel={conversation.channel} />
+  ) : (
+    <DmAuthorActionsMenu {...props} dmChannel={conversation.dmChannel} />
+  );
+}
+
 export function MessageListItem({
-  channelKey,
-  channelRoute,
+  conversation,
   message,
   authorName,
   isCompact,
@@ -60,13 +129,6 @@ export function MessageListItem({
 }: MessageListItemProps) {
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
-  const authorRole = useAtomValue(membershipsAtom, (state) =>
-    message.author
-      ? state.membersByServerKey[resourceKey(channelRoute.serverRef)]?.find(
-          (member) => sameUserRef(member.user, message.author)
-        )?.role
-      : undefined
-  );
   const isOneLine = !message.body.includes("\n");
 
   function openAuthorMenu(event: MouseEvent<HTMLButtonElement>) {
@@ -136,7 +198,7 @@ export function MessageListItem({
             >
               <MessageActionsMenu
                 anchor={contextMenu.anchor}
-                channelRoute={channelRoute}
+                conversationRoute={conversationRoute(conversation)}
                 message={message}
                 canDeleteMessage={canDeleteMessage}
                 onDeleteMessage={onDeleteMessage}
@@ -187,7 +249,9 @@ export function MessageListItem({
               {editing ? (
                 <InlineMessageEditor
                   message={editing}
-                  channelKey={channelKey}
+                  channelKey={resourceKey(
+                    conversationTextChannelRef(conversation)
+                  )}
                   onDelete={() => {
                     onDeleteMessage(message);
                   }}
@@ -217,12 +281,10 @@ export function MessageListItem({
         </article>
       </DropdownMenu>
       {!isCompact && message.author ? (
-        <MemberActionsMenu
+        <AuthorActionsMenu
+          conversation={conversation}
           contextMenu={authorContextMenu}
-          contextOnly
-          serverRef={channelRoute.serverRef}
-          userRef={message.author}
-          role={authorRole}
+          author={message.author}
           canModerateMembers={canModerateMembers}
         />
       ) : null}

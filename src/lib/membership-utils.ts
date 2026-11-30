@@ -2,13 +2,15 @@ import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { resourceKey } from "@runelink/sdk";
 import type {
+  DmChannelMembership,
   FullServerMembership,
   ServerMember,
   ServerMembership,
   ServerRef,
   UserRef,
 } from "@runelink/sdk";
-import { userRefKey } from "@/lib/runelink-store-utils";
+import { compareTimestamps, newestResource } from "@/lib/resource-version";
+import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 
 const membershipOrder = Order.make<ServerMembership>((left, right) => {
   const byTitle = left.server.title.localeCompare(right.server.title);
@@ -46,10 +48,47 @@ export function removeMembership(
   );
 }
 
-export function upsertMember(
-  members: readonly ServerMember[],
-  nextMember: ServerMember
-): readonly ServerMember[] {
+/**
+ * Adds or replaces one of the account's DM channel memberships. They are
+ * listed as the host lists them, by when their DM channel was created, newest
+ * first.
+ */
+export function upsertDmMembershipEntry(
+  memberships: readonly DmChannelMembership[],
+  next: DmChannelMembership
+): readonly DmChannelMembership[] {
+  const current = memberships.find((membership) =>
+    sameResource(membership.dm_channel, next.dm_channel)
+  );
+  if (current) {
+    return memberships.map((membership) =>
+      membership === current
+        ? {
+            ...next,
+            dm_channel: newestResource(next.dm_channel, current.dm_channel),
+          }
+        : membership
+    );
+  }
+  const index = memberships.findIndex(
+    (membership) =>
+      compareTimestamps(
+        membership.dm_channel.created_at,
+        next.dm_channel.created_at
+      ) < 0
+  );
+  return index === -1
+    ? [...memberships, next]
+    : [...memberships.slice(0, index), next, ...memberships.slice(index)];
+}
+
+// Server and DM channel members have the same shape
+type Member = { readonly user: UserRef };
+
+export function upsertMember<M extends Member>(
+  members: readonly M[],
+  nextMember: M
+): readonly M[] {
   const key = userRefKey(nextMember.user);
   return [
     ...members.filter((member) => userRefKey(member.user) !== key),
@@ -57,10 +96,10 @@ export function upsertMember(
   ];
 }
 
-export function removeMember(
-  members: readonly ServerMember[],
+export function removeMember<M extends Member>(
+  members: readonly M[],
   userRef: UserRef
-): readonly ServerMember[] {
+): readonly M[] {
   const key = userRefKey(userRef);
   return members.filter((member) => userRefKey(member.user) !== key);
 }

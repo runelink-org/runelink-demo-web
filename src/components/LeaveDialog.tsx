@@ -1,6 +1,5 @@
-import type { Server, ServerRef } from "@runelink/sdk";
 import { useState } from "react";
-import { toast } from "sonner";
+import * as Effect from "effect/Effect";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,41 +11,45 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { RequestEffect } from "@/lib/runelink-session";
-import * as Effect from "effect/Effect";
-import { toastFailure } from "@/lib/toast-failure";
 import { runPromise } from "@/lib/runtime";
+import { toastFailure } from "@/lib/toast-failure";
 
-type LeaveServerDialogProps = {
-  server: Server | null;
+type LeaveDialogProps = {
+  open: boolean;
   onOpenChange: (open: boolean) => void;
-  onLeaveServer: (serverRef: ServerRef) => RequestEffect<void>;
+  title: string;
+  description: string;
+  // Such as "Leave Server"
+  confirmLabel: string;
+  // Such as "Couldn't leave server"
+  failureTitle: string;
+  onLeave: () => RequestEffect<void>;
 };
 
-export function LeaveServerDialog({
-  server,
+/** Confirms leaving a server or group. */
+export function LeaveDialog({
+  open,
   onOpenChange,
-  onLeaveServer,
-}: LeaveServerDialogProps) {
+  title,
+  description,
+  confirmLabel,
+  failureTitle,
+  onLeave,
+}: LeaveDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [isLeaving, setIsLeaving] = useState(false);
 
   async function handleConfirm() {
-    if (!server) {
-      return;
-    }
-
     setIsLeaving(true);
     setError(null);
-
     await runPromise(
-      onLeaveServer(server).pipe(
+      onLeave().pipe(
         Effect.match({
           onSuccess: () => {
-            toast.success(`Left server: ${server.title}`);
             onOpenChange(false);
           },
           onFailure: (failure) => {
-            setError(toastFailure("Couldn't leave server", failure));
+            setError(toastFailure(failureTitle, failure));
           },
         })
       )
@@ -57,9 +60,9 @@ export function LeaveServerDialog({
 
   return (
     <AlertDialog
-      open={server !== null}
-      onOpenChange={(open) => {
-        if (!open && !isLeaving) {
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isLeaving) {
           setError(null);
           onOpenChange(false);
         }
@@ -67,12 +70,8 @@ export function LeaveServerDialog({
     >
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Leave Server?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {server
-              ? `You will leave ${server.title} and remove it from your sidebar.`
-              : "You will leave the selected server and remove it from your sidebar."}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
 
         {error != null && error !== "" ? (
@@ -89,7 +88,7 @@ export function LeaveServerDialog({
               void handleConfirm();
             }}
           >
-            {isLeaving ? "Leaving..." : "Leave Server"}
+            {isLeaving ? "Leaving..." : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

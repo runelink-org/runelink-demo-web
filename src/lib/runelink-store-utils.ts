@@ -1,4 +1,4 @@
-import { textChannelRefOf } from "@runelink/sdk";
+import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   ResourceId,
   ResourceRef,
@@ -25,6 +25,14 @@ export type TextServerChannel = Extract<ServerChannel, { kind: "text" }>;
 
 export function userRefKey(userRef: UserRef): string {
   return accountStorageKey(userRef);
+}
+
+/** The key of a user's membership of a server or DM channel. */
+export function membershipKey<Id extends ResourceId>(
+  resourceRef: ResourceRef<Id>,
+  userRef: UserRef
+): string {
+  return `${resourceKey(resourceRef)}/${userRefKey(userRef)}`;
 }
 
 // Channels are on the host of their server

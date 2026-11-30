@@ -1,5 +1,9 @@
 import type { RequestFailure } from "@/lib/runelink-session";
 
+// Why creating a DM channel or adding a member failed when the host didn't
+// find a user entered
+export const UNKNOWN_USER_MESSAGE = "That user doesn't exist.";
+
 // Why a request failed, for people. Each failure has its own case, so a new
 // kind of failure does not compile until it has a message.
 export function requestFailureMessage(error: RequestFailure): string {

@@ -24,6 +24,7 @@ import {
 import { request } from "@/lib/runelink-session";
 import {
   bindStoreToActiveAccount,
+  membershipKey,
   userRefKey,
 } from "@/lib/runelink-store-utils";
 
@@ -151,15 +152,11 @@ export const upsertMembership = Effect.fn("Memberships.upsert")(function* (
 // before the reply
 const deletingMemberships = new Set<string>();
 
-function deletingMembershipKey(serverRef: ServerRef, userRef: UserRef): string {
-  return `${resourceKey(serverRef)}/${userRefKey(userRef)}`;
-}
-
 export function isDeletingMembership(
   serverRef: ServerRef,
   userRef: UserRef
 ): boolean {
-  return deletingMemberships.has(deletingMembershipKey(serverRef, userRef));
+  return deletingMemberships.has(membershipKey(serverRef, userRef));
 }
 
 export const deleteMembership = Effect.fn("Memberships.delete")(function* (
@@ -168,7 +165,7 @@ export const deleteMembership = Effect.fn("Memberships.delete")(function* (
 ) {
   const userKey = userRefKey(userRef);
   const serverKey = resourceKey(serverRef);
-  const key = deletingMembershipKey(serverRef, userRef);
+  const key = membershipKey(serverRef, userRef);
   deletingMemberships.add(key);
   yield* request({
     type: "memberships_delete",

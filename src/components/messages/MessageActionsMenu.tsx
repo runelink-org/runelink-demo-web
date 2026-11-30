@@ -14,11 +14,11 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { formatMessageCliPath } from "@/lib/cli-path";
 import { cn } from "@/lib/utils";
 import { getAppRoutePath } from "@/lib/app-route";
-import type { AppRoute } from "@/lib/app-route";
+import type { ConversationRoute } from "@/lib/app-route";
 
 type MessageActionsMenuProps = {
   anchor?: ComponentProps<typeof DropdownMenuContent>["anchor"];
-  channelRoute: Extract<AppRoute, { screen: "channel" }>;
+  conversationRoute: ConversationRoute;
   message: ActiveMessage;
   canDeleteMessage: boolean;
   onReply: (message: ActiveMessage) => void;
@@ -28,7 +28,7 @@ type MessageActionsMenuProps = {
 
 export function MessageActionsMenu({
   anchor,
-  channelRoute,
+  conversationRoute,
   message,
   canDeleteMessage,
   onReply,
@@ -110,7 +110,7 @@ export function MessageActionsMenu({
             {
               label: "Message Link",
               value: new URL(
-                getAppRoutePath(channelRoute, message.id),
+                getAppRoutePath(conversationRoute, message.id),
                 window.location.origin
               ).href,
               successLabel: "Copied message link.",

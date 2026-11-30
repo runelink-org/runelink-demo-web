@@ -1,5 +1,5 @@
 import { resourceKey } from "@runelink/sdk";
-import type { ServerChannel, TextChannelRef } from "@runelink/sdk";
+import type { TextChannelRef } from "@runelink/sdk";
 import type { KeyboardEvent, RefObject, SubmitEvent } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { SendHorizonal } from "lucide-react";
@@ -16,8 +16,8 @@ import {
 import { noteDraftChanged } from "@/lib/typing-store";
 
 type MessageComposerFormProps = {
-  channel: ServerChannel;
-  textChannelRef: TextChannelRef | null;
+  placeholder: string;
+  textChannelRef: TextChannelRef;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   height: number;
   isSending: boolean;
@@ -29,7 +29,7 @@ type MessageComposerFormProps = {
 /** The message input. It alone follows the draft, so typing doesn't render
  * the messages above it again. */
 export function MessageComposerForm({
-  channel,
+  placeholder,
   textChannelRef,
   textareaRef,
   height,
@@ -38,7 +38,7 @@ export function MessageComposerForm({
   onKeyDown,
   onSubmit,
 }: MessageComposerFormProps) {
-  const channelKey = resourceKey(channel);
+  const channelKey = resourceKey(textChannelRef);
   const draft = useAtomValue(
     messageComposerAtom,
     (byChannelKey) => byChannelKey[channelKey]?.draft ?? ""
@@ -47,7 +47,7 @@ export function MessageComposerForm({
   function updateDraft(input: HTMLTextAreaElement) {
     const nextDraft = input.value;
     const selection = readTextareaSelection(input);
-    if (textChannelRef !== null && nextDraft !== draft) {
+    if (nextDraft !== draft) {
       noteDraftChanged(textChannelRef, nextDraft);
     }
     updateComposer(channelKey, (state) =>
@@ -80,7 +80,7 @@ export function MessageComposerForm({
           updateDraft(event.currentTarget);
         }}
         onKeyDown={onKeyDown}
-        placeholder={`Message #${channel.title}`}
+        placeholder={placeholder}
         className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
         style={{ height: `${height}px` }}
         disabled={isSending}

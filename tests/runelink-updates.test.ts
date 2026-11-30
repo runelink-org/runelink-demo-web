@@ -1,6 +1,8 @@
 import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
+import type * as AuthStoreModule from "../src/lib/auth-store.ts";
 import type * as ChannelStateModule from "../src/lib/channel-state.ts";
 import type * as ComposerStoreModule from "../src/lib/message-composer-store.ts";
+import type * as DmChannelsStoreModule from "../src/lib/dm-channels-store.ts";
 import type * as MembershipsStoreModule from "../src/lib/memberships-store.ts";
 import type * as MessagesStoreModule from "../src/lib/messages-store.ts";
 import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
@@ -8,9 +10,10 @@ import type * as ServersStoreModule from "../src/lib/servers-store.ts";
 import type * as TypingStoreModule from "../src/lib/typing-store.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
-import { resourceKey } from "@runelink/sdk";
+import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   ActiveMessage,
+  DmChannel,
   Host,
   Message,
   ServerChannel,
@@ -19,6 +22,8 @@ import * as Effect from "effect/Effect";
 import * as fixtures from "./fixtures.ts";
 
 let registry: typeof AtomRegistryModule.appAtomRegistry;
+let authStore: typeof AuthStoreModule;
+let dms: typeof DmChannelsStoreModule;
 let channels: typeof ChannelStateModule;
 let composer: typeof ComposerStoreModule;
 let memberships: typeof MembershipsStoreModule;
@@ -88,6 +93,26 @@ function message(host: Host, body = "hello"): ActiveMessage {
 const serverKey = (host: Host) => resourceKey(server(host));
 const textChannelKey = (host: Host) => resourceKey({ host, id: textChannelId });
 
+// The active account, in a group on host a
+const ana = fixtures.userRef({ name: "ana", host: "a.example" });
+const group: DmChannel = fixtures.dmChannel({
+  id: fixtures.uuid(6),
+  host: "a.example",
+  text_channel_id: fixtures.uuid(7),
+  created_at: at,
+  updated_at: at,
+  kind: "group",
+  title: null,
+});
+const groupKey = resourceKey(group);
+const groupTextChannelKey = resourceKey(textChannelRefOf(group));
+const bobMember = {
+  user: bob,
+  role: "member" as const,
+  joined_at: at,
+  updated_at: at,
+};
+
 beforeAll(() =>
   Effect.gen(function* () {
     vi.stubGlobal("window", {
@@ -97,6 +122,10 @@ beforeAll(() =>
     ({ appAtomRegistry: registry } = yield* Effect.promise(
       () => import("../src/lib/atom-registry.ts")
     ));
+    authStore = yield* Effect.promise(() => import("../src/lib/auth-store.ts"));
+    dms = yield* Effect.promise(
+      () => import("../src/lib/dm-channels-store.ts")
+    );
     channels = yield* Effect.promise(
       () => import("../src/lib/channel-state.ts")
     );
@@ -124,6 +153,18 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  registry.set(authStore.authAtom, {
+    config: { active_account: ana, accounts: [ana] },
+    authCache: { accounts: {} },
+    authError: null,
+  });
+  registry.set(dms.dmChannelsAtom, {
+    memberships: [],
+    areMembershipsStale: false,
+    membershipsError: null,
+    membersByDmChannelKey: {},
+    isLoadingMembersByDmChannelKey: {},
+  });
   registry.set(composer.messageComposerAtom, {});
   registry.set(typing.typingAtom, { userRefsByTextChannelKey: {} });
   const entries = <T>(value: (host: Host) => T) =>
@@ -209,7 +250,7 @@ it("updates about a server affect it and not another host's with the same ID", (
 
 it("deleting a message closes only its own host's edit", () => {
   const edit = (host: Host) => {
-    composer.updateComposer(resourceKey(channel(host)), (current) => ({
+    composer.updateComposer(textChannelKey(host), (current) => ({
       ...current,
       focusedInput: "edit",
       editing: {
@@ -230,8 +271,8 @@ it("deleting a message closes only its own host's edit", () => {
     deleted_at: at,
   };
   updates.handleRunelinkUpdate({ type: "message_upserted", data: deleted });
-  assert.equal(composer.getComposer(resourceKey(channel(a))).editing, null);
-  assert.notEqual(composer.getComposer(resourceKey(channel(b))).editing, null);
+  assert.equal(composer.getComposer(textChannelKey(a)).editing, null);
+  assert.notEqual(composer.getComposer(textChannelKey(b)).editing, null);
 });
 
 it("only a new message hides its author's typing", () => {
@@ -272,5 +313,70 @@ it("leaving a server forgets who is typing in its channels", () => {
   assert.deepEqual(
     registry.get(typing.typingAtom).userRefsByTextChannelKey,
     {}
+  );
+});
+
+it("an update about a DM the account's list misses lists it again", () => {
+  updates.handleRunelinkUpdate({ type: "dm_channel_upserted", data: group });
+  const state = registry.get(dms.dmChannelsAtom);
+  assert.deepEqual(state.memberships, []);
+  assert.equal(state.areMembershipsStale, true);
+});
+
+it("the account's own DM membership adds the DM with its role", () => {
+  updates.handleRunelinkUpdate({
+    type: "dm_membership_upserted",
+    data: {
+      dm_channel: group,
+      user: { ...bob, name: ana.name },
+      role: "admin",
+      joined_at: at,
+      updated_at: at,
+      synced_at: null,
+    },
+  });
+  const { memberships: dmMemberships } = registry.get(dms.dmChannelsAtom);
+  assert.equal(dmMemberships?.length, 1);
+  assert.deepEqual(dmMemberships[0]?.dm_channel, group);
+  assert.equal(dmMemberships[0]?.role, "admin");
+});
+
+it("deleting the account's own DM membership removes what was loaded for it", () => {
+  registry.set(dms.dmChannelsAtom, {
+    memberships: [
+      {
+        dm_channel: group,
+        user_ref: ana,
+        role: "member",
+        joined_at: at,
+        updated_at: at,
+        synced_at: null,
+      },
+    ],
+    areMembershipsStale: false,
+    membershipsError: null,
+    membersByDmChannelKey: { [groupKey]: [bobMember] },
+    isLoadingMembersByDmChannelKey: {},
+  });
+  registry.set(messages.messagesAtom, {
+    ...registry.get(messages.messagesAtom),
+    messagesByTextChannelKey: {
+      ...registry.get(messages.messagesAtom).messagesByTextChannelKey,
+      [groupTextChannelKey]: [],
+    },
+  });
+
+  updates.handleRunelinkUpdate({
+    type: "dm_membership_deleted",
+    data: { dm_channel_ref: group, user_ref: ana },
+  });
+  const state = registry.get(dms.dmChannelsAtom);
+  assert.deepEqual(state.memberships, []);
+  assert.ok(!(groupKey in state.membersByDmChannelKey));
+  assert.ok(
+    !(
+      groupTextChannelKey in
+      registry.get(messages.messagesAtom).messagesByTextChannelKey
+    )
   );
 });

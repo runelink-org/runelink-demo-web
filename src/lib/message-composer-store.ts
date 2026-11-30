@@ -4,7 +4,7 @@ import type {
   MessageId,
   MessageRef,
   ResourceKey,
-  ServerChannelId,
+  TextChannelId,
 } from "@runelink/sdk";
 import * as Rec from "effect/Record";
 import type { TextareaSelection } from "@/lib/textarea-selection";
@@ -40,19 +40,19 @@ export const EMPTY_COMPOSER: ChannelComposerState = {
   sendError: null,
 };
 
-// Composer state by channel key
+// Composer state by text channel key
 export const messageComposerAtom = stateAtom<
-  Record<ResourceKey<ServerChannelId>, ChannelComposerState>
+  Record<ResourceKey<TextChannelId>, ChannelComposerState>
 >({});
 
 export function getComposer(
-  channelKey: ResourceKey<ServerChannelId>
+  channelKey: ResourceKey<TextChannelId>
 ): ChannelComposerState {
   return appAtomRegistry.get(messageComposerAtom)[channelKey] ?? EMPTY_COMPOSER;
 }
 
 export function updateComposer(
-  channelKey: ResourceKey<ServerChannelId>,
+  channelKey: ResourceKey<TextChannelId>,
   update: (state: ChannelComposerState) => ChannelComposerState
 ): void {
   appAtomRegistry.update(messageComposerAtom, (byChannelKey) => {
@@ -64,7 +64,7 @@ export function updateComposer(
 }
 
 export function updateEdit(
-  channelKey: ResourceKey<ServerChannelId>,
+  channelKey: ResourceKey<TextChannelId>,
   session: object,
   patch: Partial<MessageEditState> | null
 ): void {

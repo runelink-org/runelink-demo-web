@@ -121,6 +121,17 @@ export function normalizeAccountInput(input: {
 /** The host that a person entered, if it is one. */
 export const enteredHost = Option.liftThrowable(validateHost);
 
+const enteredAccount = Option.liftThrowable(normalizeAccountInput);
+
+/** The user that a person entered as NAME@HOST, if it is one. */
+export function enteredUserRef(input: string): Option.Option<UserRef> {
+  const [name, host, ...rest] = input.trim().split("@");
+  if (name === undefined || host === undefined || rest.length > 0) {
+    return Option.none();
+  }
+  return enteredAccount({ name, host });
+}
+
 export function accountStorageKey(userRef: UserRef): string {
   return `${userRef.name}@${userRef.host}`;
 }

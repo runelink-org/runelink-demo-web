@@ -2,13 +2,11 @@ import type { ServerChannel } from "@runelink/sdk";
 import { Hash } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
-import { NavigationLink } from "@/components/NavigationLink";
-import { buttonVariants } from "@/components/ui/button-variants";
+import { SidebarRow } from "@/components/sidebar/SidebarRow";
 import { getAppRoutePath } from "@/lib/app-route";
 import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
-import { cn } from "@/lib/utils";
 import { getState } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { sameUserRef } from "@/lib/account-storage";
@@ -68,68 +66,41 @@ export function ChannelListItem({
     );
   }
   return (
-    <div
-      {...contextMenu.targetProps}
-      className={cn(
-        "group relative rounded-2xl border transition-colors",
-        isSelected
-          ? "border-sidebar-border/70 bg-primary/12 shadow-sm dark:border-sidebar-border dark:bg-muted"
-          : "border-transparent hover:bg-primary/6 dark:hover:bg-muted/60"
-      )}
-    >
-      <NavigationLink
-        href={getAppRoutePath({
-          screen: "channel",
-          serverRef: serverRefOf(channel),
-          channelId: channel.id,
-        })}
-        aria-current={isSelected ? "page" : undefined}
-        className={cn(
-          buttonVariants({ variant: "ghost" }),
-          "h-auto w-full min-w-0 cursor-pointer justify-start rounded-2xl px-3 py-3 text-left transition-colors group-hover:pr-10 group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:pr-10 hover:bg-transparent dark:hover:bg-transparent",
-          isSelected
-            ? "text-foreground dark:text-sidebar-foreground"
-            : "text-sidebar-foreground/80 hover:text-sidebar-foreground"
-        )}
-        onNavigate={() => {
-          cancelPrefetch();
-          onSelect(channel);
-        }}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "mouse") return;
-          cancelPrefetch();
-          prefetchTimer.current = setTimeout(prefetch, PREFETCH_DELAY_MS);
-        }}
-        onPointerLeave={cancelPrefetch}
-        onPointerDown={cancelPrefetch}
-        onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) prefetch();
-        }}
-        onBlur={cancelPrefetch}
-      >
-        <div className="flex min-w-0 items-start gap-3">
-          <Hash
-            className={cn(
-              "mt-0.5 size-4 shrink-0",
-              isSelected
-                ? "text-primary/75 dark:text-sidebar-foreground/80"
-                : "text-sidebar-foreground/50"
-            )}
-          />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{channel.title}</p>
-          </div>
-        </div>
-      </NavigationLink>
-
-      <ChannelActionsMenu
-        contextMenu={contextMenu}
-        channel={channel}
-        canDeleteChannel={canDeleteChannel}
-        className="absolute top-1/2 right-2 -translate-y-1/2"
-        onDeleteChannel={onDeleteChannel}
-        onEditChannel={onEditChannel}
-      />
-    </div>
+    <SidebarRow
+      menuTarget={contextMenu}
+      icon={Hash}
+      label={channel.title}
+      isSelected={isSelected}
+      href={getAppRoutePath({
+        screen: "channel",
+        serverRef: serverRefOf(channel),
+        channelId: channel.id,
+      })}
+      onNavigate={() => {
+        cancelPrefetch();
+        onSelect(channel);
+      }}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "mouse") return;
+        cancelPrefetch();
+        prefetchTimer.current = setTimeout(prefetch, PREFETCH_DELAY_MS);
+      }}
+      onPointerLeave={cancelPrefetch}
+      onPointerDown={cancelPrefetch}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(":focus-visible")) prefetch();
+      }}
+      onBlur={cancelPrefetch}
+      menu={
+        <ChannelActionsMenu
+          contextMenu={contextMenu}
+          channel={channel}
+          canDeleteChannel={canDeleteChannel}
+          className="absolute top-1/2 right-2 -translate-y-1/2"
+          onDeleteChannel={onDeleteChannel}
+          onEditChannel={onEditChannel}
+        />
+      }
+    />
   );
 }

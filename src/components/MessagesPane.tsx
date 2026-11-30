@@ -1,15 +1,14 @@
-import { resourceKey } from "@runelink/sdk";
 import * as Arr from "effect/Array";
 import { restoreTextareaSelection } from "@/lib/textarea-selection";
 import { formatMessagePreview } from "@/lib/message-preview";
+import { resourceKey } from "@runelink/sdk";
 import type {
   ActiveMessage,
   Message,
   MessageId,
   ResourceKey,
   ServerChannel,
-  ServerChannelId,
-  ServerWithChannels,
+  TextChannelId,
   UserRef,
 } from "@runelink/sdk";
 import {
@@ -39,7 +38,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { sameUserRef } from "@/lib/account-storage";
-import type { AppRoute } from "@/lib/app-route";
+import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
+import { dmChannelIcon } from "@/components/dms/dm-channel-icon";
+import {
+  conversationTextChannelRef,
+  conversationTitle,
+} from "@/lib/conversation";
+import type { Conversation } from "@/lib/conversation";
 import { useAtomValue } from "@effect/atom-react";
 import {
   EMPTY_COMPOSER,
@@ -55,7 +60,6 @@ import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageComposerForm } from "./messages/MessageComposerForm";
 import { MessageListItem } from "./messages/MessageListItem";
 import { TypingIndicator } from "./messages/TypingIndicator";
-import { ownedTextChannelRefOf } from "@/lib/runelink-store-utils";
 import { noteMessageSent } from "@/lib/typing-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
@@ -65,28 +69,26 @@ import { runPromise } from "@/lib/runtime";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 
 type MessagesPaneProps = {
-  selectedServer: ServerWithChannels | null;
-  selectedChannel: ServerWithChannels["channels"][number] | undefined;
+  conversation: Conversation | null;
   selectedMessages: readonly Message[];
   targetMessageId: MessageId | null;
   hasLoadedMessages: boolean;
   isSidebarLoading: boolean;
   sidebarError: string | null;
-  hydratedServerCount: number;
+  emptyState: { header: string; title: string; description?: string };
   isMessagesLoading: boolean;
   messagesError: string | null;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
   canDeleteChannel: boolean;
+  // Goes back to the sidebar on narrow layouts
   onDeselectChannel: () => void;
   onSendMessage: (
     body: string,
     replyTo: MessageId | null
   ) => RequestEffect<void>;
-  onDeleteChannel: (
-    channel: ServerWithChannels["channels"][number]
-  ) => RequestEffect<void>;
+  onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
   onEditChannel: (channel: ServerChannel) => void;
   onDeleteMessage: (message: Message) => RequestEffect<void>;
   // Shown beside the messages when passed, which App does on wide screens
@@ -95,6 +97,7 @@ type MessagesPaneProps = {
   onOpenMembers: () => void;
 };
 
+const HEADER_ICON = "size-5 shrink-0 text-muted-foreground";
 const MEMBERS_PANE_OPEN_KEY = "runelink.demo.members-pane-open";
 const MEMBERS_PANE_WIDTH_KEY = "runelink.demo.members-pane-width";
 const DEFAULT_MEMBERS_PANE_WIDTH = 240;
@@ -271,8 +274,7 @@ function jumpToMessage(id: MessageId) {
 }
 
 function MessageList({
-  channelKey,
-  channelRoute,
+  conversation,
   messages,
   scrollContainerRef,
   composerRef,
@@ -286,8 +288,7 @@ function MessageList({
   onDeleteMessage,
   onReply,
 }: {
-  channelKey: ResourceKey<ServerChannelId>;
-  channelRoute: Extract<AppRoute, { screen: "channel" }>;
+  conversation: Conversation;
   messages: readonly Message[];
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
@@ -335,8 +336,7 @@ function MessageList({
           return (
             <MessageListItem
               key={message.id}
-              channelKey={channelKey}
-              channelRoute={channelRoute}
+              conversation={conversation}
               message={message}
               authorName={authorName}
               isCompact={isCompact}
@@ -378,25 +378,26 @@ function MessageList({
   );
 }
 
-// Keyed by its channel, so an open menu never carries over to another channel
-function ChannelHeader({
-  channel,
+// Keyed by its conversation, so an open menu never carries over to another
+// conversation
+function ConversationHeader({
+  icon,
+  title,
+  onTitleClick,
+  renderMenu,
   hasMembersPane,
   isMembersPaneOpen,
-  canDeleteChannel,
   onDeselectChannel,
-  onEditChannel,
-  onDeleteChannel,
   onOpenMembers,
   onToggleMembersPane,
 }: {
-  channel: ServerChannel;
+  icon: ReactNode;
+  title: string;
+  onTitleClick?: () => void;
+  renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => ReactNode;
   hasMembersPane: boolean;
   isMembersPaneOpen: boolean;
-  canDeleteChannel: boolean;
   onDeselectChannel: () => void;
-  onEditChannel: (channel: ServerChannel) => void;
-  onDeleteChannel: (channel: ServerChannel) => void;
   onOpenMembers: () => void;
   onToggleMembersPane: () => void;
 }) {
@@ -414,20 +415,22 @@ function ChannelHeader({
         >
           <ArrowLeft className="size-4" />
         </Button>
-        <Hash className="size-5 shrink-0 text-muted-foreground" />
+        {icon}
         <h1
           {...channelMenu.targetProps}
           className="truncate text-xl font-semibold text-foreground"
         >
-          <button
-            type="button"
-            className="block w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            onClick={() => {
-              onEditChannel(channel);
-            }}
-          >
-            {channel.title}
-          </button>
+          {onTitleClick ? (
+            <button
+              type="button"
+              className="block w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              onClick={onTitleClick}
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
         </h1>
       </div>
 
@@ -447,16 +450,7 @@ function ChannelHeader({
         {hasMembersPane && !isMembersPaneOpen ? (
           <MembersPaneToggle isOpen={false} onToggle={onToggleMembersPane} />
         ) : null}
-        <div className="sm:hidden">
-          <ChannelActionsMenu
-            contextMenu={channelMenu}
-            channel={channel}
-            canDeleteChannel={canDeleteChannel}
-            forceVisible
-            onEditChannel={onEditChannel}
-            onDeleteChannel={onDeleteChannel}
-          />
-        </div>
+        <div className="sm:hidden">{renderMenu(channelMenu)}</div>
       </div>
     </div>
   );
@@ -465,7 +459,7 @@ function ChannelHeader({
 // Select a primitive or an existing reference, never a new object, or the
 // component renders again on every change
 function useComposerValue<A>(
-  channelKey: ResourceKey<ServerChannelId> | null,
+  channelKey: ResourceKey<TextChannelId> | null,
   select: (state: ChannelComposerState) => A
 ): A {
   return useAtomValue(messageComposerAtom, (byChannelKey) =>
@@ -478,14 +472,13 @@ function useComposerValue<A>(
 }
 
 export function MessagesPane({
-  selectedServer,
-  selectedChannel,
+  conversation,
   selectedMessages,
   targetMessageId,
   hasLoadedMessages,
   isSidebarLoading,
   sidebarError,
-  hydratedServerCount,
+  emptyState,
   isMessagesLoading,
   messagesError,
   activeAccount,
@@ -500,10 +493,13 @@ export function MessagesPane({
   membersPane,
   onOpenMembers,
 }: MessagesPaneProps) {
-  const selectedChannelKey = useMemo(
-    () => (selectedChannel ? resourceKey(selectedChannel) : null),
-    [selectedChannel]
+  const textChannelRef = useMemo(
+    () => (conversation ? conversationTextChannelRef(conversation) : null),
+    [conversation]
   );
+  const selectedChannelKey = textChannelRef
+    ? resourceKey(textChannelRef)
+    : null;
   const [channelPendingDelete, setChannelPendingDelete] =
     useState<ServerChannel | null>(null);
   const [isMembersPaneOpen, setIsMembersPaneOpen] = useState(() =>
@@ -533,10 +529,6 @@ export function MessagesPane({
   const sendError = useComposerValue(
     selectedChannelKey,
     (state) => state.sendError
-  );
-  const textChannelRef = useMemo(
-    () => (selectedChannel ? ownedTextChannelRefOf(selectedChannel) : null),
-    [selectedChannel]
   );
   const replyTarget =
     replyToId != null && replyToId !== ""
@@ -583,17 +575,13 @@ export function MessagesPane({
   const scrollToBottomOnEditRef = useRef(false);
   const hasRestoredScrollRef = useRef(false);
   const previousTargetMessageIdRef = useRef(targetMessageId);
-  const previousChannelKeyRef = useRef<ResourceKey<ServerChannelId> | null>(
-    null
-  );
+  const previousChannelKeyRef = useRef<ResourceKey<TextChannelId> | null>(null);
   const previousMessageCountRef = useRef(0);
   const wasAtBottomRef = useRef(true);
   const lastKnownScrollTopRef = useRef(0);
 
   const canCompose =
-    Boolean(selectedServer) &&
-    selectedChannel !== undefined &&
-    (sidebarError == null || sidebarError === "");
+    conversation !== null && (sidebarError == null || sidebarError === "");
   const linkedMessage =
     targetMessageId != null && targetMessageId !== ""
       ? selectedMessages.find((message) => message.id === targetMessageId)
@@ -665,7 +653,7 @@ export function MessagesPane({
   }, [editingMessage, scrollToBottom]);
 
   const saveScrollPosition = useCallback(
-    (channelKey: ResourceKey<ServerChannelId> | null, scrollTop?: number) => {
+    (channelKey: ResourceKey<TextChannelId> | null, scrollTop?: number) => {
       if (channelKey == null) return;
 
       const nextScrollTop = scrollTop ?? scrollContainerRef.current?.scrollTop;
@@ -1038,6 +1026,42 @@ export function MessagesPane({
     window.addEventListener("pointerup", handlePointerUp);
   }
 
+  function getHeaderContent(openConversation: Conversation) {
+    if (openConversation.kind === "dm") {
+      const { dmChannel } = openConversation;
+      const DmChannelIcon = dmChannelIcon(dmChannel);
+      return {
+        icon: <DmChannelIcon className={HEADER_ICON} />,
+        title: openConversation.name,
+        renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => (
+          <DmActionsMenu
+            contextMenu={menu}
+            dmChannel={dmChannel}
+            forceVisible
+          />
+        ),
+      };
+    }
+    const { channel } = openConversation;
+    return {
+      icon: <Hash className={HEADER_ICON} />,
+      title: channel.title,
+      onTitleClick: () => {
+        onEditChannel(channel);
+      },
+      renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => (
+        <ChannelActionsMenu
+          contextMenu={menu}
+          channel={channel}
+          canDeleteChannel={canDeleteChannel}
+          forceVisible
+          onEditChannel={onEditChannel}
+          onDeleteChannel={setChannelPendingDelete}
+        />
+      ),
+    };
+  }
+
   function renderConversation() {
     if (sidebarError != null && sidebarError !== "") {
       return (
@@ -1066,26 +1090,16 @@ export function MessagesPane({
         </div>
       );
     }
-    if (hydratedServerCount === 0) {
+    if (!conversation) {
       return (
         <div className="flex flex-1 items-center justify-center px-6">
           <div className="max-w-md rounded-3xl border border-border/70 bg-background/80 p-6 text-center shadow-sm backdrop-blur">
-            <h2 className="text-lg font-semibold">No servers yet</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Join or create a server to start browsing channels and messages.
-            </p>
-          </div>
-        </div>
-      );
-    }
-    if (!selectedServer || !selectedChannel) {
-      return (
-        <div className="flex flex-1 items-center justify-center px-6">
-          <div className="max-w-md rounded-3xl border border-border/70 bg-background/80 p-6 text-center shadow-sm backdrop-blur">
-            <h2 className="text-lg font-semibold">No channel selected</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Pick a channel in the sidebar to load its conversation.
-            </p>
+            <h2 className="text-lg font-semibold">{emptyState.title}</h2>
+            {emptyState.description === undefined ? null : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {emptyState.description}
+              </p>
+            )}
           </div>
         </div>
       );
@@ -1107,26 +1121,20 @@ export function MessagesPane({
         <div className="flex flex-1 items-center justify-center px-6">
           <div className="rounded-3xl border border-border/70 bg-background/80 px-6 py-5 text-center shadow-sm backdrop-blur">
             <p className="text-sm font-medium text-foreground">
-              Loading #{selectedChannel.title}
+              Loading {conversationTitle(conversation)}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Pulling the latest messages from the channel.
+              Pulling the latest messages.
             </p>
           </div>
         </div>
       );
     }
     if (selectedMessages.some((message) => message.deleted_at === null)) {
-      const channelKey = resourceKey(selectedChannel);
       return (
         <MessageList
-          key={channelKey}
-          channelKey={channelKey}
-          channelRoute={{
-            screen: "channel",
-            serverRef: selectedServer.server,
-            channelId: selectedChannel.id,
-          }}
+          key={selectedChannelKey}
+          conversation={conversation}
           messages={selectedMessages}
           scrollContainerRef={scrollContainerRef}
           composerRef={textareaRef}
@@ -1161,8 +1169,8 @@ export function MessagesPane({
         <div className="max-w-md rounded-3xl border border-border/70 bg-background/80 p-6 text-center shadow-sm backdrop-blur">
           <h2 className="text-lg font-semibold">No messages yet</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            This channel is quiet right now. Once someone posts, messages will
-            appear here.
+            This {conversation.kind === "dm" ? "conversation" : "channel"} is
+            quiet right now. Once someone posts, messages will appear here.
           </p>
         </div>
       </div>
@@ -1173,23 +1181,20 @@ export function MessagesPane({
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="border-b border-border/70 bg-background/80 px-4 py-4 backdrop-blur sm:px-6">
-          {selectedServer && selectedChannel ? (
-            <ChannelHeader
+          {conversation ? (
+            <ConversationHeader
               key={selectedChannelKey}
-              channel={selectedChannel}
+              {...getHeaderContent(conversation)}
               hasMembersPane={hasMembersPane}
               isMembersPaneOpen={isMembersPaneOpen}
-              canDeleteChannel={canDeleteChannel}
               onDeselectChannel={onDeselectChannel}
-              onEditChannel={onEditChannel}
-              onDeleteChannel={setChannelPendingDelete}
               onOpenMembers={onOpenMembers}
               onToggleMembersPane={handleToggleMembersPane}
             />
           ) : (
             <div className="flex min-h-9 items-center justify-between gap-3">
               <h1 className="text-xl font-semibold text-foreground">
-                Choose a channel
+                {emptyState.header}
               </h1>
               {hasMembersPane && !isMembersPaneOpen ? (
                 <MembersPaneToggle
@@ -1209,14 +1214,12 @@ export function MessagesPane({
         >
           {renderConversation()}
 
-          {canCompose ? (
+          {canCompose && textChannelRef !== null ? (
             <div className="relative border-t border-border/70 bg-background px-4 py-2 sm:px-6">
-              {textChannelRef === null ? null : (
-                <TypingIndicator
-                  textChannelRef={textChannelRef}
-                  activeAccount={activeAccount}
-                />
-              )}
+              <TypingIndicator
+                textChannelRef={textChannelRef}
+                activeAccount={activeAccount}
+              />
               <button
                 type="button"
                 className="group mb-1 flex h-2 w-full cursor-row-resize items-start justify-center"
@@ -1253,7 +1256,7 @@ export function MessagesPane({
                 </div>
               ) : null}
               <MessageComposerForm
-                channel={selectedChannel}
+                placeholder={`Message ${conversationTitle(conversation)}`}
                 textChannelRef={textChannelRef}
                 textareaRef={textareaRef}
                 height={composerHeight}

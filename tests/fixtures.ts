@@ -1,5 +1,7 @@
 import {
   ActiveMessageSchema,
+  DmChannelRefSchema,
+  DmChannelSchema,
   HostSchema,
   MessageIdSchema,
   MessageSchema,
@@ -21,6 +23,8 @@ export const serverChannelId = Schema.decodeUnknownSync(ServerChannelIdSchema);
 export const textChannelId = Schema.decodeUnknownSync(TextChannelIdSchema);
 export const messageId = Schema.decodeUnknownSync(MessageIdSchema);
 export const serverRef = Schema.decodeUnknownSync(ServerRefSchema);
+export const dmChannelRef = Schema.decodeUnknownSync(DmChannelRefSchema);
+export const dmChannel = Schema.decodeUnknownSync(DmChannelSchema);
 export const server = Schema.decodeUnknownSync(ServerSchema);
 export const serverChannel = Schema.decodeUnknownSync(ServerChannelSchema);
 export const message = Schema.decodeUnknownSync(MessageSchema);

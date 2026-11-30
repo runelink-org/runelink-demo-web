@@ -4,11 +4,13 @@ import {
   startChannelNavigationPrefetch,
 } from "@/lib/channel-navigation-hints";
 import { ChannelSettingsPage } from "@/components/channel-settings/ChannelSettingsPage";
-import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
+import { serverRefOf, resourceKey } from "@runelink/sdk";
 import type {
+  DmChannel,
   Host,
   Message,
   MessageId,
+  NewDmChannel,
   ResourceKey,
   Server,
   ServerChannel,
@@ -18,6 +20,7 @@ import type {
   ServerId,
   ServerRef,
   ServerWithChannels,
+  UserRef,
 } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
@@ -25,8 +28,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import { AuthScreen } from "@/components/AuthScreen";
+import { DmMemberList } from "@/components/dms/DmMemberList";
+import { DmSidebarPanel } from "@/components/dms/DmSidebarPanel";
+import { useDmMembers } from "@/components/dms/use-dm-members";
+import { MembersPage } from "@/components/members/MembersPage";
 import { ServerMemberList } from "@/components/members/ServerMemberList";
-import { ServerMembersPage } from "@/components/members/ServerMembersPage";
 import { MessagesPane } from "@/components/MessagesPane";
 import { ServerSettingsPage } from "@/components/server-settings/ServerSettingsPage";
 import { Sidebar } from "@/components/Sidebar";
@@ -37,15 +43,29 @@ import {
   getActiveAccountAuth,
   setAuthError,
 } from "@/lib/auth-store";
-import { getContentRoute } from "@/lib/app-route";
+import { getContentRoute, isDmRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import {
   createChannel,
   deleteChannel,
   moveChannel,
 } from "@/lib/channels-store";
+import { conversationTextChannelRef } from "@/lib/conversation";
+import type { Conversation } from "@/lib/conversation";
+import {
+  dmChannelsAtom,
+  findDmMembership,
+  loadDmMemberships,
+  openDmChannel as openDmChannelEffect,
+} from "@/lib/dm-channels-store";
+import { dmChannelName } from "@/lib/dm-display";
 import { navigationAtom } from "@/lib/navigation-store";
-import { requestFailureMessage } from "@/lib/request-failure";
+import { OpenDmContext } from "@/lib/open-dm-context";
+import { toastFailure } from "@/lib/toast-failure";
+import {
+  requestFailureMessage,
+  UNKNOWN_USER_MESSAGE,
+} from "@/lib/request-failure";
 import {
   cancelPendingAuthentication as cancelPendingAuthenticationEffect,
   connectionAtom,
@@ -170,8 +190,12 @@ export function App() {
     navigationAtom,
     (state) => state.selectedServerRef
   );
+  const isDmView = isDmRoute(route);
+  // Servers aren't selected while DMs are
   const selectedServerKey =
-    selectedServerRef == null ? null : resourceKey(selectedServerRef);
+    isDmView || selectedServerRef == null
+      ? null
+      : resourceKey(selectedServerRef);
   const selectedChannelIdByServerKey = useAtomValue(
     navigationAtom,
     (state) => state.selectedChannelIdByServerKey
@@ -209,6 +233,24 @@ export function App() {
     (state) => state.serverWithChannelsByKey
   );
   const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const dmMemberships = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.memberships
+  );
+  const areDmMembershipsStale = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.areMembershipsStale
+  );
+  const dmMembershipsError = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.membershipsError
+  );
+  // Without DMs, an unreachable host keeps them from loading
+  const dmsError =
+    dmMembershipsError ??
+    (dmMemberships === null && connectionStatus !== "connected"
+      ? connectionError
+      : null);
 
   const activeAccountKey = activeAccount
     ? `${activeAccount.name}@${activeAccount.host}`
@@ -255,6 +297,9 @@ export function App() {
         },
         "replace"
       );
+    }
+    if (isWideLayout && route.screen === "dm-members") {
+      navigate({ screen: "dm", dmChannelRef: route.dmChannelRef }, "replace");
     }
   }, [isWideLayout, navigate, route]);
 
@@ -371,6 +416,36 @@ export function App() {
       rememberChannelNavigationHints(activeAccount, serverWithChannelsByKey);
     }
   }, [activeAccount, isSignedIn, connectionStatus, serverWithChannelsByKey]);
+
+  // Lists the account's DMs when they need it, such as when they first load,
+  // after reconnecting, or once an update shows a DM they miss, on any route
+  // so that DM links and messaging members find them. A listing that may
+  // predate a change is listed again, and a failure is shown in the DMs until
+  // it is retried.
+  useEffect(() => {
+    if (
+      activeAccount &&
+      isSignedIn &&
+      connectionStatus === "connected" &&
+      areDmMembershipsStale &&
+      dmMembershipsError === null
+    ) {
+      void runPromise(
+        loadDmMemberships.pipe(
+          Effect.repeat({
+            while: () => getState(dmChannelsAtom).areMembershipsStale,
+          }),
+          Effect.ignore
+        )
+      );
+    }
+  }, [
+    activeAccount,
+    isSignedIn,
+    connectionStatus,
+    areDmMembershipsStale,
+    dmMembershipsError,
+  ]);
 
   const activeMemberships = activeAccount
     ? membershipsByUserRefKey[userRefKey(activeAccount)]
@@ -537,6 +612,32 @@ export function App() {
     (channel): channel is TextServerChannel =>
       channel.id === selectedChannelId && channel.kind === "text"
   );
+  const openDmChannelRef =
+    route.screen === "dm" || route.screen === "dm-members"
+      ? route.dmChannelRef
+      : null;
+  const openDmMembership =
+    openDmChannelRef === null
+      ? undefined
+      : findDmMembership(dmMemberships, openDmChannelRef);
+  const openDmChannel = openDmMembership?.dm_channel ?? null;
+  const openDmMembers = useDmMembers(openDmChannel);
+  const isOpenDmAdmin =
+    openDmChannel?.kind === "group" && openDmMembership?.role === "admin";
+  const conversation: Conversation | null = useMemo(() => {
+    if (isDmView) {
+      return openDmChannel
+        ? {
+            kind: "dm",
+            dmChannel: openDmChannel,
+            name: dmChannelName(openDmChannel, activeAccount),
+          }
+        : null;
+    }
+    return selectedChannel
+      ? { kind: "channel", channel: selectedChannel }
+      : null;
+  }, [activeAccount, isDmView, openDmChannel, selectedChannel]);
   const serverSettingsServer =
     serverSettingsServerKey == null
       ? null
@@ -585,10 +686,12 @@ export function App() {
 
   const serverSettingsMembersError = getServerSettingsMembersError();
   const membersServerKey = serverSettingsServerKey ?? selectedServerKey;
-  const isChannelOpen = Boolean(selectedServer) && Boolean(selectedChannel);
+  const isConversationOpen = conversation !== null;
   // Wide layouts show members beside the channel instead of on their own page
   const isMembersPageOpen =
-    route.screen === "channel-members" && isChannelOpen && !isWideLayout;
+    (route.screen === "channel-members" || route.screen === "dm-members") &&
+    isConversationOpen &&
+    !isWideLayout;
 
   useEffect(() => {
     if (route.screen === "auth") {
@@ -603,6 +706,17 @@ export function App() {
 
     if (isServerSettingsOpen && serverSettingsServer) {
       document.title = `${serverSettingsServer.server.title} Settings | RuneLink`;
+      return;
+    }
+
+    if (isDmView) {
+      if (conversation?.kind !== "dm") {
+        document.title = "Direct Messages | RuneLink";
+        return;
+      }
+      document.title = isMembersPageOpen
+        ? `Members | ${conversation.name}`
+        : `${conversation.name} | RuneLink`;
       return;
     }
 
@@ -623,6 +737,8 @@ export function App() {
 
     document.title = `#${selectedChannel.title} | ${selectedServer.server.title}`;
   }, [
+    conversation,
+    isDmView,
     isMembersPageOpen,
     isChannelSettingsOpen,
     channelSettingsChannel,
@@ -679,9 +795,28 @@ export function App() {
     membersServerKey,
   ]);
 
+  // Leave a DM the account isn't in, such as one it left, once its current
+  // DMs show it
+  useEffect(() => {
+    if (
+      openDmChannelRef !== null &&
+      dmMemberships !== null &&
+      !areDmMembershipsStale &&
+      openDmMembership === undefined
+    ) {
+      navigate({ screen: "dms" }, "replace");
+    }
+  }, [
+    areDmMembershipsStale,
+    dmMemberships,
+    navigate,
+    openDmChannelRef,
+    openDmMembership,
+  ]);
+
   const selectedTextChannelRef = useMemo(
-    () => (selectedChannel ? textChannelRefOf(selectedChannel) : null),
-    [selectedChannel]
+    () => (conversation ? conversationTextChannelRef(conversation) : null),
+    [conversation]
   );
   const selectedTextChannelKey = selectedTextChannelRef
     ? resourceKey(selectedTextChannelRef)
@@ -754,8 +889,17 @@ export function App() {
 
   const shouldShowAuthScreen =
     route.screen === "auth" || !activeAccount || !isSignedIn;
-  const selectedServerMemberList =
-    selectedServer && selectedServerKey != null ? (
+  function renderMemberList() {
+    if (isDmView) {
+      return openDmChannel ? (
+        <DmMemberList
+          dmChannel={openDmChannel}
+          {...openDmMembers}
+          canModerateMembers={isOpenDmAdmin}
+        />
+      ) : null;
+    }
+    return selectedServer && selectedServerKey != null ? (
       <ServerMemberList
         serverRef={selectedServer.server}
         members={membersByServerKey[selectedServerKey] ?? []}
@@ -764,6 +908,7 @@ export function App() {
         canModerateMembers={canDeleteSelectedServer}
       />
     ) : null;
+  }
 
   function handleOpenAuth(prefillAccount: boolean) {
     cancelPendingAuthentication();
@@ -798,6 +943,10 @@ export function App() {
   }
 
   function handleDeselectChannel() {
+    if (isDmView) {
+      navigate({ screen: "dms" }, "push");
+      return;
+    }
     if (!selectedServer) {
       return;
     }
@@ -806,6 +955,13 @@ export function App() {
   }
 
   function handleOpenMembers() {
+    if (openDmChannelRef !== null) {
+      navigate(
+        { screen: "dm-members", dmChannelRef: openDmChannelRef },
+        "push"
+      );
+      return;
+    }
     if (selectedServerRef == null || selectedChannelId == null) {
       return;
     }
@@ -836,7 +992,45 @@ export function App() {
   }
 
   function handleBackToContent() {
-    backOrReplace(getContentRoute(selectedServerRef, selectedChannelId));
+    backOrReplace(
+      openDmChannelRef === null
+        ? getContentRoute(selectedServerRef, selectedChannelId)
+        : { screen: "dm", dmChannelRef: openDmChannelRef }
+    );
+  }
+
+  function handleSelectDm(dmChannel: DmChannel) {
+    navigate({ screen: "dm", dmChannelRef: dmChannel }, "push");
+  }
+
+  function handleCreateDm(newDmChannel: NewDmChannel): RequestEffect<void> {
+    return openDmChannelEffect(newDmChannel).pipe(
+      Effect.tap((dmChannel) =>
+        Effect.sync(() => {
+          handleSelectDm(dmChannel);
+        })
+      ),
+      Effect.asVoid
+    );
+  }
+
+  function handleOpenDm(userRef: UserRef) {
+    void runPromise(
+      handleCreateDm({ kind: "one_to_one", user_ref: userRef }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            toastFailure(
+              `Couldn't message ${userRef.name}`,
+              error,
+              // Only the user can be missing, as the DM channel is new
+              error._tag === "RunelinkNotFoundError"
+                ? UNKNOWN_USER_MESSAGE
+                : undefined
+            );
+          })
+        )
+      )
+    );
   }
 
   function handleCloseAuthScreen() {
@@ -1034,104 +1228,163 @@ export function App() {
         />
       );
     }
-    if (isMembersPageOpen && selectedServer) {
+    if (isMembersPageOpen && conversation !== null) {
       return (
-        <ServerMembersPage
-          serverTitle={selectedServer.server.title}
+        <MembersPage
+          subtitle={
+            conversation.kind === "dm"
+              ? conversation.name
+              : (selectedServer?.server.title ?? "")
+          }
           onBack={handleBackToContent}
         >
-          {selectedServerMemberList}
-        </ServerMembersPage>
+          {renderMemberList()}
+        </MembersPage>
       );
     }
     return (
       <MessagesPane
-        selectedServer={selectedServer}
-        selectedChannel={selectedChannel}
+        conversation={conversation}
         selectedMessages={selectedMessages}
-        targetMessageId={
-          route.screen === "channel" &&
-          resourceKey(route.serverRef) === selectedServerKey &&
-          route.channelId === selectedChannel?.id
-            ? (route.messageId ?? null)
-            : null
-        }
+        targetMessageId={getTargetMessageId()}
         hasLoadedMessages={hasFetchedSelectedMessages}
-        isSidebarLoading={isServersLoading}
-        sidebarError={serversError}
-        hydratedServerCount={hydratedServers.length}
+        isSidebarLoading={isDmView ? false : isServersLoading}
+        sidebarError={isDmView ? null : serversError}
+        emptyState={getEmptyState()}
         isMessagesLoading={isMessagesLoading}
         messagesError={messagesError}
         activeAccount={activeAccount}
         canModerateMessages={canModerateSelectedMessages}
-        canModerateMembers={canDeleteSelectedServer}
+        canModerateMembers={isOpenDmAdmin || canDeleteSelectedServer}
         canDeleteChannel={canDeleteSelectedServer}
         onDeselectChannel={handleDeselectChannel}
         onSendMessage={handleSendMessage}
         onDeleteChannel={handleDeleteChannel}
         onEditChannel={handleOpenChannelSettings}
         onDeleteMessage={deleteMessage}
-        membersPane={isWideLayout ? selectedServerMemberList : null}
+        membersPane={isWideLayout ? renderMemberList() : null}
         onOpenMembers={handleOpenMembers}
       />
     );
   }
 
+  function getTargetMessageId(): MessageId | null {
+    if (route.screen === "dm") {
+      return conversation?.kind === "dm" ? (route.messageId ?? null) : null;
+    }
+    return route.screen === "channel" &&
+      resourceKey(route.serverRef) === selectedServerKey &&
+      route.channelId === selectedChannel?.id
+      ? (route.messageId ?? null)
+      : null;
+  }
+
+  function getEmptyState() {
+    if (isDmView) {
+      if (dmMemberships !== null) {
+        return { header: "Direct Messages", title: "No DM selected" };
+      }
+      return dmsError === null
+        ? { header: "Direct Messages", title: "Loading DMs..." }
+        : {
+            header: "Direct Messages",
+            title: "Unable to load your DMs",
+            description: dmsError,
+          };
+    }
+    return hydratedServers.length === 0
+      ? {
+          header: "Choose a channel",
+          title: "No servers yet",
+          description:
+            "Join or create a server to start browsing channels and messages.",
+        }
+      : {
+          header: "Choose a channel",
+          title: "No channel selected",
+          description:
+            "Pick a channel in the sidebar to load its conversation.",
+        };
+  }
+
   function sidebarLayoutClass() {
     if (shouldShowAuthScreen) return "flex w-auto";
     if (isServerSettingsOpen || isChannelSettingsOpen) return "hidden";
-    if (isChannelOpen) return "hidden sm:flex";
+    if (isConversationOpen) return "hidden sm:flex";
     return "flex w-full sm:w-auto";
   }
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
-      <div className={["min-w-0 shrink-0", sidebarLayoutClass()].join(" ")}>
-        <Sidebar
-          servers={hydratedServers}
-          selectedServerKey={selectedServerKey}
-          selectedChannelId={selectedChannelId}
-          selectedChannelIdByServerKey={selectedChannelIdByServerKey}
-          isLoading={isServersLoading}
-          error={serversError ?? selectedServerError}
-          isSelectedServerHydrating={isSelectedServerHydrating}
-          activeHost={activeAccount?.host ?? null}
-          accountRailOnly={shouldShowAuthScreen}
-          onManageAccounts={() => {
-            handleOpenAuth(false);
-          }}
-          onSelectAccount={() => {
-            handleOpenAuth(true);
-          }}
-          onSelectServer={handleSelectServer}
-          onSelectChannel={handleSelectChannel}
-          onCreateServer={handleCreateServer}
-          onSearchServers={handleSearchServers}
-          onJoinServer={handleJoinServer}
-          onOpenServerSettings={handleOpenServerSettings}
-          onLeaveServer={handleLeaveServer}
-          canManageChannels={canDeleteSelectedServer}
-          canManageServer={canManageServer}
-          onCreateChannel={handleCreateChannel}
-          onDeleteChannel={handleDeleteChannel}
-          onEditChannel={handleOpenChannelSettings}
-          onMoveChannel={handleMoveChannel}
-        />
-      </div>
+    <OpenDmContext value={handleOpenDm}>
+      <div className="flex h-dvh overflow-hidden bg-background">
+        <div className={["min-w-0 shrink-0", sidebarLayoutClass()].join(" ")}>
+          <Sidebar
+            servers={hydratedServers}
+            selectedServerKey={selectedServerKey}
+            selectedChannelId={selectedChannelId}
+            selectedChannelIdByServerKey={selectedChannelIdByServerKey}
+            isLoading={isServersLoading}
+            error={serversError ?? selectedServerError}
+            isSelectedServerHydrating={isSelectedServerHydrating}
+            activeHost={activeAccount?.host ?? null}
+            accountRailOnly={shouldShowAuthScreen}
+            isDmsSelected={isDmView}
+            dmsPanel={
+              <DmSidebarPanel
+                memberships={dmMemberships}
+                error={dmsError}
+                onRetry={
+                  dmMembershipsError === null
+                    ? undefined
+                    : () => {
+                        void runPromise(loadDmMemberships.pipe(Effect.ignore));
+                      }
+                }
+                activeAccount={activeAccount}
+                selectedDmChannelRef={openDmChannelRef}
+                onSelectDm={handleSelectDm}
+                onCreateDm={handleCreateDm}
+              />
+            }
+            onSelectDms={() => {
+              navigate({ screen: "dms" }, "push");
+            }}
+            onManageAccounts={() => {
+              handleOpenAuth(false);
+            }}
+            onSelectAccount={() => {
+              handleOpenAuth(true);
+            }}
+            onSelectServer={handleSelectServer}
+            onSelectChannel={handleSelectChannel}
+            onCreateServer={handleCreateServer}
+            onSearchServers={handleSearchServers}
+            onJoinServer={handleJoinServer}
+            onOpenServerSettings={handleOpenServerSettings}
+            onLeaveServer={handleLeaveServer}
+            canManageChannels={canDeleteSelectedServer}
+            canManageServer={canManageServer}
+            onCreateChannel={handleCreateChannel}
+            onDeleteChannel={handleDeleteChannel}
+            onEditChannel={handleOpenChannelSettings}
+            onMoveChannel={handleMoveChannel}
+          />
+        </div>
 
-      <main
-        className={[
-          "min-h-0 min-w-0 overflow-hidden",
-          shouldShowAuthScreen ||
-          isChannelOpen ||
-          isServerSettingsOpen ||
-          isChannelSettingsOpen
-            ? "flex flex-1"
-            : "hidden flex-1 sm:flex",
-        ].join(" ")}
-      >
-        {renderMainContent()}
-      </main>
-    </div>
+        <main
+          className={[
+            "min-h-0 min-w-0 overflow-hidden",
+            shouldShowAuthScreen ||
+            isConversationOpen ||
+            isServerSettingsOpen ||
+            isChannelSettingsOpen
+              ? "flex flex-1"
+              : "hidden flex-1 sm:flex",
+          ].join(" ")}
+        >
+          {renderMainContent()}
+        </main>
+      </div>
+    </OpenDmContext>
   );
 }
