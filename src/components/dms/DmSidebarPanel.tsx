@@ -4,7 +4,6 @@ import type {
   DmChannelMembership,
   DmChannelRef,
   NewDmChannel,
-  UserRef,
 } from "@runelink/sdk";
 import { MessageCircle, Plus } from "lucide-react";
 import { useState } from "react";
@@ -30,7 +29,6 @@ type DmSidebarPanelProps = {
   error: string | null;
   // Passed when loading the DMs failed, rather than connecting
   onRetry?: () => void;
-  activeAccount: UserRef | null;
   selectedDmChannelRef: DmChannelRef | null;
   onSelectDm: (dmChannel: DmChannel) => void;
   onCreateDm: (newDmChannel: NewDmChannel) => RequestEffect<void>;
@@ -41,7 +39,6 @@ export function DmSidebarPanel({
   memberships,
   error,
   onRetry,
-  activeAccount,
   selectedDmChannelRef,
   onSelectDm,
   onCreateDm,
@@ -69,7 +66,6 @@ export function DmSidebarPanel({
           <DmListItem
             key={resourceKey(dmChannel)}
             dmChannel={dmChannel}
-            account={activeAccount}
             isSelected={sameResource(dmChannel, selectedDmChannelRef)}
             onSelect={onSelectDm}
           />

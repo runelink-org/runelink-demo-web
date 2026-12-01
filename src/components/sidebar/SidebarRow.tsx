@@ -36,6 +36,8 @@ export function SidebarRow({
       {...menuTarget.targetProps}
       className={cn(
         "group relative rounded-2xl border transition-colors",
+        // `sidebarRowCutoutClassName` mirrors these backgrounds, so change
+        // them together
         isSelected
           ? "border-sidebar-border/70 bg-primary/12 shadow-sm dark:border-sidebar-border dark:bg-muted"
           : "border-transparent hover:bg-primary/6 dark:hover:bg-muted/60"

@@ -22,10 +22,10 @@ import { CreateChannelDialog } from "@/components/sidebar/CreateChannelDialog";
 import type { CreateChannelRequest } from "@/components/sidebar/CreateChannelDialog";
 import { ChannelSection } from "@/components/sidebar/ChannelSection";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
-import { DmsRailButton } from "@/components/sidebar/DmsRailButton";
 import { LeaveDialog } from "@/components/LeaveDialog";
 import { ServerRailSettingsMenu } from "@/components/sidebar/ServerRailSettingsMenu";
 import { ServerActionsMenu } from "@/components/sidebar/ServerActionsMenu";
+import { RailLink } from "@/components/sidebar/RailLink";
 import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
 import { Separator } from "@/components/ui/separator";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -383,11 +383,17 @@ export function Sidebar({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-4">
-            <DmsRailButton
+            <RailLink
+              label="Direct Messages"
               href={dmsHref}
               isSelected={isDmsShown}
               onSelect={onSelectDms}
-            />
+            >
+              <span
+                aria-hidden
+                className="size-8 bg-current [mask:url(/logos/runelink_logo_black.svg)_center/contain_no-repeat]"
+              />
+            </RailLink>
             <Separator className="w-8 bg-sidebar-border" />
           </div>
         )}

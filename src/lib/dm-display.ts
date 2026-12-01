@@ -1,11 +1,6 @@
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
-import type {
-  DmChannel,
-  DmChannelMember,
-  ServerRole,
-  UserRef,
-} from "@runelink/sdk";
+import type { DmChannel, DmChannelMember, UserRef } from "@runelink/sdk";
 import { sameUserRef } from "@/lib/account-storage";
 import { memberNameOrder } from "@/lib/membership-utils";
 import { compareTimestamps } from "@/lib/resource-version";
@@ -22,23 +17,31 @@ export function otherDmUserRef(
   return sameUserRef(first, account) ? second : first;
 }
 
-type DmMember = { readonly user: UserRef; readonly role: ServerRole };
-
 // Admins first, and then by name
-const dmMemberOrder = Order.combine<DmMember>(
-  Order.mapInput(Order.Boolean, (member: DmMember) => member.role !== "admin"),
+const dmMemberOrder = Order.combine<DmChannelMember>(
+  Order.mapInput(
+    Order.Boolean,
+    (member: DmChannelMember) => member.role !== "admin"
+  ),
   memberNameOrder
 );
 
 /** A DM channel's members other than the account, in the order shown. */
-export function otherDmMembers<M extends DmMember>(
-  members: readonly M[],
+export function otherDmMembers(
+  members: readonly DmChannelMember[],
   account: UserRef | null
-): M[] {
+): DmChannelMember[] {
   return Arr.sort(
     members.filter((member) => !sameUserRef(member.user, account)),
     dmMemberOrder
   );
+}
+
+/** A group's title, if it has one that isn't blank. */
+export function dmGroupTitle(dmChannel: DmChannel): string | null {
+  if (dmChannel.kind !== "group") return null;
+  const title = dmChannel.title?.trim();
+  return title == null || title === "" ? null : title;
 }
 
 /**
@@ -54,8 +57,8 @@ export function dmChannelName(
   if (dmChannel.kind === "one_to_one") {
     return otherDmUserRef(dmChannel, account).name;
   }
-  const title = dmChannel.title?.trim();
-  if (title != null && title !== "") return title;
+  const title = dmGroupTitle(dmChannel);
+  if (title !== null) return title;
   const names = otherDmMembers(members, account).map(
     (member) => member.user.name
   );
@@ -64,6 +67,27 @@ export function dmChannelName(
   return members.length > 0 && account !== null
     ? `${account.name}'s Group`
     : "Group DM";
+}
+
+/**
+ * How the app shows a DM channel: its name, and the users its avatar shows,
+ * which are a one-to-one DM channel's other user or a group's first two other
+ * members, the first in front.
+ */
+export function dmChannelDisplay(
+  dmChannel: DmChannel,
+  account: UserRef | null,
+  members: readonly DmChannelMember[]
+): { name: string; avatarUsers: UserRef[] } {
+  return {
+    name: dmChannelName(dmChannel, account, members),
+    avatarUsers:
+      dmChannel.kind === "one_to_one"
+        ? [otherDmUserRef(dmChannel, account)]
+        : otherDmMembers(members, account)
+            .slice(0, 2)
+            .map((member) => member.user),
+  };
 }
 
 /** Whether a group's admins can remove their own role: its only one can't. */

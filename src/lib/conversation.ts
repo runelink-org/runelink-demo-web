@@ -1,12 +1,18 @@
 import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
-import type { DmChannel, TextChannelRef } from "@runelink/sdk";
+import type { DmChannel, TextChannelRef, UserRef } from "@runelink/sdk";
 import type { ConversationRoute } from "@/lib/app-route";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 
 /** What the messages pane shows: a server text channel or a DM channel. */
 export type Conversation =
   | { kind: "channel"; channel: TextServerChannel }
-  | { kind: "dm"; dmChannel: DmChannel; name: string };
+  | {
+      kind: "dm";
+      dmChannel: DmChannel;
+      // From `dmChannelDisplay`
+      name: string;
+      avatarUsers: readonly UserRef[];
+    };
 
 export function conversationTextChannelRef(
   conversation: Conversation

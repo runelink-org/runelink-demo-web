@@ -58,7 +58,7 @@ import {
   loadDmMemberships,
   openDmChannel as openDmChannelEffect,
 } from "@/lib/dm-channels-store";
-import { dmChannelName } from "@/lib/dm-display";
+import { dmChannelDisplay, dmGroupTitle } from "@/lib/dm-display";
 import { navigationAtom } from "@/lib/navigation-store";
 import { OpenDmContext } from "@/lib/open-dm-context";
 import { toastFailure } from "@/lib/toast-failure";
@@ -296,24 +296,6 @@ export function App() {
     setManageOriginAccountKey(null);
     setShouldPrefillAccount(true);
   }
-
-  // Wide layouts show members beside the channel, so drop the members page
-  // route to keep the pane toggle in charge
-  useEffect(() => {
-    if (isWideLayout && route.screen === "channel-members") {
-      navigate(
-        {
-          screen: "channel",
-          serverRef: route.serverRef,
-          channelId: route.channelId,
-        },
-        "replace"
-      );
-    }
-    if (isWideLayout && route.screen === "dm-members") {
-      navigate({ screen: "dm", dmChannelRef: route.dmChannelRef }, "replace");
-    }
-  }, [isWideLayout, navigate, route]);
 
   useEffect(() => {
     if ((!activeAccount || !isSignedIn) && route.screen !== "auth") {
@@ -633,11 +615,9 @@ export function App() {
       ? undefined
       : findDmMembership(dmMemberships, openDmChannelRef);
   const openDmChannel = openDmMembership?.dm_channel ?? null;
-  // Only groups list their members, since a one-to-one DM channel names its
-  // users
-  const openDmMembers = useDmMembers(
-    openDmChannel?.kind === "group" ? openDmChannel : null
-  );
+  const openDmMembers = useDmMembers(openDmChannel);
+  // One-to-one DM channels list no members, since they name their users
+  const hasMembers = openDmChannel?.kind !== "one_to_one";
   const isOpenDmAdmin =
     openDmChannel?.kind === "group" && openDmMembership?.role === "admin";
   const conversation: Conversation | null = useMemo(() => {
@@ -646,7 +626,7 @@ export function App() {
         ? {
             kind: "dm",
             dmChannel: openDmChannel,
-            name: dmChannelName(
+            ...dmChannelDisplay(
               openDmChannel,
               activeAccount,
               openDmMembers.members
@@ -713,10 +693,6 @@ export function App() {
   const serverSettingsMembersError = getServerSettingsMembersError();
   const membersServerKey = serverSettingsServerKey ?? selectedServerKey;
   const isConversationOpen = conversation !== null;
-  // One-to-one DM channels list no members, since they name their users
-  const hasMembers = !(
-    conversation?.kind === "dm" && conversation.dmChannel.kind === "one_to_one"
-  );
   // Wide layouts show members beside the channel instead of on their own page
   const isMembersPageOpen =
     (route.screen === "channel-members" || route.screen === "dm-members") &&
@@ -724,11 +700,23 @@ export function App() {
     hasMembers &&
     !isWideLayout;
 
+  // Wide layouts show members beside the channel, so drop the members page
+  // route to keep the pane toggle in charge
   useEffect(() => {
-    if (route.screen === "dm-members" && !hasMembers) {
+    if (isWideLayout && route.screen === "channel-members") {
+      navigate(
+        {
+          screen: "channel",
+          serverRef: route.serverRef,
+          channelId: route.channelId,
+        },
+        "replace"
+      );
+    }
+    if ((isWideLayout || !hasMembers) && route.screen === "dm-members") {
       navigate({ screen: "dm", dmChannelRef: route.dmChannelRef }, "replace");
     }
-  }, [hasMembers, navigate, route]);
+  }, [hasMembers, isWideLayout, navigate, route]);
 
   useEffect(() => {
     if (route.screen === "auth") {
@@ -1270,16 +1258,16 @@ export function App() {
       );
     }
     if (isMembersPageOpen && conversation !== null) {
-      // Only explicit titles, not names derived from the members
-      let subtitle = selectedServer?.server.title;
-      if (conversation.kind === "dm") {
-        subtitle =
-          conversation.dmChannel.kind === "group"
-            ? (conversation.dmChannel.title ?? undefined)
-            : undefined;
-      }
       return (
-        <MembersPage subtitle={subtitle} onBack={handleBackToContent}>
+        <MembersPage
+          // Only explicit titles, not names derived from the members
+          subtitle={
+            conversation.kind === "dm"
+              ? (dmGroupTitle(conversation.dmChannel) ?? undefined)
+              : selectedServer?.server.title
+          }
+          onBack={handleBackToContent}
+        >
           {renderMemberList()}
         </MembersPage>
       );
@@ -1382,7 +1370,6 @@ export function App() {
                         void runPromise(loadDmMemberships.pipe(Effect.ignore));
                       }
                 }
-                activeAccount={activeAccount}
                 selectedDmChannelRef={openDmChannelRef}
                 onSelectDm={handleSelectDm}
                 onCreateDm={handleCreateDm}
