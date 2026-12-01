@@ -6,11 +6,16 @@ import type {
   NewDmChannel,
   UserRef,
 } from "@runelink/sdk";
-import { Plus } from "lucide-react";
+import { MessageCircle, Plus } from "lucide-react";
 import { useState } from "react";
 import { CreateDmDialog } from "@/components/dms/CreateDmDialog";
 import { DmListItem } from "@/components/dms/DmListItem";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
   TooltipContent,
@@ -18,6 +23,7 @@ import {
 } from "@/components/ui/tooltip";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { sameResource } from "@/lib/runelink-store-utils";
+import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type DmSidebarPanelProps = {
   memberships: readonly DmChannelMembership[] | null;
@@ -41,6 +47,7 @@ export function DmSidebarPanel({
   onCreateDm,
 }: DmSidebarPanelProps) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const backgroundMenu = useContextActionsMenu();
 
   function renderList() {
     if (memberships === null) {
@@ -100,6 +107,7 @@ export function DmSidebarPanel({
         </div>
       </div>
       <div
+        {...backgroundMenu.targetProps}
         className="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-9"
         data-sidebar-scroll
       >
@@ -121,6 +129,24 @@ export function DmSidebarPanel({
         )}
         {renderList()}
       </div>
+      <DropdownMenu {...backgroundMenu.menuProps}>
+        <DropdownMenuContent
+          anchor={backgroundMenu.anchor}
+          align="start"
+          sideOffset={0}
+          className="w-64"
+        >
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              setIsCreateOpen(true);
+            }}
+          >
+            <MessageCircle className="size-4" />
+            <span className="font-medium">Create DM</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {isCreateOpen ? (
         <CreateDmDialog
           onClose={() => {

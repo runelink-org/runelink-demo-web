@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import { LogOut, Pencil, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
+import { IdIcon } from "@/components/icons/IdIcon";
 import { TextInputDialog } from "@/components/TextInputDialog";
 import { LeaveDialog } from "@/components/LeaveDialog";
 import { SidebarActionsMenu } from "@/components/sidebar/SidebarActionsMenu";
@@ -17,6 +18,7 @@ import { enteredUserRef } from "@/lib/account-storage";
 import { getAppRoutePath } from "@/lib/app-route";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { formatTextChannelCliPath } from "@/lib/cli-path";
+import { copyToClipboard } from "@/lib/clipboard";
 import {
   addDmMember,
   dmChannelsAtom,
@@ -115,6 +117,15 @@ export function DmActionsMenu({
             <span className="font-medium">Add Member</span>
           </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={() => {
+            void copyToClipboard(dmChannel.id, `Copied DM ID: ${dmChannel.id}`);
+          }}
+        >
+          <IdIcon className="size-4" />
+          <span className="font-medium">Copy DM ID</span>
+        </DropdownMenuItem>
         <CopyOtherSubmenu
           options={[
             {
@@ -124,11 +135,6 @@ export function DmActionsMenu({
                 window.location.origin
               ).href,
               successLabel: "Copied DM link.",
-            },
-            {
-              label: "DM Channel ID",
-              value: dmChannel.id,
-              successLabel: `Copied DM channel ID: ${dmChannel.id}`,
             },
             {
               label: "Raw Text Channel ID",

@@ -38,10 +38,11 @@ import { runPromise } from "@/lib/runtime";
 import { toastFailure } from "@/lib/toast-failure";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
-// How the menu words removing a member from where they are
+// How the menu words a member's role and removal where they are
 const PLACES: Record<
   "server" | "group",
   {
+    adminLabel: string;
     removeLabel: string;
     RemoveIcon: LucideIcon;
     removed: (name: string) => string;
@@ -49,12 +50,14 @@ const PLACES: Record<
   }
 > = {
   server: {
+    adminLabel: "Admin",
     removeLabel: "Kick Member",
     RemoveIcon: Trash2,
     removed: (name) => `Kicked ${name} from the server.`,
     removeFailed: (name) => `Couldn't kick ${name}`,
   },
   group: {
+    adminLabel: "Group Admin",
     removeLabel: "Remove from Group",
     RemoveIcon: UserMinus,
     removed: (name) => `Removed ${name} from the group.`,
@@ -97,7 +100,9 @@ export function MemberActionsMenu({
   const [isConfirmingSelfDemotion, setIsConfirmingSelfDemotion] =
     useState(false);
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
-  const { removeLabel, RemoveIcon, removed, removeFailed } = PLACES[place];
+  const { adminLabel, removeLabel, RemoveIcon, removed, removeFailed } =
+    PLACES[place];
+  const adminNoun = adminLabel.toLowerCase();
   const isActiveAccount = sameUserRef(activeAccount, userRef);
   const canModerate = canModerateMembers && role !== undefined;
   const isSelfDemotion = isActiveAccount && role === "admin";
@@ -111,16 +116,16 @@ export function MemberActionsMenu({
           onSuccess: () => {
             toast.success(
               nextRole === "admin"
-                ? `Promoted ${userRef.name} to admin.`
-                : `Removed admin from ${userRef.name}.`
+                ? `Promoted ${userRef.name} to ${adminNoun}.`
+                : `Removed ${adminNoun} from ${userRef.name}.`
             );
             setIsConfirmingSelfDemotion(false);
           },
           onFailure: (failure) =>
             toastFailure(
               nextRole === "admin"
-                ? `Couldn't promote ${userRef.name} to admin`
-                : `Couldn't remove admin from ${userRef.name}`,
+                ? `Couldn't promote ${userRef.name} to ${adminNoun}`
+                : `Couldn't remove ${adminNoun} from ${userRef.name}`,
               failure
             ),
         })
@@ -163,8 +168,19 @@ export function MemberActionsMenu({
           align={contextMenu?.anchor ? "start" : "end"}
           side={contextMenu?.side ?? "bottom"}
           sideOffset={contextMenu?.anchor ? 0 : 8}
-          className="w-56"
+          className="w-60"
         >
+          {openDm && canMessage && !isActiveAccount ? (
+            <DropdownMenuItem
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              onClick={() => {
+                openDm(userRef);
+              }}
+            >
+              <MessageCircle className="size-4" />
+              <span className="font-medium">Message</span>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
             onClick={() => {
@@ -178,17 +194,6 @@ export function MemberActionsMenu({
             <IdIcon className="size-4" />
             <span className="font-medium">Copy User ID</span>
           </DropdownMenuItem>
-          {openDm && canMessage && !isActiveAccount ? (
-            <DropdownMenuItem
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={() => {
-                openDm(userRef);
-              }}
-            >
-              <MessageCircle className="size-4" />
-              <span className="font-medium">Message</span>
-            </DropdownMenuItem>
-          ) : null}
           {canModerate && (!isSelfDemotion || canStepDown) ? (
             <DropdownMenuItem
               variant={role === "admin" ? "destructive" : "default"}
@@ -207,7 +212,9 @@ export function MemberActionsMenu({
                 <Shield className="size-4" />
               )}
               <span className="font-medium">
-                {role === "admin" ? "Remove Admin" : "Promote to Admin"}
+                {role === "admin"
+                  ? `Remove ${adminLabel}`
+                  : `Promote to ${adminLabel}`}
               </span>
             </DropdownMenuItem>
           ) : null}
@@ -234,7 +241,7 @@ export function MemberActionsMenu({
       >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove Your Admin Role?</AlertDialogTitle>
+            <AlertDialogTitle>Remove Your {adminLabel} Role?</AlertDialogTitle>
             <AlertDialogDescription>
               You will lose access to member management for this {place} after
               demoting yourself.
@@ -253,7 +260,7 @@ export function MemberActionsMenu({
                 void handleChangeRole("member");
               }}
             >
-              {isUpdatingRole ? "Removing..." : "Remove Admin"}
+              {isUpdatingRole ? "Removing..." : `Remove ${adminLabel}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
