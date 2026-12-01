@@ -1,4 +1,12 @@
-import type { DmChannel, DmChannelMember, UserRef } from "@runelink/sdk";
+import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
+import type {
+  DmChannel,
+  DmChannelMember,
+  ServerRole,
+  UserRef,
+} from "@runelink/sdk";
+import { memberNameOrder } from "@/components/members/member-display";
 import { sameUserRef } from "@/lib/account-storage";
 import { compareTimestamps } from "@/lib/resource-version";
 
@@ -14,16 +22,48 @@ export function otherDmUserRef(
   return sameUserRef(first, account) ? second : first;
 }
 
-/** The name the app shows for a DM channel. */
+type DmMember = { readonly user: UserRef; readonly role: ServerRole };
+
+// Admins first, and then by name
+const dmMemberOrder = Order.combine<DmMember>(
+  Order.mapInput(Order.Boolean, (member: DmMember) => member.role !== "admin"),
+  memberNameOrder
+);
+
+/** A DM channel's members other than the account, in the order shown. */
+export function otherDmMembers<M extends DmMember>(
+  members: readonly M[],
+  account: UserRef | null
+): M[] {
+  return Arr.sort(
+    members.filter((member) => !sameUserRef(member.user, account)),
+    dmMemberOrder
+  );
+}
+
+/**
+ * The name the app shows for a DM channel. A group without a title is named
+ * for its other members once they are listed, or for the account when it has
+ * none.
+ */
 export function dmChannelName(
   dmChannel: DmChannel,
-  account: UserRef | null
+  account: UserRef | null,
+  members: readonly DmChannelMember[] = []
 ): string {
   if (dmChannel.kind === "one_to_one") {
     return otherDmUserRef(dmChannel, account).name;
   }
   const title = dmChannel.title?.trim();
-  return title != null && title !== "" ? title : "Group DM";
+  if (title != null && title !== "") return title;
+  const names = otherDmMembers(members, account).map(
+    (member) => member.user.name
+  );
+  if (names.length > 0) return names.join(", ");
+  // Listed members include the account
+  return members.length > 0 && account !== null
+    ? `${account.name}'s Group`
+    : "Group DM";
 }
 
 /** Whether a group's admins can remove their own role: its only one can't. */

@@ -630,14 +630,24 @@ export function App() {
         ? {
             kind: "dm",
             dmChannel: openDmChannel,
-            name: dmChannelName(openDmChannel, activeAccount),
+            name: dmChannelName(
+              openDmChannel,
+              activeAccount,
+              openDmMembers.members
+            ),
           }
         : null;
     }
     return selectedChannel
       ? { kind: "channel", channel: selectedChannel }
       : null;
-  }, [activeAccount, isDmView, openDmChannel, selectedChannel]);
+  }, [
+    activeAccount,
+    isDmView,
+    openDmChannel,
+    openDmMembers.members,
+    selectedChannel,
+  ]);
   const serverSettingsServer =
     serverSettingsServerKey == null
       ? null
@@ -687,11 +697,22 @@ export function App() {
   const serverSettingsMembersError = getServerSettingsMembersError();
   const membersServerKey = serverSettingsServerKey ?? selectedServerKey;
   const isConversationOpen = conversation !== null;
+  // One-to-one DM channels list no members, since they name their users
+  const hasMembers = !(
+    conversation?.kind === "dm" && conversation.dmChannel.kind === "one_to_one"
+  );
   // Wide layouts show members beside the channel instead of on their own page
   const isMembersPageOpen =
     (route.screen === "channel-members" || route.screen === "dm-members") &&
     isConversationOpen &&
+    hasMembers &&
     !isWideLayout;
+
+  useEffect(() => {
+    if (route.screen === "dm-members" && !hasMembers) {
+      navigate({ screen: "dm", dmChannelRef: route.dmChannelRef }, "replace");
+    }
+  }, [hasMembers, navigate, route]);
 
   useEffect(() => {
     if (route.screen === "auth") {
@@ -714,9 +735,13 @@ export function App() {
         document.title = "Direct Messages | RuneLink";
         return;
       }
+      const dmTitle =
+        conversation.dmChannel.kind === "one_to_one"
+          ? `@${conversation.name}`
+          : conversation.name;
       document.title = isMembersPageOpen
-        ? `Members | ${conversation.name}`
-        : `${conversation.name} | RuneLink`;
+        ? `Members | ${dmTitle}`
+        : `${dmTitle} | RuneLink`;
       return;
     }
 
@@ -1229,15 +1254,16 @@ export function App() {
       );
     }
     if (isMembersPageOpen && conversation !== null) {
+      // Only explicit titles, not names derived from the members
+      let subtitle = selectedServer?.server.title;
+      if (conversation.kind === "dm") {
+        subtitle =
+          conversation.dmChannel.kind === "group"
+            ? (conversation.dmChannel.title ?? undefined)
+            : undefined;
+      }
       return (
-        <MembersPage
-          subtitle={
-            conversation.kind === "dm"
-              ? conversation.name
-              : (selectedServer?.server.title ?? "")
-          }
-          onBack={handleBackToContent}
-        >
+        <MembersPage subtitle={subtitle} onBack={handleBackToContent}>
           {renderMemberList()}
         </MembersPage>
       );
@@ -1262,8 +1288,8 @@ export function App() {
         onDeleteChannel={handleDeleteChannel}
         onEditChannel={handleOpenChannelSettings}
         onDeleteMessage={deleteMessage}
-        membersPane={isWideLayout ? renderMemberList() : null}
-        onOpenMembers={handleOpenMembers}
+        membersPane={isWideLayout && hasMembers ? renderMemberList() : null}
+        onOpenMembers={hasMembers ? handleOpenMembers : undefined}
       />
     );
   }

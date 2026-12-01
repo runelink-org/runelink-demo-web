@@ -5,16 +5,11 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import {
   memberNameOrder,
-  PRESENCE_STATUS_DISPLAY,
   ROLE_LABELS,
   ROLE_TEXT_CLASS_NAMES,
 } from "@/components/members/member-display";
+import { PresenceBadge, UserAvatar } from "@/components/members/UserAvatar";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { presenceAtom, selectPresenceStatus } from "@/lib/presence-store";
 import { connectionAtom } from "@/lib/runelink-session";
 import { cn } from "@/lib/utils";
@@ -46,7 +41,6 @@ function MemberListItem<M extends Member>({
 }: Pick<MemberListProps<M>, "renderActions"> & { member: M }) {
   const contextMenu = useContextActionsMenu();
   const presenceStatus = usePresenceStatus(member.user);
-  const status = PRESENCE_STATUS_DISPLAY[presenceStatus];
   const isOffline =
     presenceStatus === "offline" || presenceStatus === "invisible";
 
@@ -56,28 +50,14 @@ function MemberListItem<M extends Member>({
       className="group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted"
     >
       <div className="relative shrink-0">
-        <div
-          className={cn(
-            "flex size-8 select-none items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary",
-            isOffline && "opacity-50"
-          )}
-        >
-          {member.user.name.slice(0, 2).toUpperCase()}
-        </div>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                role="img"
-                aria-label={status.label}
-                className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background text-muted-foreground transition-colors group-hover:bg-muted"
-              />
-            }
-          >
-            <status.Icon className={cn("size-3", status.className)} />
-          </TooltipTrigger>
-          <TooltipContent>{status.label}</TooltipContent>
-        </Tooltip>
+        <UserAvatar
+          userRef={member.user}
+          className={cn(isOffline && "opacity-50")}
+        />
+        <PresenceBadge
+          userRef={member.user}
+          className="bg-background group-hover:bg-muted"
+        />
       </div>
       <p
         className={cn(

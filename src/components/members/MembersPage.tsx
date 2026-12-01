@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
 type MembersPageProps = {
-  subtitle: string;
+  subtitle?: string;
   children: ReactNode;
   onBack: () => void;
 };
@@ -27,7 +27,11 @@ export function MembersPage({ subtitle, onBack, children }: MembersPageProps) {
             <h1 className="truncate text-xl font-semibold text-foreground">
               Members
             </h1>
-            <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
+            {subtitle === undefined ? null : (
+              <p className="truncate text-sm text-muted-foreground">
+                {subtitle}
+              </p>
+            )}
           </div>
         </div>
       </header>

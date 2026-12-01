@@ -1,4 +1,4 @@
-import { textChannelRefOf } from "@runelink/sdk";
+import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type { DmChannel, UserRef } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
@@ -73,7 +73,11 @@ export function DmActionsMenu({
     dmChannelsAtom,
     (state) => findDmMembership(state.memberships, dmChannel)?.role
   );
-  const name = dmChannelName(dmChannel, activeAccount);
+  const members = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.membersByDmChannelKey[resourceKey(dmChannel)]
+  );
+  const name = dmChannelName(dmChannel, activeAccount, members);
   const group = dmChannel.kind === "group" ? dmChannel : null;
 
   function closeDialog() {
