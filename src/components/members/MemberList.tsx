@@ -4,12 +4,12 @@ import type { ServerRole, User } from "@runelink/sdk";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import {
-  memberNameOrder,
   ROLE_LABELS,
   ROLE_TEXT_CLASS_NAMES,
 } from "@/components/members/member-display";
 import { PresenceBadge, UserAvatar } from "@/components/members/UserAvatar";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
+import { memberNameOrder } from "@/lib/membership-utils";
 import { presenceAtom, selectPresenceStatus } from "@/lib/presence-store";
 import { connectionAtom } from "@/lib/runelink-session";
 import { cn } from "@/lib/utils";

@@ -204,11 +204,6 @@ export function App() {
     navigationAtom,
     (state) => state.selectedDmChannelRef
   );
-  // The DMs reopen on the DM that was open last
-  const dmsRoute: AppRoute =
-    selectedDmChannelRef === null
-      ? { screen: "dms" }
-      : { screen: "dm", dmChannelRef: selectedDmChannelRef };
   const connectionStatus = useAtomValue(
     connectionAtom,
     (state) => state.status
@@ -254,6 +249,14 @@ export function App() {
     dmChannelsAtom,
     (state) => state.membershipsError
   );
+  // The DMs reopen on the DM that was open last, once the current DMs show the
+  // account is still in it
+  const dmsRoute: AppRoute =
+    selectedDmChannelRef !== null &&
+    !areDmMembershipsStale &&
+    findDmMembership(dmMemberships, selectedDmChannelRef) !== undefined
+      ? { screen: "dm", dmChannelRef: selectedDmChannelRef }
+      : { screen: "dms" };
   // Without DMs, an unreachable host keeps them from loading
   const dmsError =
     dmMembershipsError ??
@@ -630,7 +633,11 @@ export function App() {
       ? undefined
       : findDmMembership(dmMemberships, openDmChannelRef);
   const openDmChannel = openDmMembership?.dm_channel ?? null;
-  const openDmMembers = useDmMembers(openDmChannel);
+  // Only groups list their members, since a one-to-one DM channel names its
+  // users
+  const openDmMembers = useDmMembers(
+    openDmChannel?.kind === "group" ? openDmChannel : null
+  );
   const isOpenDmAdmin =
     openDmChannel?.kind === "group" && openDmMembership?.role === "admin";
   const conversation: Conversation | null = useMemo(() => {

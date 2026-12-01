@@ -11,10 +11,10 @@ import { runPromise } from "@/lib/runtime";
 const NO_MEMBERS: readonly DmChannelMember[] = [];
 
 /**
- * The members of the open DM channel, which are listed once it opens. Like a
- * server's, they are kept up to date by updates rather than listed again
- * after reconnecting, and a failed listing is tried again after reconnecting
- * or opening the DM channel again.
+ * A DM channel's members, which are listed once it is shown, such as in the DM
+ * list or when it opens. Like a server's, they are kept up to date by updates
+ * rather than listed again after reconnecting, and a failed listing is tried
+ * again after reconnecting or showing the DM channel again.
  */
 export function useDmMembers(dmChannel: DmChannel | null) {
   const key = dmChannel ? resourceKey(dmChannel) : null;
