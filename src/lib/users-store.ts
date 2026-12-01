@@ -42,9 +42,11 @@ export const findMissingUsers = Effect.fn("Users.findMissing")(function* (
     (userRef) =>
       fetchUserByRef(userRef).pipe(
         Effect.as(false),
-        Effect.catchTags({ RunelinkNotFoundError: () => Effect.succeed(true) })
+        Effect.catchTags({ RunelinkNotFoundError: () => Effect.succeed(true) }),
+        // Any other failure leaves it unknown, so the message stays general
+        Effect.orElseSucceed(() => false)
       ),
-    { concurrency: "unbounded" }
+    { concurrency: 8 }
   );
   return userRefs.filter((_, index) => isMissing[index]);
 });
