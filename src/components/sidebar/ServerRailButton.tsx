@@ -1,9 +1,8 @@
 import type { Server, ServerChannelKind } from "@runelink/sdk";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { NavigationLink } from "@/components/NavigationLink";
 import { getServerMonogram } from "@/components/sidebar/server-display";
 import { ServerActionsMenu } from "@/components/sidebar/ServerActionsMenu";
+import { useRailTooltip } from "@/components/sidebar/use-rail-tooltip";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { cn } from "@/lib/utils";
 
@@ -18,11 +17,6 @@ type ServerRailButtonProps = {
   onLeaveServer: (server: Server) => void;
 };
 
-type TooltipPosition = {
-  top: number;
-  left: number;
-};
-
 export function ServerRailButton({
   isSelected,
   server,
@@ -34,66 +28,17 @@ export function ServerRailButton({
   onLeaveServer,
 }: ServerRailButtonProps) {
   const contextMenu = useContextActionsMenu();
-  const buttonRef = useRef<HTMLAnchorElement | null>(null);
-  const [isTooltipVisible, setIsTooltipVisible] = useState(false);
-  const [tooltipPosition, setTooltipPosition] =
-    useState<TooltipPosition | null>(null);
-
-  useEffect(() => {
-    if (!isTooltipVisible) return undefined;
-
-    function updateTooltipPosition() {
-      const rect = buttonRef.current?.getBoundingClientRect();
-      if (!rect) {
-        return;
-      }
-
-      setTooltipPosition({
-        top: rect.top + rect.height / 2,
-        left: rect.right + 12,
-      });
-    }
-
-    updateTooltipPosition();
-
-    window.addEventListener("scroll", updateTooltipPosition, true);
-    window.addEventListener("resize", updateTooltipPosition);
-
-    return () => {
-      window.removeEventListener("scroll", updateTooltipPosition, true);
-      window.removeEventListener("resize", updateTooltipPosition);
-    };
-  }, [isTooltipVisible]);
-
-  function showTooltip() {
-    if (
-      typeof window !== "undefined" &&
-      !window.matchMedia("(hover: hover) and (pointer: fine)").matches
-    ) {
-      return;
-    }
-
-    const rect = buttonRef.current?.getBoundingClientRect();
-    if (!rect) {
-      return;
-    }
-
-    setTooltipPosition({
-      top: rect.top + rect.height / 2,
-      left: rect.right + 12,
-    });
-    setIsTooltipVisible(true);
-  }
-
-  function hideTooltip() {
-    setIsTooltipVisible(false);
-  }
+  const railTooltip = useRailTooltip<HTMLAnchorElement>(
+    server.title,
+    contextMenu.menuProps.open
+  );
 
   return (
     <>
       <NavigationLink
         {...contextMenu.targetProps}
-        ref={buttonRef}
+        {...railTooltip.targetProps}
+        ref={railTooltip.ref}
         href={href}
         className={cn(
           "group relative flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border text-sm font-semibold",
@@ -102,10 +47,6 @@ export function ServerRailButton({
             : "border-sidebar-border bg-sidebar-accent text-sidebar-foreground hover:border-sidebar-foreground/35 hover:bg-sidebar-accent/80"
         )}
         onNavigate={onSelect}
-        onMouseEnter={showTooltip}
-        onMouseLeave={hideTooltip}
-        onFocus={showTooltip}
-        onBlur={hideTooltip}
         aria-current={isSelected ? "location" : undefined}
         aria-label={server.title}
       >
@@ -133,26 +74,7 @@ export function ServerRailButton({
         onLeaveServer={onLeaveServer}
       />
 
-      {isTooltipVisible &&
-      !contextMenu.menuProps.open &&
-      tooltipPosition &&
-      typeof document !== "undefined"
-        ? createPortal(
-            <div
-              className="pointer-events-none fixed z-[100] rounded-xl border border-sidebar-border/80 bg-sidebar px-4 py-3 shadow-lg shadow-black/8"
-              style={{
-                top: tooltipPosition.top,
-                left: tooltipPosition.left,
-                transform: "translateY(-50%)",
-              }}
-            >
-              <p className="whitespace-nowrap text-sm font-medium text-sidebar-foreground">
-                {server.title}
-              </p>
-            </div>,
-            document.body
-          )
-        : null}
+      {railTooltip.tooltip}
     </>
   );
 }
