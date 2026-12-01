@@ -13,8 +13,9 @@ function positionBeside(element: HTMLElement | null): TooltipPosition | null {
 }
 
 /**
- * The tooltip beside a server rail entry, which names it on hover or focus.
- * Hidden while `isSuppressed`, such as while the entry's menu is open.
+ * The tooltip beside a server rail entry, which names it on hover or focus
+ * until Escape is pressed. Hidden while `isSuppressed`, such as while the
+ * entry's menu is open.
  */
 export function useRailTooltip<T extends HTMLElement>(
   label: string,
@@ -32,12 +33,19 @@ export function useRailTooltip<T extends HTMLElement>(
       if (next) setPosition(next);
     }
 
+    // Escape dismisses it without moving focus
+    function hideOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setIsVisible(false);
+    }
+
     updatePosition();
     window.addEventListener("scroll", updatePosition, true);
     window.addEventListener("resize", updatePosition);
+    window.addEventListener("keydown", hideOnEscape);
     return () => {
       window.removeEventListener("scroll", updatePosition, true);
       window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("keydown", hideOnEscape);
     };
   }, [isVisible]);
 

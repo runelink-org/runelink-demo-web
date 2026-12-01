@@ -85,6 +85,15 @@ export function upsertDmMembershipEntry(
 // Server and DM channel members have the same shape
 type Member = { readonly user: UserRef };
 
+export const memberNameOrder = Order.make<Member>((left, right) =>
+  Order.Number(
+    left.user.name.localeCompare(right.user.name, undefined, {
+      sensitivity: "base",
+    }),
+    0
+  )
+);
+
 export function upsertMember<M extends Member>(
   members: readonly M[],
   nextMember: M

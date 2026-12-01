@@ -1,5 +1,4 @@
-import * as Order from "effect/Order";
-import type { ServerRole, UserRef } from "@runelink/sdk";
+import type { ServerRole } from "@runelink/sdk";
 import { Circle, CircleDashed } from "lucide-react";
 import type { ComponentType } from "react";
 import { DoNotDisturbIcon } from "@/components/members/DoNotDisturbIcon";
@@ -14,16 +13,6 @@ export const ROLE_TEXT_CLASS_NAMES: Record<ServerRole, string> = {
   admin: "text-violet-700 dark:text-violet-200",
   member: "text-foreground/80",
 };
-
-export const memberNameOrder = Order.make<{ readonly user: UserRef }>(
-  (left, right) =>
-    Order.Number(
-      left.user.name.localeCompare(right.user.name, undefined, {
-        sensitivity: "base",
-      }),
-      0
-    )
-);
 
 export const PRESENCE_STATUS_DISPLAY: Record<
   DisplayedPresenceStatus,

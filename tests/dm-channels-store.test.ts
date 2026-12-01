@@ -188,3 +188,31 @@ it.effect("a DM's members are dropped once the account leaves it", () =>
     assert.deepEqual(dmState().isLoadingMembersByDmChannelKey, {});
   }).pipe(Effect.provideService(sessionTag, session))
 );
+
+it.effect("concurrent fetches of a DM's members share one listing", () =>
+  Effect.gen(function* () {
+    const dmChannel = oneToOne(1);
+    const first = yield* Effect.forkScoped(dms.fetchDmMembers(dmChannel), {
+      startImmediately: true,
+    });
+    const second = yield* Effect.forkScoped(dms.fetchDmMembers(dmChannel), {
+      startImmediately: true,
+    });
+    assert.equal(requests.length, 1);
+    const [request] = requests;
+    assert.equal(
+      request?.request.type,
+      "dm_memberships_get_members_by_dm_channel"
+    );
+    request.resolve({
+      type: "dm_memberships_get_members_by_dm_channel",
+      data: [benMember],
+    });
+
+    const firstMembers = yield* Fiber.join(first);
+    const secondMembers = yield* Fiber.join(second);
+    assert.deepEqual(firstMembers, Option.some([benMember]));
+    assert.deepEqual(secondMembers, Option.some([benMember]));
+    assert.equal(requests.length, 1);
+  }).pipe(Effect.provideService(sessionTag, session))
+);

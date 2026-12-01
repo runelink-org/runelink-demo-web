@@ -84,7 +84,10 @@ let membershipsLoads = new Map<
   "memberships",
   Shared<readonly DmChannelMembership[]>
 >();
-let membersLoads = new Map<ResourceKey<DmChannelId>, object>();
+let membersLoads = new Map<
+  ResourceKey<DmChannelId>,
+  Shared<Option.Option<readonly DmChannelMember[]>>
+>();
 let openingOneToOneDms = new Map<string, Shared<DmChannel>>();
 // The DM channels the account is leaving, whose deletion updates can arrive
 // before the reply
@@ -356,40 +359,50 @@ function setMembersLoading(
 }
 
 /**
- * Lists a DM channel's members. They are dropped rather than applied once the
- * account leaves the DM channel or changes, which leaves none.
+ * Lists a DM channel's members. Concurrent callers share one listing, whose
+ * members are dropped rather than applied once the account leaves the DM
+ * channel or changes, which leaves none.
  */
 export const fetchDmMembers = Effect.fn("DmChannels.fetchMembers")(function* (
   dmChannelRef: DmChannelRef
 ) {
   const key = resourceKey(dmChannelRef);
   const loads = membersLoads;
-  const load = {};
-  const isDiscarded = () => loads !== membersLoads || loads.get(key) !== load;
-  loads.set(key, load);
-  setMembersLoading(key, true);
-  const reply = yield* fetchUntilCurrent(
-    () => membersGenerationByKey.get(key) ?? 0,
-    isDiscarded,
-    request({
-      type: "dm_memberships_get_members_by_dm_channel",
-      data: { dm_channel_ref: dmChannelRef },
-    }),
-    ({ data }) => {
-      setState(dmChannelsAtom, (state) => ({
-        membersByDmChannelKey: { ...state.membersByDmChannelKey, [key]: data },
-      }));
-    }
-  ).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        if (isDiscarded()) return;
-        loads.delete(key);
-        setMembersLoading(key, false);
-      })
-    )
+  return yield* shareInFlight(
+    loads,
+    key,
+    Effect.suspend(() => {
+      // The listing just shared, which is replaced or removed once its
+      // members would no longer belong to the state
+      const load = loads.get(key);
+      const isDiscarded = () =>
+        loads !== membersLoads || loads.get(key) !== load;
+      setMembersLoading(key, true);
+      return fetchUntilCurrent(
+        () => membersGenerationByKey.get(key) ?? 0,
+        isDiscarded,
+        request({
+          type: "dm_memberships_get_members_by_dm_channel",
+          data: { dm_channel_ref: dmChannelRef },
+        }),
+        ({ data }) => {
+          setState(dmChannelsAtom, (state) => ({
+            membersByDmChannelKey: {
+              ...state.membersByDmChannelKey,
+              [key]: data,
+            },
+          }));
+        }
+      ).pipe(
+        Effect.map(Option.map(({ data }) => data)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (!isDiscarded()) setMembersLoading(key, false);
+          })
+        )
+      );
+    })
   );
-  return Option.map(reply, ({ data }) => data);
 });
 
 /** Creates a DM channel with the account on its home host. */

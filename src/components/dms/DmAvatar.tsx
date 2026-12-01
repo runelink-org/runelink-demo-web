@@ -17,6 +17,7 @@ type DmAvatarProps = {
 /**
  * A one-to-one DM channel's other user, with their presence status, or a
  * group's first two other members, the first in front, once they are listed.
+ * A group with one other member shows them alone.
  */
 export function DmAvatar({ dmChannel, cutoutClassName }: DmAvatarProps) {
   const account = useAtomValue(authAtom, getActiveAccount);
@@ -35,12 +36,15 @@ export function DmAvatar({ dmChannel, cutoutClassName }: DmAvatarProps) {
   }
 
   const [front, back] = otherDmMembers(members ?? [], account);
-  if (front === undefined || back === undefined) {
+  if (front === undefined) {
     return (
       <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Users className="size-4" />
       </div>
     );
+  }
+  if (back === undefined) {
+    return <UserAvatar userRef={front.user} />;
   }
   return (
     <div className="relative size-8 shrink-0">

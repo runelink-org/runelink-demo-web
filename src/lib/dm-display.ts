@@ -6,8 +6,8 @@ import type {
   ServerRole,
   UserRef,
 } from "@runelink/sdk";
-import { memberNameOrder } from "@/components/members/member-display";
 import { sameUserRef } from "@/lib/account-storage";
+import { memberNameOrder } from "@/lib/membership-utils";
 import { compareTimestamps } from "@/lib/resource-version";
 
 export type OneToOneDmChannel = Extract<DmChannel, { kind: "one_to_one" }>;
