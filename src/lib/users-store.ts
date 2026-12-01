@@ -33,6 +33,22 @@ export const fetchUserByRef = Effect.fn("Users.fetchByRef")(function* (
   return reply.data;
 });
 
+/** Which of the users don't exist, such as after a DM couldn't find one. */
+export const findMissingUsers = Effect.fn("Users.findMissing")(function* (
+  userRefs: readonly UserRef[]
+) {
+  const isMissing = yield* Effect.forEach(
+    userRefs,
+    (userRef) =>
+      fetchUserByRef(userRef).pipe(
+        Effect.as(false),
+        Effect.catchTags({ RunelinkNotFoundError: () => Effect.succeed(true) })
+      ),
+    { concurrency: "unbounded" }
+  );
+  return userRefs.filter((_, index) => isMissing[index]);
+});
+
 bindStoreToActiveAccount(() => {
   setState(usersAtom, initialState);
 });

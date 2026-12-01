@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import * as Option from "effect/Option";
-import { enteredUserRef } from "../src/lib/account-storage.ts";
+import {
+  enteredUserRef,
+  unknownUserMessage,
+} from "../src/lib/account-storage.ts";
 import {
   dmChannelDisplay,
   dmChannelName,
@@ -114,4 +117,32 @@ it("users are entered as NAME@HOST", () => {
   for (const input of ["ben", "@localhost", "ben@", "a@b@c", ""]) {
     assert.ok(Option.isNone(enteredUserRef(input)), input);
   }
+});
+
+it("users entered without a host are on the default host", () => {
+  assert.deepEqual(enteredUserRef("Ben", "localhost:7001"), Option.some(ben));
+  for (const input of ["@localhost", "ben@", ""]) {
+    assert.ok(Option.isNone(enteredUserRef(input, "localhost:7001")), input);
+  }
+});
+
+it("unknown users are named, with a hint for those entered without a host", () => {
+  const nobody = fixtures.userRef({ name: "nobody", host: "localhost" });
+  const zed = fixtures.userRef({ name: "zed", host: "localhost" });
+  assert.equal(
+    unknownUserMessage([nobody], ["nobody"], ana),
+    'nobody@localhost doesn\'t exist. Try specifying a host with "nobody@<host>" if their account is not on localhost.'
+  );
+  assert.equal(
+    unknownUserMessage([nobody], ["nobody@localhost"], ana),
+    "nobody@localhost doesn't exist."
+  );
+  assert.equal(
+    unknownUserMessage([nobody, ben], ["nobody", "ben@localhost:7001"], ana),
+    'nobody@localhost and ben@localhost:7001 don\'t exist. Try specifying a host with "nobody@<host>" if their account is not on localhost.'
+  );
+  assert.equal(
+    unknownUserMessage([nobody, zed], ["nobody", "zed"], ana),
+    'nobody@localhost and zed@localhost don\'t exist. Try specifying hosts with "name@host" if their accounts are not on localhost.'
+  );
 });

@@ -123,13 +123,51 @@ export const enteredHost = Option.liftThrowable(validateHost);
 
 const enteredAccount = Option.liftThrowable(normalizeAccountInput);
 
-/** The user that a person entered as NAME@HOST, if it is one. */
-export function enteredUserRef(input: string): Option.Option<UserRef> {
-  const [name, host, ...rest] = input.trim().split("@");
+/**
+ * The user that a person entered as NAME@HOST, or as NAME on the default host,
+ * if it is one.
+ */
+export function enteredUserRef(
+  input: string,
+  defaultHost?: string
+): Option.Option<UserRef> {
+  const [name, host = defaultHost, ...rest] = input.trim().split("@");
   if (name === undefined || host === undefined || rest.length > 0) {
     return Option.none();
   }
   return enteredAccount({ name, host });
+}
+
+const listFormat = new Intl.ListFormat("en");
+
+/**
+ * Why a DM couldn't start or add the missing users, with a hint for any that
+ * were entered without a host and so were looked for on the account's host.
+ */
+export function unknownUserMessage(
+  missing: readonly [UserRef, ...UserRef[]],
+  entries: readonly string[],
+  account: UserRef | null
+): string {
+  const names = listFormat.format(missing.map(accountStorageKey));
+  const subject =
+    missing.length > 1 ? `${names} don't exist.` : `${names} doesn't exist.`;
+  if (account === null) return subject;
+  const enteredWithoutHost = missing.filter((userRef) =>
+    entries.some(
+      (entry) =>
+        !entry.includes("@") &&
+        sameUserRef(
+          userRef,
+          Option.getOrNull(enteredUserRef(entry, account.host))
+        )
+    )
+  );
+  const [only, ...others] = enteredWithoutHost;
+  if (only === undefined) return subject;
+  return others.length === 0
+    ? `${subject} Try specifying a host with "${only.name}@<host>" if their account is not on ${account.host}.`
+    : `${subject} Try specifying hosts with "name@host" if their accounts are not on ${account.host}.`;
 }
 
 export function accountStorageKey(userRef: UserRef): string {

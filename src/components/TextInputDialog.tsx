@@ -28,7 +28,7 @@ type TextInputDialogProps = {
   // Submits the value, or returns why it can't be submitted
   onSubmit: (value: string) => RequestEffect<string | null>;
   // More fields, below the value
-  children?: (isPending: boolean) => ReactNode;
+  children?: (isPending: boolean, value: string) => ReactNode;
 };
 
 /**
@@ -53,6 +53,7 @@ export function TextInputDialog({
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isPending) return;
     setIsPending(true);
     setError(null);
     await runPromise(
@@ -100,12 +101,13 @@ export function TextInputDialog({
                 setValue(event.target.value);
               }}
               placeholder={placeholder}
-              disabled={isPending}
+              // Not disabled, which would drop focus and the caret
+              readOnly={isPending}
               autoFocus
             />
           </div>
 
-          {children?.(isPending)}
+          {children?.(isPending, value)}
 
           {error != null && error !== "" ? (
             <p className="text-sm text-destructive">{error}</p>
