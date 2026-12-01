@@ -25,7 +25,6 @@ import {
   upsertMember,
 } from "@/lib/membership-utils";
 import { removeTextChannelState } from "@/lib/messages-store";
-import { navigationAtom } from "@/lib/navigation-store";
 import { omitRecordKey } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
 import {
@@ -110,21 +109,23 @@ function isActiveAccount(userRef: UserRef): boolean {
 }
 
 // Runs an effect once for the callers that share a key, which all get its
-// result
+// result. The effect can check whether it is still the one shared, until it
+// is replaced or removed.
 function shareInFlight<K, A, R>(
   inFlight: Map<K, Shared<A>>,
   key: K,
-  effect: Effect.Effect<A, RequestFailure, R>
+  makeEffect: (isShared: () => boolean) => Effect.Effect<A, RequestFailure, R>
 ): Effect.Effect<A, RequestFailure, R> {
   return Effect.suspend(() => {
     const pending = inFlight.get(key);
     if (pending) return Deferred.await(pending);
     const result = Deferred.makeUnsafe<A, RequestFailure>();
     inFlight.set(key, result);
-    return Deferred.into(effect, result).pipe(
+    const isShared = () => inFlight.get(key) === result;
+    return Deferred.into(makeEffect(isShared), result).pipe(
       Effect.ensuring(
         Effect.sync(() => {
-          if (inFlight.get(key) === result) inFlight.delete(key);
+          if (isShared()) inFlight.delete(key);
         })
       ),
       Effect.andThen(Deferred.await(result))
@@ -270,11 +271,6 @@ export function removeDmChannelState(
       key
     ),
   }));
-  setState(navigationAtom, (state) => ({
-    selectedDmChannelRef: sameResource(state.selectedDmChannelRef, dmChannelRef)
-      ? null
-      : state.selectedDmChannelRef,
-  }));
 }
 
 /**
@@ -297,9 +293,7 @@ export const loadDmMemberships: Effect.Effect<
   const loads = membershipsLoads;
   const isDiscarded = () => loads !== membershipsLoads;
   setState(dmChannelsAtom, { membershipsError: null });
-  return shareInFlight(
-    loads,
-    "memberships",
+  return shareInFlight(loads, "memberships", () =>
     fetchUntilCurrent(
       () => membershipsGeneration,
       isDiscarded,
@@ -368,41 +362,35 @@ export const fetchDmMembers = Effect.fn("DmChannels.fetchMembers")(function* (
 ) {
   const key = resourceKey(dmChannelRef);
   const loads = membersLoads;
-  return yield* shareInFlight(
-    loads,
-    key,
-    Effect.suspend(() => {
-      // The listing just shared, which is replaced or removed once its
-      // members would no longer belong to the state
-      const load = loads.get(key);
-      const isDiscarded = () =>
-        loads !== membersLoads || loads.get(key) !== load;
-      setMembersLoading(key, true);
-      return fetchUntilCurrent(
-        () => membersGenerationByKey.get(key) ?? 0,
-        isDiscarded,
-        request({
-          type: "dm_memberships_get_members_by_dm_channel",
-          data: { dm_channel_ref: dmChannelRef },
-        }),
-        ({ data }) => {
-          setState(dmChannelsAtom, (state) => ({
-            membersByDmChannelKey: {
-              ...state.membersByDmChannelKey,
-              [key]: data,
-            },
-          }));
-        }
-      ).pipe(
-        Effect.map(Option.map(({ data }) => data)),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (!isDiscarded()) setMembersLoading(key, false);
-          })
-        )
-      );
-    })
-  );
+  return yield* shareInFlight(loads, key, (isShared) => {
+    // The listing is replaced or removed once its members would no longer
+    // belong to the state
+    const isDiscarded = () => loads !== membersLoads || !isShared();
+    setMembersLoading(key, true);
+    return fetchUntilCurrent(
+      () => membersGenerationByKey.get(key) ?? 0,
+      isDiscarded,
+      request({
+        type: "dm_memberships_get_members_by_dm_channel",
+        data: { dm_channel_ref: dmChannelRef },
+      }),
+      ({ data }) => {
+        setState(dmChannelsAtom, (state) => ({
+          membersByDmChannelKey: {
+            ...state.membersByDmChannelKey,
+            [key]: data,
+          },
+        }));
+      }
+    ).pipe(
+      Effect.map(Option.map(({ data }) => data)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (!isDiscarded()) setMembersLoading(key, false);
+        })
+      )
+    );
+  });
 });
 
 /** Creates a DM channel with the account on its home host. */
@@ -449,16 +437,17 @@ export const openDmChannel = Effect.fn("DmChannels.open")(function* (
   return yield* shareInFlight(
     openingOneToOneDms,
     userRefKey(newDmChannel.user_ref),
-    Effect.gen(function* () {
-      // An existing DM channel can only be found in current memberships
-      const memberships = yield* loadDmMemberships;
-      const existing = primaryOneToOneDm(
-        memberships.map((membership) => membership.dm_channel),
-        account,
-        newDmChannel.user_ref
-      );
-      return existing ?? (yield* createDmChannel(newDmChannel, account));
-    })
+    () =>
+      Effect.gen(function* () {
+        // An existing DM channel can only be found in current memberships
+        const memberships = yield* loadDmMemberships;
+        const existing = primaryOneToOneDm(
+          memberships.map((membership) => membership.dm_channel),
+          account,
+          newDmChannel.user_ref
+        );
+        return existing ?? (yield* createDmChannel(newDmChannel, account));
+      })
   );
 });
 

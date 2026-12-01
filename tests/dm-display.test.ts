@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import { enteredUserRef } from "../src/lib/account-storage.ts";
-import { dmChannelName, primaryOneToOneDm } from "../src/lib/dm-display.ts";
+import {
+  dmChannelDisplay,
+  dmChannelName,
+  primaryOneToOneDm,
+} from "../src/lib/dm-display.ts";
 import * as fixtures from "./fixtures.ts";
 
 const ana = fixtures.userRef({ name: "ana", host: "localhost" });
@@ -74,6 +78,14 @@ it("untitled groups are named for their other members, admins first and then by 
     "ana's Group"
   );
   assert.equal(dmChannelName(group("Plans"), ana, members), "Plans");
+  assert.equal(dmChannelName(group("  "), ana, members), "dan, ben, Cy");
+  // The avatar shows the first two other members
+  assert.deepEqual(
+    dmChannelDisplay(group("Plans"), ana, members).avatarUsers.map(
+      (user) => user.name
+    ),
+    ["dan", "ben"]
+  );
 });
 
 it("the primary one-to-one DM is the earliest, then by host and ID", () => {

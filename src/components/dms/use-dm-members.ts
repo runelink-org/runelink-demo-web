@@ -11,13 +11,15 @@ import { runPromise } from "@/lib/runtime";
 const NO_MEMBERS: readonly DmChannelMember[] = [];
 
 /**
- * A DM channel's members, which are listed once it is shown, such as in the DM
- * list or when it opens. Like a server's, they are kept up to date by updates
+ * A group's members, which are listed once it is shown, such as in the DM list
+ * or when it opens. Like a server's, they are kept up to date by updates
  * rather than listed again after reconnecting, and a failed listing is tried
- * again after reconnecting or showing the DM channel again.
+ * again after reconnecting or showing the group again. A one-to-one DM channel
+ * has none, since it names its users.
  */
 export function useDmMembers(dmChannel: DmChannel | null) {
-  const key = dmChannel ? resourceKey(dmChannel) : null;
+  const group = dmChannel?.kind === "group" ? dmChannel : null;
+  const key = group ? resourceKey(group) : null;
   const connectionStatus = useAtomValue(
     connectionAtom,
     (state) => state.status
@@ -40,7 +42,7 @@ export function useDmMembers(dmChannel: DmChannel | null) {
 
   useEffect(() => {
     if (
-      dmChannel === null ||
+      group === null ||
       connectionStatus !== "connected" ||
       members !== undefined ||
       isLoading ||
@@ -48,9 +50,9 @@ export function useDmMembers(dmChannel: DmChannel | null) {
     ) {
       return;
     }
-    const failedKey = resourceKey(dmChannel);
+    const failedKey = resourceKey(group);
     void runPromise(
-      fetchDmMembers(dmChannel).pipe(
+      fetchDmMembers(group).pipe(
         Effect.asVoid,
         Effect.catch((error_) =>
           Effect.sync(() => {
@@ -63,7 +65,13 @@ export function useDmMembers(dmChannel: DmChannel | null) {
         )
       )
     );
-  }, [connectionStatus, dmChannel, error, isLoading, members]);
+  }, [connectionStatus, error, group, isLoading, members]);
 
-  return { members: members ?? NO_MEMBERS, isLoading, error };
+  // The members are shared, so a listing another caller made replaces this
+  // one's failure
+  return {
+    members: members ?? NO_MEMBERS,
+    isLoading,
+    error: members === undefined ? error : null,
+  };
 }

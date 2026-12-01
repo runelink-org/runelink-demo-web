@@ -79,6 +79,7 @@ export function useAppNavigation() {
   });
   const [route, setRoute] = useState<AppRoute>(initialLocation.route);
   const routeRef = useRef(route);
+  const previousRouteRef = useRef(route);
 
   const navigate = useCallback(
     (nextRoute: AppRoute, mode: "push" | "replace") => {
@@ -193,6 +194,8 @@ export function useAppNavigation() {
   }, [initialLocation.pathWasValid]);
 
   useLayoutEffect(() => {
+    const previousRoute = previousRouteRef.current;
+    previousRouteRef.current = route;
     switch (route.screen) {
       case "home": {
         selectServer(null);
@@ -213,7 +216,14 @@ export function useAppNavigation() {
         break;
       }
       case "dms": {
-        selectDmChannel(null);
+        // Only closing a DM forgets it, as the DMs also open on their list
+        // while they refresh
+        if (
+          previousRoute.screen === "dm" ||
+          previousRoute.screen === "dm-members"
+        ) {
+          selectDmChannel(null);
+        }
         break;
       }
       case "dm":

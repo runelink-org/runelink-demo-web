@@ -1,4 +1,4 @@
-import { resourceKey, textChannelRefOf } from "@runelink/sdk";
+import { textChannelRefOf } from "@runelink/sdk";
 import type { DmChannel, UserRef } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { enteredUserRef } from "@/lib/account-storage";
 import { getAppRoutePath } from "@/lib/app-route";
-import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { formatTextChannelCliPath } from "@/lib/cli-path";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
@@ -26,7 +25,6 @@ import {
   leaveDmChannel,
   updateDmChannelTitle,
 } from "@/lib/dm-channels-store";
-import { dmChannelName } from "@/lib/dm-display";
 import type { GroupDmChannel } from "@/lib/dm-display";
 import { UNKNOWN_USER_MESSAGE } from "@/lib/request-failure";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -34,6 +32,8 @@ import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 type DmActionsMenuProps = {
   contextMenu?: ReturnType<typeof useContextActionsMenu>;
   dmChannel: DmChannel;
+  // From `dmChannelDisplay`
+  name: string;
   className?: string;
   forceVisible?: boolean;
 };
@@ -66,20 +66,15 @@ type DmDialog = {
 export function DmActionsMenu({
   contextMenu,
   dmChannel,
+  name,
   className,
   forceVisible = false,
 }: DmActionsMenuProps) {
   const [dialog, setDialog] = useState<DmDialog | null>(null);
-  const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const role = useAtomValue(
     dmChannelsAtom,
     (state) => findDmMembership(state.memberships, dmChannel)?.role
   );
-  const members = useAtomValue(
-    dmChannelsAtom,
-    (state) => state.membersByDmChannelKey[resourceKey(dmChannel)]
-  );
-  const name = dmChannelName(dmChannel, activeAccount, members);
   const group = dmChannel.kind === "group" ? dmChannel : null;
 
   function closeDialog() {

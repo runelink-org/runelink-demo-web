@@ -1,44 +1,43 @@
-import type { DmChannel, UserRef } from "@runelink/sdk";
+import type { DmChannel } from "@runelink/sdk";
+import { useAtomValue } from "@effect/atom-react";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
 import { DmAvatar } from "@/components/dms/DmAvatar";
 import { useDmMembers } from "@/components/dms/use-dm-members";
 import { SidebarRow } from "@/components/sidebar/SidebarRow";
 import { sidebarRowCutoutClassName } from "@/components/sidebar/sidebar-row-cutout";
 import { getAppRoutePath } from "@/lib/app-route";
-import { dmChannelName } from "@/lib/dm-display";
+import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { dmChannelDisplay } from "@/lib/dm-display";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type DmListItemProps = {
   dmChannel: DmChannel;
-  account: UserRef | null;
   isSelected: boolean;
   onSelect: (dmChannel: DmChannel) => void;
 };
 
 export function DmListItem({
   dmChannel,
-  account,
   isSelected,
   onSelect,
 }: DmListItemProps) {
   const contextMenu = useContextActionsMenu();
-  // Only groups list their members, since a one-to-one DM channel names its
-  // users
-  const { members } = useDmMembers(
-    dmChannel.kind === "group" ? dmChannel : null
-  );
+  const account = useAtomValue(authAtom, getActiveAccount);
+  const { members } = useDmMembers(dmChannel);
+  const { name, avatarUsers } = dmChannelDisplay(dmChannel, account, members);
   return (
     <SidebarRow
       menuTarget={contextMenu}
       avatar={
         <DmAvatar
-          dmChannel={dmChannel}
+          kind={dmChannel.kind}
+          users={avatarUsers}
           cutoutClassName={sidebarRowCutoutClassName(isSelected)}
         />
       }
-      label={dmChannelName(dmChannel, account, members)}
+      label={name}
       subtitle={
-        dmChannel.kind === "group" && members.length > 0
+        members.length > 0
           ? `${members.length} ${members.length === 1 ? "Member" : "Members"}`
           : undefined
       }
@@ -51,6 +50,7 @@ export function DmListItem({
         <DmActionsMenu
           contextMenu={contextMenu}
           dmChannel={dmChannel}
+          name={name}
           className="absolute top-1/2 right-2 -translate-y-1/2"
         />
       }

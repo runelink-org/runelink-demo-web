@@ -1029,19 +1029,24 @@ export function MessagesPane({
 
   function getHeaderContent(openConversation: Conversation) {
     if (openConversation.kind === "dm") {
-      const { dmChannel } = openConversation;
+      const { dmChannel, name, avatarUsers } = openConversation;
       return {
         // Spaced further than an icon, since its badge sticks out
         icon: (
           <div className="mr-1 shrink-0">
-            <DmAvatar dmChannel={dmChannel} cutoutClassName="bg-background" />
+            <DmAvatar
+              kind={dmChannel.kind}
+              users={avatarUsers}
+              cutoutClassName="bg-background"
+            />
           </div>
         ),
-        title: openConversation.name,
+        title: name,
         renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => (
           <DmActionsMenu
             contextMenu={menu}
             dmChannel={dmChannel}
+            name={name}
             forceVisible
           />
         ),
