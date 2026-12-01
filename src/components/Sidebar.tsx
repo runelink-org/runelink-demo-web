@@ -366,30 +366,30 @@ export function Sidebar({
         {...(accountRailOnly ? {} : addServerMenu.targetProps)}
         className="flex w-20 flex-col items-center gap-4 border-r border-sidebar-border/80 py-4"
       >
-        <div className="flex flex-col items-center gap-2 text-center">
-          <img
-            src="/logos/runelink_logo_black.svg"
-            alt="RuneLink"
-            className="size-12 drop-shadow-sm dark:hidden"
-          />
-          <img
-            src="/logos/runelink_logo_white.svg"
-            alt="RuneLink"
-            className="hidden size-12 drop-shadow-sm dark:block"
-          />
-        </div>
+        {accountRailOnly ? (
+          <div className="flex flex-col items-center gap-2 text-center">
+            <img
+              src="/logos/runelink_logo_black.svg"
+              alt="RuneLink"
+              className="size-12 drop-shadow-sm dark:hidden"
+            />
+            <img
+              src="/logos/runelink_logo_white.svg"
+              alt="RuneLink"
+              className="hidden size-12 drop-shadow-sm dark:block"
+            />
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-4">
+            <DmsRailButton isSelected={isDmsShown} onSelect={onSelectDms} />
+            <Separator className="w-8 bg-sidebar-border" />
+          </div>
+        )}
 
         <div
           className="flex min-h-0 w-full flex-1 flex-col items-center gap-3 overflow-y-auto px-3 pb-1"
           data-sidebar-scroll
         >
-          {accountRailOnly ? null : (
-            <>
-              <DmsRailButton isSelected={isDmsShown} onSelect={onSelectDms} />
-              <Separator className="w-8 bg-sidebar-border" />
-            </>
-          )}
-
           {renderServerRail()}
 
           {accountRailOnly ? null : (

@@ -1,4 +1,3 @@
-import { MessageCircle } from "lucide-react";
 import { NavigationLink } from "@/components/NavigationLink";
 import {
   Tooltip,
@@ -13,7 +12,7 @@ type DmsRailButtonProps = {
   onSelect: () => void;
 };
 
-/** Opens the account's DMs, above its servers. */
+/** Opens the account's DMs from the RuneLink logo at the top of the rail. */
 export function DmsRailButton({ isSelected, onSelect }: DmsRailButtonProps) {
   return (
     <Tooltip>
@@ -37,7 +36,10 @@ export function DmsRailButton({ isSelected, onSelect }: DmsRailButtonProps) {
           className="pointer-events-none absolute -left-2 top-1/2 h-6 w-1 -translate-y-1/2 rounded-full bg-primary opacity-0 transition-[height,opacity] group-hover:opacity-60 data-[selected=true]:h-8 data-[selected=true]:opacity-100"
           data-selected={isSelected}
         />
-        <MessageCircle className="size-5" />
+        <span
+          aria-hidden
+          className="size-8 bg-current [mask:url(/logos/runelink_logo_black.svg)_center/contain_no-repeat]"
+        />
       </TooltipTrigger>
       <TooltipContent side="right">Direct Messages</TooltipContent>
     </Tooltip>
