@@ -83,7 +83,7 @@ it("DMs are listed newest first, as the host lists them", () => {
 });
 
 it("a one-to-one DM can't be started with yourself", () => {
-  const form = { users: "ana@localhost", isGroup: false, title: "" };
+  const form = { users: "ana@localhost", title: "" };
   assert.equal(
     newDmChannelFromForm(form, ana),
     "You can't start a DM with yourself."
@@ -92,4 +92,24 @@ it("a one-to-one DM can't be started with yourself", () => {
     kind: "one_to_one",
     user_ref: ana,
   });
+});
+
+it("more than one user starts a group", () => {
+  assert.deepEqual(
+    newDmChannelFromForm(
+      { users: "ana@localhost, ben@localhost:7001", title: " Plans " },
+      ana
+    ),
+    { kind: "group", user_refs: [ana, ben], title: "Plans" }
+  );
+  // Users entered without a host are on the account's host
+  assert.deepEqual(
+    newDmChannelFromForm({ users: "ana, ben@localhost:7001", title: "" }, ana),
+    { kind: "group", user_refs: [ana, ben] }
+  );
+  // Only groups have a title
+  assert.deepEqual(
+    newDmChannelFromForm({ users: "ben@localhost:7001", title: "Plans" }, ana),
+    { kind: "one_to_one", user_ref: ben }
+  );
 });

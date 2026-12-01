@@ -14,7 +14,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { enteredUserRef } from "@/lib/account-storage";
+import { enteredUserRef, unknownUserMessage } from "@/lib/account-storage";
+import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { getAppRoutePath } from "@/lib/app-route";
 import { formatTextChannelCliPath } from "@/lib/cli-path";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -26,7 +27,6 @@ import {
   updateDmChannelTitle,
 } from "@/lib/dm-channels-store";
 import type { GroupDmChannel } from "@/lib/dm-display";
-import { UNKNOWN_USER_MESSAGE } from "@/lib/request-failure";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type DmActionsMenuProps = {
@@ -41,7 +41,9 @@ type DmActionsMenuProps = {
 // Why a user wasn't added to a group, or null once they are
 function whyNotAdded(
   result: Effect.Success<ReturnType<typeof addDmMember>>,
-  userRef: UserRef
+  userRef: UserRef,
+  entered: string,
+  account: UserRef | null
 ): string | null {
   switch (result) {
     case "added": {
@@ -51,7 +53,7 @@ function whyNotAdded(
       return `${userRef.name} is already a member.`;
     }
     case "unknown-user": {
-      return UNKNOWN_USER_MESSAGE;
+      return unknownUserMessage([userRef], [entered], account);
     }
   }
 }
@@ -71,6 +73,7 @@ export function DmActionsMenu({
   forceVisible = false,
 }: DmActionsMenuProps) {
   const [dialog, setDialog] = useState<DmDialog | null>(null);
+  const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const role = useAtomValue(
     dmChannelsAtom,
     (state) => findDmMembership(state.memberships, dmChannel)?.role
@@ -186,14 +189,14 @@ export function DmActionsMenu({
           submitLabel="Add Member"
           pendingLabel="Adding..."
           onSubmit={(value) =>
-            Option.match(enteredUserRef(value), {
+            Option.match(enteredUserRef(value, activeAccount?.host), {
               onNone: () =>
-                Effect.succeed(
-                  "Enter the user as NAME@HOST, such as user@runelink.chat."
-                ),
+                Effect.succeed('Enter the user as "name" or "name@host".'),
               onSome: (userRef) =>
                 addDmMember(dialog.group, userRef).pipe(
-                  Effect.map((result) => whyNotAdded(result, userRef))
+                  Effect.map((result) =>
+                    whyNotAdded(result, userRef, value, activeAccount)
+                  )
                 ),
             })
           }
