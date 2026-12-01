@@ -1,15 +1,19 @@
 import { NavigationLink } from "@/components/NavigationLink";
 import { useRailTooltip } from "@/components/sidebar/use-rail-tooltip";
-import { getAppRoutePath } from "@/lib/app-route";
 import { cn } from "@/lib/utils";
 
 type DmsRailButtonProps = {
+  href: string;
   isSelected: boolean;
   onSelect: () => void;
 };
 
 /** Opens the account's DMs from the RuneLink logo at the top of the rail. */
-export function DmsRailButton({ isSelected, onSelect }: DmsRailButtonProps) {
+export function DmsRailButton({
+  href,
+  isSelected,
+  onSelect,
+}: DmsRailButtonProps) {
   const railTooltip = useRailTooltip<HTMLAnchorElement>("Direct Messages");
 
   return (
@@ -17,7 +21,7 @@ export function DmsRailButton({ isSelected, onSelect }: DmsRailButtonProps) {
       <NavigationLink
         {...railTooltip.targetProps}
         ref={railTooltip.ref}
-        href={getAppRoutePath({ screen: "dms" })}
+        href={href}
         className={cn(
           "group relative flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border",
           isSelected
