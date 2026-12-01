@@ -50,6 +50,7 @@ type SidebarProps = {
   isDmsSelected: boolean;
   // Shown in place of the selected server's channels while DMs are selected
   dmsPanel: ReactNode;
+  dmsHref: string;
   onSelectDms: () => void;
   onManageAccounts: () => void;
   onSelectAccount: () => void;
@@ -127,6 +128,7 @@ export function Sidebar({
   accountRailOnly = false,
   isDmsSelected,
   dmsPanel,
+  dmsHref,
   onSelectDms,
   onManageAccounts,
   onSelectAccount,
@@ -381,7 +383,11 @@ export function Sidebar({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-4">
-            <DmsRailButton isSelected={isDmsShown} onSelect={onSelectDms} />
+            <DmsRailButton
+              href={dmsHref}
+              isSelected={isDmsShown}
+              onSelect={onSelectDms}
+            />
             <Separator className="w-8 bg-sidebar-border" />
           </div>
         )}

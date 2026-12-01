@@ -25,6 +25,7 @@ import {
   upsertMember,
 } from "@/lib/membership-utils";
 import { removeTextChannelState } from "@/lib/messages-store";
+import { navigationAtom } from "@/lib/navigation-store";
 import { omitRecordKey } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
 import {
@@ -265,6 +266,11 @@ export function removeDmChannelState(
       state.isLoadingMembersByDmChannelKey,
       key
     ),
+  }));
+  setState(navigationAtom, (state) => ({
+    selectedDmChannelRef: sameResource(state.selectedDmChannelRef, dmChannelRef)
+      ? null
+      : state.selectedDmChannelRef,
   }));
 }
 

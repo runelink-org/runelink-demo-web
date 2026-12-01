@@ -1,5 +1,6 @@
 import { resourceKey } from "@runelink/sdk";
 import type {
+  DmChannelRef,
   ResourceKey,
   ServerChannelId,
   ServerId,
@@ -18,11 +19,14 @@ type NavigationState = {
     ResourceKey<ServerId>,
     ServerChannelId | null
   >;
+  // The DM to reopen when the DMs are selected again
+  selectedDmChannelRef: DmChannelRef | null;
 };
 
 const initialState: NavigationState = {
   selectedServerRef: null,
   selectedChannelIdByServerKey: {},
+  selectedDmChannelRef: null,
 };
 
 export const navigationAtom = stateAtom(initialState);
@@ -51,6 +55,7 @@ export function selectChannel(
     }
 
     return {
+      ...state,
       selectedServerRef: serverRef,
       selectedChannelIdByServerKey: {
         ...state.selectedChannelIdByServerKey,
@@ -58,6 +63,14 @@ export function selectChannel(
       },
     };
   });
+}
+
+export function selectDmChannel(dmChannelRef: DmChannelRef | null): void {
+  appAtomRegistry.update(navigationAtom, (state) =>
+    sameResource(state.selectedDmChannelRef, dmChannelRef)
+      ? state
+      : { ...state, selectedDmChannelRef: dmChannelRef }
+  );
 }
 
 bindStoreToActiveAccount(() => {

@@ -43,7 +43,7 @@ import {
   getActiveAccountAuth,
   setAuthError,
 } from "@/lib/auth-store";
-import { getContentRoute, isDmRoute } from "@/lib/app-route";
+import { getAppRoutePath, getContentRoute, isDmRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import {
   createChannel,
@@ -200,6 +200,15 @@ export function App() {
     navigationAtom,
     (state) => state.selectedChannelIdByServerKey
   );
+  const selectedDmChannelRef = useAtomValue(
+    navigationAtom,
+    (state) => state.selectedDmChannelRef
+  );
+  // The DMs reopen on the DM that was open last
+  const dmsRoute: AppRoute =
+    selectedDmChannelRef === null
+      ? { screen: "dms" }
+      : { screen: "dm", dmChannelRef: selectedDmChannelRef };
   const connectionStatus = useAtomValue(
     connectionAtom,
     (state) => state.status
@@ -1372,8 +1381,9 @@ export function App() {
                 onCreateDm={handleCreateDm}
               />
             }
+            dmsHref={getAppRoutePath(dmsRoute)}
             onSelectDms={() => {
-              navigate({ screen: "dms" }, "push");
+              navigate(dmsRoute, "push");
             }}
             onManageAccounts={() => {
               handleOpenAuth(false);

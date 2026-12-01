@@ -28,6 +28,7 @@ import { sameResource } from "@/lib/runelink-store-utils";
 import {
   navigationAtom,
   selectChannel,
+  selectDmChannel,
   selectServer,
 } from "@/lib/navigation-store";
 
@@ -211,10 +212,16 @@ export function useAppNavigation() {
         selectServer(route.serverRef);
         break;
       }
-      case "auth":
-      case "dms":
+      case "dms": {
+        selectDmChannel(null);
+        break;
+      }
       case "dm":
       case "dm-members": {
+        selectDmChannel(route.dmChannelRef);
+        break;
+      }
+      case "auth": {
         break;
       }
     }
