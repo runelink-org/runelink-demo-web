@@ -9,17 +9,24 @@ type SidebarRowProps = Omit<
   "className" | "children"
 > & {
   menuTarget: ReturnType<typeof useContextActionsMenu>;
-  icon: ComponentType<{ className?: string }>;
   label: string;
+  subtitle?: string;
   isSelected: boolean;
   menu: ReactNode;
-};
+} &
+  // A channel's small icon, or a DM channel's avatar
+  (
+    | { icon: ComponentType<{ className?: string }>; avatar?: never }
+    | { avatar: ReactNode; icon?: never }
+  );
 
 /** A channel-like item of the sidebar, which links to it and has a menu. */
 export function SidebarRow({
   menuTarget,
   icon: Icon,
+  avatar,
   label,
+  subtitle,
   isSelected,
   menu,
   ...linkProps
@@ -39,22 +46,39 @@ export function SidebarRow({
         aria-current={isSelected ? "page" : undefined}
         className={cn(
           buttonVariants({ variant: "ghost" }),
-          "h-auto w-full min-w-0 cursor-pointer justify-start rounded-2xl px-3 py-3 text-left transition-colors group-hover:pr-10 group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:pr-10 hover:bg-transparent dark:hover:bg-transparent",
+          "h-auto w-full min-w-0 cursor-pointer justify-start rounded-2xl px-3 text-left transition-colors group-hover:pr-10 group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:pr-10 hover:bg-transparent dark:hover:bg-transparent",
+          Icon ? "py-3" : "py-2",
           isSelected
             ? "text-foreground dark:text-sidebar-foreground"
             : "text-sidebar-foreground/80 hover:text-sidebar-foreground"
         )}
       >
-        <div className="flex min-w-0 items-start gap-3">
-          <Icon
-            className={cn(
-              "mt-0.5 size-4 shrink-0",
-              isSelected
-                ? "text-primary/75 dark:text-sidebar-foreground/80"
-                : "text-sidebar-foreground/50"
+        <div
+          className={cn(
+            "flex min-w-0 gap-3",
+            Icon ? "items-start" : "items-center"
+          )}
+        >
+          {Icon ? (
+            <Icon
+              className={cn(
+                "mt-0.5 size-4 shrink-0",
+                isSelected
+                  ? "text-primary/75 dark:text-sidebar-foreground/80"
+                  : "text-sidebar-foreground/50"
+              )}
+            />
+          ) : (
+            avatar
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">{label}</p>
+            {subtitle === undefined ? null : (
+              <p className="truncate text-xs font-normal text-sidebar-foreground/60">
+                {subtitle}
+              </p>
             )}
-          />
-          <p className="min-w-0 truncate text-sm font-medium">{label}</p>
+          </div>
         </div>
       </NavigationLink>
       {menu}

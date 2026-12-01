@@ -16,7 +16,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { dmChannelName } from "@/lib/dm-display";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { sameResource } from "@/lib/runelink-store-utils";
 
@@ -63,7 +62,7 @@ export function DmSidebarPanel({
           <DmListItem
             key={resourceKey(dmChannel)}
             dmChannel={dmChannel}
-            name={dmChannelName(dmChannel, activeAccount)}
+            account={activeAccount}
             isSelected={sameResource(dmChannel, selectedDmChannelRef)}
             onSelect={onSelectDm}
           />

@@ -175,10 +175,13 @@ function handleDmMembershipDeleted(
     return;
   }
 
+  const dmChannelsState = getState(dmChannelsAtom);
   const membership = findDmMembership(
-    getState(dmChannelsAtom).memberships,
+    dmChannelsState.memberships,
     dmChannelRef
   );
+  const members =
+    dmChannelsState.membersByDmChannelKey[resourceKey(dmChannelRef)];
   // Also while the DMs load, whose reply may predate this
   removeDmChannelState(dmChannelRef);
   if (
@@ -187,7 +190,7 @@ function handleDmMembershipDeleted(
     !isDeletingAccount(userRef)
   ) {
     notify?.(
-      `You're no longer in ${dmChannelName(membership.dm_channel, userRef)}.`
+      `You're no longer in ${dmChannelName(membership.dm_channel, userRef, members)}.`
     );
   }
 }

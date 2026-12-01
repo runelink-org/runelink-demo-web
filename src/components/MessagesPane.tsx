@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/tooltip";
 import { sameUserRef } from "@/lib/account-storage";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
-import { dmChannelIcon } from "@/components/dms/dm-channel-icon";
+import { DmAvatar } from "@/components/dms/DmAvatar";
 import {
   conversationTextChannelRef,
   conversationTitle,
@@ -93,8 +93,9 @@ type MessagesPaneProps = {
   onDeleteMessage: (message: Message) => RequestEffect<void>;
   // Shown beside the messages when passed, which App does on wide screens
   membersPane: ReactNode;
-  // Opens the full-screen members page when there is no members pane
-  onOpenMembers: () => void;
+  // Opens the full-screen members page when there is no members pane. It is
+  // absent for a conversation without members.
+  onOpenMembers?: () => void;
 };
 
 const HEADER_ICON = "size-5 shrink-0 text-muted-foreground";
@@ -398,7 +399,7 @@ function ConversationHeader({
   hasMembersPane: boolean;
   isMembersPaneOpen: boolean;
   onDeselectChannel: () => void;
-  onOpenMembers: () => void;
+  onOpenMembers?: () => void;
   onToggleMembersPane: () => void;
 }) {
   const channelMenu = useContextActionsMenu();
@@ -435,7 +436,7 @@ function ConversationHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {hasMembersPane ? null : (
+        {hasMembersPane || onOpenMembers === undefined ? null : (
           <Button
             type="button"
             variant="ghost"
@@ -1029,9 +1030,13 @@ export function MessagesPane({
   function getHeaderContent(openConversation: Conversation) {
     if (openConversation.kind === "dm") {
       const { dmChannel } = openConversation;
-      const DmChannelIcon = dmChannelIcon(dmChannel);
       return {
-        icon: <DmChannelIcon className={HEADER_ICON} />,
+        // Spaced further than an icon, since its badge sticks out
+        icon: (
+          <div className="mr-1 shrink-0">
+            <DmAvatar dmChannel={dmChannel} cutoutClassName="bg-background" />
+          </div>
+        ),
         title: openConversation.name,
         renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => (
           <DmActionsMenu
