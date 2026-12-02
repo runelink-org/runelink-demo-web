@@ -302,30 +302,32 @@ function ChannelSettingsForm({
             </div>
           </form>
         </section>
-        <section>
-          <h2 className="text-base font-semibold text-destructive">
-            Danger Zone
-          </h2>
-          <div className="mt-5 overflow-hidden rounded-2xl border border-destructive/20 bg-destructive/5">
-            <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
-              <p className="text-sm font-medium text-destructive">
-                Delete {label}
-              </p>
-              <Button
-                type="button"
-                variant="destructive"
-                className="shrink-0"
-                disabled={!canManage || isSaving}
-                onClick={() => {
-                  setIsDeleteOpen(true);
-                }}
-              >
-                <Trash2 className="size-4" />
-                Delete {label}
-              </Button>
+        {canManage ? (
+          <section>
+            <h2 className="text-base font-semibold text-destructive">
+              Danger Zone
+            </h2>
+            <div className="mt-5 overflow-hidden rounded-2xl border border-destructive/20 bg-destructive/5">
+              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
+                <p className="text-sm font-medium text-destructive">
+                  Delete {label}
+                </p>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="shrink-0"
+                  disabled={isSaving}
+                  onClick={() => {
+                    setIsDeleteOpen(true);
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                  Delete {label}
+                </Button>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
         <DeleteChannelDialog
           channel={isDeleteOpen ? channel : null}
           onOpenChange={setIsDeleteOpen}

@@ -127,21 +127,18 @@ export function MessageActionsMenu({
             },
           ]}
         />
-        <DropdownMenuItem
-          variant="destructive"
-          disabled={!canDeleteMessage}
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          onClick={() => {
-            if (!canDeleteMessage) {
-              return;
-            }
-
-            actionOnCloseRef.current = "delete";
-          }}
-        >
-          <Trash2 className="size-4" />
-          <span className="font-medium">Delete Message</span>
-        </DropdownMenuItem>
+        {canDeleteMessage ? (
+          <DropdownMenuItem
+            variant="destructive"
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              actionOnCloseRef.current = "delete";
+            }}
+          >
+            <Trash2 className="size-4" />
+            <span className="font-medium">Delete Message</span>
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </>
   );
