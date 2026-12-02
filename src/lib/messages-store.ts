@@ -31,6 +31,7 @@ import { request } from "@/lib/runelink-session";
 import type { RequestFailure, RunelinkSession } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import { forgetChannelTyping } from "@/lib/typing-store";
+import { cacheMessageAuthors } from "@/lib/users-store";
 
 type MessagesState = {
   messagesByTextChannelKey: Record<
@@ -58,6 +59,7 @@ function storeMessages(
   textChannelKey: ResourceKey<TextChannelId>,
   messages: readonly Message[]
 ): void {
+  cacheMessageAuthors(messages);
   setState(messagesAtom, (state) => ({
     messagesByTextChannelKey: {
       ...state.messagesByTextChannelKey,
@@ -125,6 +127,7 @@ export function fetchMessagesByTextChannel(
           })).data;
         if (isStale()) return messages;
 
+        cacheMessageAuthors(messages);
         setState(messagesAtom, (currentState) => ({
           hasFetchedByTextChannelKey: {
             ...currentState.hasFetchedByTextChannelKey,

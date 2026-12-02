@@ -8,6 +8,7 @@ import type * as MessagesStoreModule from "../src/lib/messages-store.ts";
 import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as ServersStoreModule from "../src/lib/servers-store.ts";
 import type * as TypingStoreModule from "../src/lib/typing-store.ts";
+import type * as UsersStoreModule from "../src/lib/users-store.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
@@ -31,6 +32,7 @@ let messages: typeof MessagesStoreModule;
 let updates: typeof RunelinkUpdatesModule;
 let servers: typeof ServersStoreModule;
 let typing: typeof TypingStoreModule;
+let users: typeof UsersStoreModule;
 
 // Two servers on different hosts with the same IDs throughout
 const serverId = fixtures.serverId(fixtures.uuid(1));
@@ -145,6 +147,7 @@ beforeAll(() =>
       () => import("../src/lib/runelink-updates.ts")
     );
     typing = yield* Effect.promise(() => import("../src/lib/typing-store.ts"));
+    users = yield* Effect.promise(() => import("../src/lib/users-store.ts"));
   })
 );
 
@@ -166,6 +169,7 @@ beforeEach(() => {
     isLoadingMembersByDmChannelKey: {},
   });
   registry.set(composer.messageComposerAtom, {});
+  registry.set(users.usersAtom, { userByRefKey: {}, deletedUntilByRefKey: {} });
   registry.set(typing.typingAtom, { userRefsByTextChannelKey: {} });
   const entries = <T>(value: (host: Host) => T) =>
     Object.fromEntries(hosts.map((host) => [serverKey(host), value(host)]));
@@ -379,4 +383,20 @@ it("deleting the account's own DM membership removes what was loaded for it", ()
       registry.get(messages.messagesAtom).messagesByTextChannelKey
     )
   );
+});
+
+it("a message's copy of the active account never stands in for its profile", () => {
+  // Peer hosts store remote users with the user role
+  const anaCopy = { ...bob, name: ana.name, host: ana.host };
+  updates.handleRunelinkUpdate({
+    type: "message_upserted",
+    data: { ...message(b), author: anaCopy },
+  });
+  updates.handleRunelinkUpdate({
+    type: "message_upserted",
+    data: { ...message(a), author: bob },
+  });
+  assert.deepEqual(Object.keys(registry.get(users.usersAtom).userByRefKey), [
+    "bob@a.example",
+  ]);
 });
