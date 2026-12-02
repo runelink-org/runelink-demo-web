@@ -15,7 +15,6 @@ import type {
   TextChannelId,
   Server,
   ServerChannel,
-  User,
   UserRef,
   WsUpdate,
 } from "@runelink/sdk";
@@ -68,7 +67,11 @@ import {
 import { debugRunelink } from "@/lib/runelink-debug";
 import { applyChannelTyping, applyMessageSent } from "@/lib/typing-store";
 import { serversAtom } from "@/lib/servers-store";
-import { usersAtom } from "@/lib/users-store";
+import {
+  applyUserUpsert,
+  cacheMessageAuthors,
+  markUserDeleted,
+} from "@/lib/users-store";
 
 // Set by the app, so the stores that use this module never import UI code.
 let notify: ((message: string) => void) | undefined;
@@ -193,28 +196,6 @@ function handleDmMembershipDeleted(
       `You're no longer in ${dmChannelName(membership.dm_channel, userRef, members)}.`
     );
   }
-}
-
-function handleUserUpsert(user: User): void {
-  const key = userRefKey(user);
-  if (!(key in getState(usersAtom).userByRefKey)) {
-    return;
-  }
-
-  setState(usersAtom, (state) => ({
-    userByRefKey: { ...state.userByRefKey, [key]: user },
-  }));
-}
-
-function handleUserDeleted(userRef: UserRef): void {
-  const userKey = userRefKey(userRef);
-  if (!(userKey in getState(usersAtom).userByRefKey)) {
-    return;
-  }
-
-  setState(usersAtom, (state) => ({
-    userByRefKey: omitRecordKey(state.userByRefKey, userKey),
-  }));
 }
 
 function handleMembershipUpsert(membership: FullServerMembership): void {
@@ -392,6 +373,7 @@ function handleMessageUpsert(message: Message): void {
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
   if (loadedMessages === undefined) return;
+  cacheMessageAuthors([message]);
   // Only a message newer than every loaded one is new: edits, deletions, and
   // saves without changes are of older messages. In channels that aren't
   // loaded, the author's own client ends their typing soon after.
@@ -430,11 +412,11 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
   debugRunelink("ws update", update);
   switch (update.type) {
     case "user_upserted": {
-      handleUserUpsert(update.data);
+      applyUserUpsert(update.data);
       break;
     }
     case "user_deleted": {
-      handleUserDeleted(update.data.user_ref);
+      markUserDeleted(update.data.user_ref);
       break;
     }
     case "membership_upserted": {

@@ -3,8 +3,16 @@ import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as ChannelNavigationHintsModule from "../src/lib/channel-navigation-hints.ts";
 import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
+import type * as UsersStoreModule from "../src/lib/users-store.ts";
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  it,
+  vi,
+} from "@effect/vitest";
 import { RunelinkProtocolError, resourceKey } from "@runelink/sdk";
 import type {
   ActiveMessage,
@@ -25,6 +33,7 @@ let messages: typeof MessagesStoreModule;
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let hints: typeof ChannelNavigationHintsModule;
 let updates: typeof RunelinkUpdatesModule;
+let users: typeof UsersStoreModule;
 let session: RunelinkSessionModule.RunelinkSession["Service"];
 let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
 
@@ -75,6 +84,7 @@ beforeAll(() =>
     messages = yield* Effect.promise(
       () => import("../src/lib/messages-store.ts")
     );
+    users = yield* Effect.promise(() => import("../src/lib/users-store.ts"));
   })
 );
 
@@ -106,8 +116,16 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   messages.resetMessages();
+  registry.set(users.usersAtom, {
+    userByRefKey: {},
+    deletedUntilByRefKey: {},
+  });
   requests.length = 0;
   storage.clear();
 });
@@ -625,5 +643,97 @@ it.effect(
       assert.equal(composer.getComposer(channelKey).editing, null);
       assert.equal(composer.getComposer(channelKey).focusedInput, "draft");
       assert.deepEqual(notices, ["The message you were editing was deleted."]);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+const bob = {
+  name: "bob",
+  host: peer,
+  role: "user" as const,
+  created_at: "2026-11-01T12:00:00Z",
+  updated_at: "2026-11-01T12:00:00Z",
+  synced_at: null,
+};
+
+// Deletions are timed by when this client learns of them
+const deletedAt = "2026-11-20T12:00:00Z";
+
+function authorsOf(id: string) {
+  return users
+    .withCurrentAuthors(
+      registry.get(users.usersAtom),
+      getMessageState().messagesByTextChannelKey[textChannelKey(id)] ?? []
+    )
+    .map((loaded) => loaded.author);
+}
+
+it.effect("authors follow the users cache in every loaded history", () =>
+  Effect.gen(function* () {
+    const other = fixtures.uuid(103);
+    for (const [index, id] of [channel, other].entries()) {
+      const pending = yield* Effect.forkScoped(fetchMessages(id), {
+        startImmediately: true,
+      });
+      reply(requests[index], [
+        {
+          ...message,
+          text_channel_id: fixtures.textChannelId(id),
+          author: bob,
+        },
+      ]);
+      yield* Fiber.join(pending);
+    }
+
+    const updated = { ...bob, updated_at: "2026-11-02T12:00:00Z" };
+    updates.handleRunelinkUpdate({ type: "user_upserted", data: updated });
+    assert.deepEqual(authorsOf(channel), [updated]);
+    assert.deepEqual(authorsOf(other), [updated]);
+
+    vi.setSystemTime(deletedAt);
+    updates.handleRunelinkUpdate({
+      type: "user_deleted",
+      data: { user_ref: { name: bob.name, host: bob.host } },
+    });
+    assert.deepEqual(authorsOf(channel), [null]);
+    assert.deepEqual(authorsOf(other), [null]);
+
+    // A new account with the same name, once the host releases the name an
+    // hour later, doesn't take over the deleted account's messages
+    const sentAt = "2026-11-20T13:05:00Z";
+    const newBob = { ...bob, created_at: sentAt, updated_at: sentAt };
+    updates.handleRunelinkUpdate({
+      type: "message_upserted",
+      data: {
+        ...message,
+        id: fixtures.messageId(fixtures.uuid(104)),
+        author: newBob,
+        created_at: sentAt,
+        updated_at: sentAt,
+      },
+    });
+    assert.deepEqual(authorsOf(channel), [null, newBob]);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "a history loading when its author is deleted can't restore them",
+  () =>
+    Effect.gen(function* () {
+      const pending = yield* Effect.forkScoped(fetchMessages(channel), {
+        startImmediately: true,
+      });
+      vi.setSystemTime(deletedAt);
+      updates.handleRunelinkUpdate({
+        type: "user_deleted",
+        data: { user_ref: { name: bob.name, host: bob.host } },
+      });
+      // Sent just before the deletion by a host whose clock is ahead
+      const sentAt = "2026-11-20T12:10:00Z";
+      reply(requests[0], [
+        { ...message, author: bob, created_at: sentAt, updated_at: sentAt },
+      ]);
+      yield* Fiber.join(pending);
+      assert.deepEqual(authorsOf(channel), [null]);
+      assert.deepEqual(registry.get(users.usersAtom).userByRefKey, {});
     }).pipe(Effect.provideService(sessionTag, session))
 );

@@ -99,7 +99,11 @@ import {
 import { removeChannelState } from "@/lib/runelink-updates";
 import { useAppNavigation } from "@/lib/use-app-navigation";
 import { useIsWideLayout } from "@/lib/use-wide-layout";
-import { fetchUserByRef, usersAtom } from "@/lib/users-store";
+import {
+  fetchUserByRef,
+  usersAtom,
+  withCurrentAuthors,
+} from "@/lib/users-store";
 
 const EMPTY_MESSAGES: readonly Message[] = [];
 
@@ -236,7 +240,8 @@ export function App() {
     serversAtom,
     (state) => state.serverWithChannelsByKey
   );
-  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const usersState = useAtomValue(usersAtom);
+  const { userByRefKey } = usersState;
   const dmMemberships = useAtomValue(
     dmChannelsAtom,
     (state) => state.memberships
@@ -507,12 +512,11 @@ export function App() {
     }
   }, [activeAccount, connectionStatus, missingMembershipServers]);
 
+  // Only whether it's loaded, since message authors fill the cache often
+  const hasActiveUser =
+    activeAccount !== null && userRefKey(activeAccount) in userByRefKey;
   useEffect(() => {
-    if (!activeAccount || connectionStatus !== "connected") {
-      return;
-    }
-    const activeUserKey = userRefKey(activeAccount);
-    if (activeUserKey in userByRefKey) {
+    if (!activeAccount || connectionStatus !== "connected" || hasActiveUser) {
       return;
     }
     void runPromise(
@@ -522,7 +526,7 @@ export function App() {
         )
       )
     );
-  }, [activeAccount, connectionStatus, userByRefKey]);
+  }, [activeAccount, connectionStatus, hasActiveUser]);
 
   useEffect(() => {
     if (
@@ -851,12 +855,17 @@ export function App() {
     ? resourceKey(selectedTextChannelRef)
     : null;
   // Background prefetches should not rerender the selected conversation.
-  const selectedMessages =
+  const loadedMessages =
     useAtomValue(messagesAtom, (state) =>
       selectedTextChannelKey === null
         ? undefined
         : state.messagesByTextChannelKey[selectedTextChannelKey]
     ) ?? EMPTY_MESSAGES;
+  // Messages carry copies of their authors, which the users cache keeps current
+  const selectedMessages = useMemo(
+    () => withCurrentAuthors(usersState, loadedMessages),
+    [usersState, loadedMessages]
+  );
   const isMessagesLoading = useAtomValue(messagesAtom, (state) =>
     selectedTextChannelKey === null
       ? false
