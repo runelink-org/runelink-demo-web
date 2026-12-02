@@ -4,6 +4,9 @@ import type { ComponentType } from "react";
 import { DoNotDisturbIcon } from "@/components/members/DoNotDisturbIcon";
 import type { DisplayedPresenceStatus } from "@/lib/presence-store";
 
+/** The name of a deleted user, whose messages no longer have an author. */
+export const DELETED_USER_NAME = "Deleted user";
+
 export const ROLE_LABELS: Record<ServerRole, string> = {
   admin: "Admin",
   member: "Member",
