@@ -152,6 +152,11 @@ export function useAppNavigation() {
         currentRoute.screen === "channel-members" &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
         currentRoute.channelId === nextSelection.channelId;
+      // The app opens on the DMs
+      if (currentRoute.screen === "home") {
+        navigate({ screen: "dms" }, "replace");
+        return;
+      }
       // DM routes don't depend on servers
       if (
         currentRoute.screen !== "auth" &&
