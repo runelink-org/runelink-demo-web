@@ -64,26 +64,28 @@ export function ServerActionsMenu({
           <Cog className="size-4" />
           <span className="font-medium">Server Settings</span>
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          disabled={!canCreateChannels}
-          onClick={() => {
-            onCreateChannel(server, "text");
-          }}
-        >
-          <Hash className="size-4" />
-          <span className="font-medium">Create Channel</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          disabled={!canCreateChannels}
-          onClick={() => {
-            onCreateChannel(server, "category");
-          }}
-        >
-          <FolderPlus className="size-4" />
-          <span className="font-medium">Create Category</span>
-        </DropdownMenuItem>
+        {canCreateChannels ? (
+          <>
+            <DropdownMenuItem
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              onClick={() => {
+                onCreateChannel(server, "text");
+              }}
+            >
+              <Hash className="size-4" />
+              <span className="font-medium">Create Channel</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              onClick={() => {
+                onCreateChannel(server, "category");
+              }}
+            >
+              <FolderPlus className="size-4" />
+              <span className="font-medium">Create Category</span>
+            </DropdownMenuItem>
+          </>
+        ) : null}
         <DropdownMenuItem
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"
           onClick={() => {

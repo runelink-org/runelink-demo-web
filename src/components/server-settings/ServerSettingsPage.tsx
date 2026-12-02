@@ -442,29 +442,27 @@ function ServerSettingsContent({
                     </Button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-destructive">
+                  {canModerateMembers ? (
+                    <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-destructive">
+                          Delete Server
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        className="shrink-0"
+                        disabled={isSaving}
+                        onClick={() => {
+                          setIsDeleteDialogOpen(true);
+                        }}
+                      >
+                        <Trash2 className="size-4" />
                         Delete Server
-                      </p>
+                      </Button>
                     </div>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      className="shrink-0"
-                      disabled={!canModerateMembers || isSaving}
-                      onClick={() => {
-                        if (!canModerateMembers) {
-                          return;
-                        }
-
-                        setIsDeleteDialogOpen(true);
-                      }}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete Server
-                    </Button>
-                  </div>
+                  ) : null}
                 </div>
               </div>
             </section>

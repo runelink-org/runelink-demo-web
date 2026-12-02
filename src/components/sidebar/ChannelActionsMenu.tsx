@@ -148,21 +148,20 @@ export function ChannelActionsMenu({
         </span>
       </DropdownMenuItem>
       <CopyOtherSubmenu options={getCopyOptions(channel)} />
-      <DropdownMenuItem
-        variant="destructive"
-        disabled={!canDeleteChannel}
-        className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-        onClick={() => {
-          if (!canDeleteChannel) return;
-
-          onDeleteChannel(channel);
-        }}
-      >
-        <Trash2 className="size-4" />
-        <span className="font-medium">
-          {isCategory ? "Delete Category" : "Delete Channel"}
-        </span>
-      </DropdownMenuItem>
+      {canDeleteChannel ? (
+        <DropdownMenuItem
+          variant="destructive"
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={() => {
+            onDeleteChannel(channel);
+          }}
+        >
+          <Trash2 className="size-4" />
+          <span className="font-medium">
+            {isCategory ? "Delete Category" : "Delete Channel"}
+          </span>
+        </DropdownMenuItem>
+      ) : null}
     </SidebarActionsMenu>
   );
 }
