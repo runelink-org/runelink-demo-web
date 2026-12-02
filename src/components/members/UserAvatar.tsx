@@ -1,4 +1,5 @@
 import type { UserRef } from "@runelink/sdk";
+import { UserRound } from "lucide-react";
 import { PRESENCE_STATUS_DISPLAY } from "@/components/members/member-display";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
 import {
@@ -23,6 +24,29 @@ export function UserAvatar({ userRef, className }: UserAvatarProps) {
       )}
     >
       {userRef.name.slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
+
+type DeletedUserAvatarProps = {
+  className?: string;
+  iconClassName?: string;
+};
+
+/** A deleted user's picture: a silhouette in a dashed outline. */
+export function DeletedUserAvatar({
+  className,
+  iconClassName,
+}: DeletedUserAvatarProps) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "flex size-8 shrink-0 select-none items-center justify-center rounded-full border-[1.5px] border-dashed border-muted-foreground/70 text-muted-foreground",
+        className
+      )}
+    >
+      <UserRound className={cn("size-4", iconClassName)} />
     </div>
   );
 }

@@ -24,6 +24,8 @@ import {
 import type { Conversation } from "@/lib/conversation";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { hasSeveralAdmins } from "@/lib/dm-display";
+import { DeletedUserAvatar } from "@/components/members/UserAvatar";
+import { DELETED_USER_NAME } from "@/components/members/member-display";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import type { MouseEvent } from "react";
 
@@ -137,6 +139,22 @@ export function MessageListItem({
     authorContextMenu.openMenuAbove(event.currentTarget);
   }
 
+  const authorAvatar = message.author ? (
+    <button
+      type="button"
+      {...authorContextMenu.targetProps}
+      onClick={openAuthorMenu}
+      aria-label={`Open ${authorName} menu`}
+      aria-haspopup="menu"
+      aria-expanded={authorContextMenu.menuProps.open}
+      className="flex size-10 shrink-0 cursor-pointer select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {authorName.slice(0, 2).toUpperCase()}
+    </button>
+  ) : (
+    <DeletedUserAvatar className="size-10" iconClassName="size-5" />
+  );
+
   return (
     <div key={message.id} className={leadingMessageOffset ? "mt-3" : ""}>
       <DropdownMenu {...contextMenu.menuProps}>
@@ -162,19 +180,31 @@ export function MessageListItem({
                   onClick={() => {
                     onJumpToMessage(replyTarget.id);
                   }}
-                  aria-label={`Jump to message from ${replyTarget.author?.name ?? "Unknown user"}`}
+                  aria-label={`Jump to message from ${replyTarget.author?.name ?? DELETED_USER_NAME}`}
                 >
-                  <span
-                    className="flex size-4 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-[8px] font-semibold text-primary"
-                    aria-hidden="true"
-                  >
-                    {(replyTarget.author?.name ?? "?")
-                      .slice(0, 2)
-                      .toUpperCase()}
-                  </span>
-                  <span className="shrink-0 font-medium">
-                    {replyTarget.author?.name ?? "Unknown user"}
-                  </span>
+                  {replyTarget.author ? (
+                    <>
+                      <span
+                        className="flex size-4 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-[8px] font-semibold text-primary"
+                        aria-hidden="true"
+                      >
+                        {replyTarget.author.name.slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="shrink-0 font-medium">
+                        {replyTarget.author.name}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <DeletedUserAvatar
+                        className="size-4 border"
+                        iconClassName="size-2.5"
+                      />
+                      <span className="shrink-0 font-medium italic">
+                        {DELETED_USER_NAME}
+                      </span>
+                    </>
+                  )}
                   <span className="truncate">
                     {formatMessagePreview(replyTarget.body)}
                   </span>
@@ -213,34 +243,26 @@ export function MessageListItem({
                 {compactTimestamp}
               </div>
             ) : null}
-            {isCompact ? null : (
-              <button
-                type="button"
-                {...(message.author ? authorContextMenu.targetProps : {})}
-                onClick={openAuthorMenu}
-                disabled={!message.author}
-                aria-label={`Open ${authorName} menu`}
-                aria-haspopup="menu"
-                aria-expanded={authorContextMenu.menuProps.open}
-                className="flex size-10 shrink-0 cursor-pointer select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-              >
-                {authorName.slice(0, 2).toUpperCase()}
-              </button>
-            )}
+            {isCompact ? null : authorAvatar}
             <div className="min-w-0 flex-1">
               {isCompact ? null : (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <button
-                    type="button"
-                    {...(message.author ? authorContextMenu.targetProps : {})}
-                    onClick={openAuthorMenu}
-                    disabled={!message.author}
-                    aria-haspopup="menu"
-                    aria-expanded={authorContextMenu.menuProps.open}
-                    className="cursor-pointer font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:no-underline"
-                  >
-                    {authorName}
-                  </button>
+                  {message.author ? (
+                    <button
+                      type="button"
+                      {...authorContextMenu.targetProps}
+                      onClick={openAuthorMenu}
+                      aria-haspopup="menu"
+                      aria-expanded={authorContextMenu.menuProps.open}
+                      className="cursor-pointer font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {authorName}
+                    </button>
+                  ) : (
+                    <span className="font-medium italic text-muted-foreground">
+                      {authorName}
+                    </span>
+                  )}
                   <span className="cursor-text select-text text-[11px] text-muted-foreground">
                     {fullTimestamp}
                   </span>

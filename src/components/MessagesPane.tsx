@@ -28,6 +28,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { DELETED_USER_NAME } from "@/components/members/member-display";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Separator } from "@/components/ui/separator";
@@ -212,16 +213,22 @@ function clampComposerHeight(value: number): number {
   return Math.min(MAX_COMPOSER_HEIGHT, Math.max(MIN_COMPOSER_HEIGHT, value));
 }
 
-function shouldCompactMessage(current: Message, previous?: Message): boolean {
+function shouldCompactMessage(
+  current: Message,
+  previous: Message | undefined,
+  isOneToOne: boolean
+): boolean {
   if (!previous || (current.reply_to != null && current.reply_to !== "")) {
     return false;
   }
 
   if (!current.author || !previous.author) {
-    return false;
-  }
-
-  if (
+    // Deleted users' messages have no author. In a one-to-one DM channel,
+    // they can only be from the other user.
+    if (!isOneToOne || current.author || previous.author) {
+      return false;
+    }
+  } else if (
     current.author.name !== previous.author.name ||
     current.author.host !== previous.author.host
   ) {
@@ -308,6 +315,8 @@ function MessageList({
   const [messagePendingDelete, setMessagePendingDelete] =
     useState<Message | null>(null);
 
+  const isOneToOne =
+    conversation.kind === "dm" && conversation.dmChannel.kind === "one_to_one";
   const activeMessages = messages.filter(
     (message): message is ActiveMessage => message.deleted_at === null
   );
@@ -334,10 +343,11 @@ function MessageList({
         className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 pt-5 pb-6 sm:px-6"
       >
         {activeMessages.map((message, index) => {
-          const authorName = message.author?.name ?? "Unknown user";
+          const authorName = message.author?.name ?? DELETED_USER_NAME;
           const isCompact = shouldCompactMessage(
             message,
-            activeMessages[index - 1]
+            activeMessages[index - 1],
+            isOneToOne
           );
           const leadingMessageOffset = !isCompact && index > 0;
           const canDeleteMessage =
@@ -1255,9 +1265,15 @@ export function MessagesPane({
                 <div className="mb-2 flex min-w-0 items-center gap-2 rounded-xl bg-muted/55 px-4 py-2 text-xs text-muted-foreground">
                   <span className="shrink-0">
                     Replying to{" "}
-                    <span className="font-medium text-foreground">
-                      {replyTarget.author?.name ?? "Unknown user"}
-                    </span>
+                    {replyTarget.author ? (
+                      <span className="font-medium text-foreground">
+                        {replyTarget.author.name}
+                      </span>
+                    ) : (
+                      <span className="font-medium italic">
+                        {DELETED_USER_NAME}
+                      </span>
+                    )}
                   </span>
                   <span className="min-w-0 flex-1 truncate">
                     {replyTarget.deleted_at === null
