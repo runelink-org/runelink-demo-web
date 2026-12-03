@@ -135,7 +135,7 @@ export function InlineMessageEditor({
         value={body}
         rows={1}
         disabled={isSaving}
-        className="min-h-0 max-h-80 resize-none bg-background px-3 py-3 text-sm leading-6 focus-visible:border-input focus-visible:ring-0 disabled:bg-background dark:bg-background dark:disabled:bg-background"
+        className="min-h-0 max-h-80 resize-none bg-background px-3 py-3 leading-6 focus-visible:border-input focus-visible:ring-0 disabled:bg-background dark:bg-background dark:disabled:bg-background"
         onFocus={() => {
           updateComposer(channelKey, (state) =>
             state.editing?.session !== session || state.focusedInput === "edit"

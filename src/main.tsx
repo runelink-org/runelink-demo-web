@@ -8,8 +8,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { HostTransportDialog } from "@/components/HostTransportDialog";
 import { AppAtomRegistryProvider } from "@/lib/atom-registry";
 import { initializeThemeStore } from "@/lib/theme";
+import { trackVisualViewport } from "@/lib/visual-viewport";
 
 initializeThemeStore();
+trackVisualViewport();
 
 const root = document.querySelector("#root");
 if (root === null) throw new Error("Runelink requires a root element");

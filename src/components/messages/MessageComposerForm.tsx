@@ -81,7 +81,7 @@ export function MessageComposerForm({
         }}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+        className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
         style={{ height: `${height}px` }}
         disabled={isSending}
       />

@@ -360,7 +360,7 @@ export function Sidebar({
   return (
     <aside
       className={[
-        "relative z-20 flex h-dvh shrink-0 border-r border-sidebar-border bg-sidebar/95 backdrop-blur",
+        "relative z-20 flex shrink-0 border-r border-sidebar-border bg-sidebar/95 backdrop-blur",
         accountRailOnly ? "w-20" : "w-full sm:w-auto",
       ].join(" ")}
     >
