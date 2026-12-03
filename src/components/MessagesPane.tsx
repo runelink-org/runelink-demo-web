@@ -1031,10 +1031,12 @@ export function MessagesPane({
     function handlePointerUp() {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
     }
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
   }
 
   function getHeaderContent(openConversation: Conversation) {
@@ -1243,7 +1245,7 @@ export function MessagesPane({
               />
               <button
                 type="button"
-                className="group mb-1 flex h-2 w-full cursor-row-resize items-start justify-center"
+                className="group mb-1 flex h-2 w-full cursor-row-resize touch-none items-start justify-center"
                 onPointerDown={handleComposerResizeStart}
                 aria-label="Resize message input"
               >
