@@ -160,7 +160,7 @@ export function AuthScreen({
       if (mode === "signup") return "Creating account...";
       return "Logging in...";
     }
-    if (mode === "signup") return "Create and log in";
+    if (mode === "signup") return "Create account";
     return "Log in";
   }
 
