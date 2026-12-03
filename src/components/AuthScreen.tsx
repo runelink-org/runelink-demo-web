@@ -269,14 +269,24 @@ export function AuthScreen({
 
             <FieldError>{formError ?? authError}</FieldError>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex gap-3">
               {canClose && (
-                <Button type="button" variant="ghost" onClick={onBack}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="lg"
+                  onClick={onBack}
+                >
                   Back
                 </Button>
               )}
 
-              <Button type="submit" className="ml-auto" disabled={isSubmitting}>
+              <Button
+                type="submit"
+                size="lg"
+                className="flex-1"
+                disabled={isSubmitting}
+              >
                 {submitLabel()}
               </Button>
             </div>
