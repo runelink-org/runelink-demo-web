@@ -280,6 +280,7 @@ function MessageList({
   scrollContainerRef,
   composerRef,
   onScroll,
+  onResize,
   activeAccount,
   canModerateMessages,
   canModerateMembers,
@@ -294,6 +295,7 @@ function MessageList({
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
   onScroll: () => void;
+  onResize: () => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
@@ -312,6 +314,16 @@ function MessageList({
   const messagesById = new Map(
     messages.map((message) => [message.id, message])
   );
+
+  useEffect(() => {
+    const element = scrollContainerRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(onResize);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [scrollContainerRef, onResize]);
 
   return (
     <>
@@ -730,15 +742,13 @@ export function MessagesPane({
     );
   }, [membersPaneWidth]);
 
-  // Showing, hiding, or resizing the members pane (including by crossing the
-  // wide layout breakpoint) rewraps messages, so stay at the bottom if the
-  // reader was there
-  useLayoutEffect(() => {
+  // Stay at the bottom when the message list resizes, such as for the
+  // on-screen keyboard, if the reader was there
+  const handleMessagesResize = useCallback(() => {
     if (wasAtBottomRef.current) {
       scrollToBottom();
     }
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Stay at the bottom when the members pane reflows the messages.
-  }, [isMembersPaneShown, membersPaneWidth, scrollToBottom]);
+  }, [scrollToBottom]);
 
   useLayoutEffect(() => {
     if (previousChannelKeyRef.current === selectedChannelKey) {
@@ -1149,6 +1159,7 @@ export function MessagesPane({
           scrollContainerRef={scrollContainerRef}
           composerRef={textareaRef}
           onScroll={handleMessagesScroll}
+          onResize={handleMessagesResize}
           activeAccount={activeAccount}
           canModerateMessages={canModerateMessages}
           canModerateMembers={canModerateMembers}

@@ -165,8 +165,8 @@ export function AuthScreen({
   }
 
   return (
-    <div className="flex min-h-dvh flex-1 items-center justify-center px-6 py-10">
-      <Card className="w-full max-w-md border-border/70 bg-card/90 shadow-xl backdrop-blur">
+    <div className="flex flex-1 justify-center overflow-y-auto px-6 py-10">
+      <Card className="my-auto w-full max-w-md border-border/70 bg-card/90 shadow-xl backdrop-blur">
         <CardHeader>
           <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
             <button

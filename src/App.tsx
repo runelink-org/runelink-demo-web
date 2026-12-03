@@ -1355,7 +1355,7 @@ export function App() {
 
   return (
     <OpenDmContext value={handleOpenDm}>
-      <div className="flex h-dvh overflow-hidden bg-background">
+      <div className="flex h-(--app-height) overflow-hidden bg-background">
         <div className={["min-w-0 shrink-0", sidebarLayoutClass()].join(" ")}>
           <Sidebar
             servers={hydratedServers}
