@@ -3,13 +3,7 @@ import * as Effect from "effect/Effect";
 import { useState } from "react";
 import { MAX_USERNAME_LENGTH } from "@runelink/sdk";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   Field,
   FieldContent,
@@ -173,23 +167,12 @@ export function AuthScreen({
   return (
     <div className="flex min-h-dvh flex-1 items-center justify-center px-6 py-10">
       <Card className="w-full max-w-md border-border/70 bg-card/90 shadow-xl backdrop-blur">
-        <CardHeader className="space-y-4">
-          <div>
-            <CardTitle className="text-2xl">
-              {mode === "signup" ? "Create an account" : "Log in"}
-            </CardTitle>
-            <CardDescription>
-              {mode === "signup"
-                ? "Create a RuneLink account and start an authenticated session right away."
-                : "Use a stored or new account to open a live RuneLink session."}
-            </CardDescription>
-          </div>
-
+        <CardHeader>
           <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
             <button
               type="button"
               className={cn(
-                "rounded-lg px-3 py-2 text-sm font-medium transition",
+                "rounded-lg px-3 py-2 text-base font-semibold transition",
                 mode === "login"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -203,7 +186,7 @@ export function AuthScreen({
             <button
               type="button"
               className={cn(
-                "rounded-lg px-3 py-2 text-sm font-medium transition",
+                "rounded-lg px-3 py-2 text-base font-semibold transition",
                 mode === "signup"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
