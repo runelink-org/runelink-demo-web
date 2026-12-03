@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { useState } from "react";
-import { LockKeyhole, Sparkles } from "lucide-react";
 import { MAX_USERNAME_LENGTH } from "@runelink/sdk";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +27,8 @@ import { reportRunelinkFailure } from "@/lib/runelink-debug";
 import { runPromise } from "@/lib/runtime";
 
 type AuthMode = "login" | "signup";
+
+const DEFAULT_HOST = "runelink.chat";
 
 type AuthScreenProps = {
   canClose: boolean;
@@ -99,7 +100,7 @@ export function AuthScreen({
 
   const [mode, setMode] = useState<AuthMode>("login");
   const [host, setHost] = useState(() =>
-    activeAccount && prefillAccount ? activeAccount.host : ""
+    activeAccount && prefillAccount ? activeAccount.host : DEFAULT_HOST
   );
   const [name, setName] = useState(() =>
     activeAccount && prefillAccount ? activeAccount.name : ""
@@ -173,24 +174,15 @@ export function AuthScreen({
     <div className="flex min-h-dvh flex-1 items-center justify-center px-6 py-10">
       <Card className="w-full max-w-md border-border/70 bg-card/90 shadow-xl backdrop-blur">
         <CardHeader className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
-              {mode === "signup" ? (
-                <Sparkles className="size-5" />
-              ) : (
-                <LockKeyhole className="size-5" />
-              )}
-            </div>
-            <div>
-              <CardTitle className="text-2xl">
-                {mode === "signup" ? "Create an account" : "Log in"}
-              </CardTitle>
-              <CardDescription>
-                {mode === "signup"
-                  ? "Create a RuneLink account and start an authenticated session right away."
-                  : "Use a stored or new account to open a live RuneLink session."}
-              </CardDescription>
-            </div>
+          <div>
+            <CardTitle className="text-2xl">
+              {mode === "signup" ? "Create an account" : "Log in"}
+            </CardTitle>
+            <CardDescription>
+              {mode === "signup"
+                ? "Create a RuneLink account and start an authenticated session right away."
+                : "Use a stored or new account to open a live RuneLink session."}
+            </CardDescription>
           </div>
 
           <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
@@ -238,9 +230,8 @@ export function AuthScreen({
                 <FieldContent>
                   <Input
                     id="auth-host"
-                    autoFocus={!shouldFocusPassword}
                     autoComplete="url"
-                    placeholder="runelink.chat"
+                    placeholder={DEFAULT_HOST}
                     value={host}
                     onChange={(event) => {
                       setHost(event.target.value);
@@ -255,6 +246,7 @@ export function AuthScreen({
                 <FieldContent>
                   <Input
                     id="auth-name"
+                    autoFocus={!shouldFocusPassword}
                     autoComplete="username"
                     placeholder="enter your username"
                     maxLength={MAX_USERNAME_LENGTH}
