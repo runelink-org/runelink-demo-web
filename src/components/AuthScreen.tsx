@@ -73,6 +73,7 @@ function authFailureMessage(error: AuthFailure, mode: AuthMode): string {
       return "The connection to the host was lost. Try again.";
     }
     case "RunelinkBadRequestError":
+    case "RunelinkDuplicateMessageError":
     case "RunelinkInternalError":
     case "RunelinkDisconnectedError":
     case "RunelinkUnsupportedCapabilityError":

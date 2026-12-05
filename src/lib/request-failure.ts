@@ -16,7 +16,8 @@ export function requestFailureMessage(error: RequestFailure): string {
     }
     // The host's message explains these
     case "RunelinkBadRequestError":
-    case "RunelinkConflictError": {
+    case "RunelinkConflictError":
+    case "RunelinkDuplicateMessageError": {
       return error.hostMessage;
     }
     case "RunelinkInternalError": {
