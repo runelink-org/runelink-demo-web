@@ -198,9 +198,9 @@ beforeEach(() => {
     messagesByTextChannelKey: Object.fromEntries(
       hosts.map((host) => [textChannelKey(host), [message(host)]])
     ),
-    hasFetchedByTextChannelKey: {},
     isLoadingByTextChannelKey: {},
     errorByTextChannelKey: {},
+    olderByTextChannelKey: {},
   });
 });
 
