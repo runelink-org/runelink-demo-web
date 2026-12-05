@@ -84,6 +84,7 @@ function message(host: Host, body = "hello"): ActiveMessage {
     text_channel_id: textChannelId,
     author: null,
     reply_to: null,
+    reply_preview: null,
     body,
     deleted_at: null,
     edited_at: null,
@@ -200,7 +201,8 @@ beforeEach(() => {
     ),
     isLoadingByTextChannelKey: {},
     errorByTextChannelKey: {},
-    olderByTextChannelKey: {},
+    windowByTextChannelKey: {},
+    jumpByTextChannelKey: {},
   });
 });
 

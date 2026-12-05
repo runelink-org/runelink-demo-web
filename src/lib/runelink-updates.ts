@@ -47,10 +47,14 @@ import {
   upsertMembership,
 } from "@/lib/membership-utils";
 import { isDeletingMembership, membershipsAtom } from "@/lib/memberships-store";
-import { closeMessageEdit } from "@/lib/message-composer-store";
+import {
+  closeMessageEdit,
+  updateReplyTarget,
+} from "@/lib/message-composer-store";
 import {
   isDeletingMessage,
   messagesAtom,
+  noteMessageReceived,
   removeTextChannelState,
 } from "@/lib/messages-store";
 import { navigationAtom } from "@/lib/navigation-store";
@@ -387,6 +391,8 @@ function handleMessageUpsert(message: Message): void {
     applyMessageSent(textChannelRefOf(message), message.author);
   }
 
+  updateReplyTarget(message);
+  noteMessageReceived(textChannelKey);
   setState(messagesAtom, (state) => ({
     messagesByTextChannelKey: {
       ...state.messagesByTextChannelKey,

@@ -73,3 +73,111 @@ it("messages created within a millisecond keep their hosts' order across pages",
     newest,
   ]);
 });
+
+it("replies follow edits and deletion of their originals", () => {
+  const reply = fixtures.activeMessage({
+    ...active,
+    id: fixtures.uuid(3),
+    body: "reply",
+    reply_to: active.id,
+    reply_preview: { author: null, body: active.body, deleted_at: null },
+    created_at: "2026-10-19T12:02:00Z",
+  });
+  const edited = {
+    ...active,
+    body: "edited",
+    edited_at: "2026-10-19T12:03:00Z",
+    updated_at: "2026-10-19T12:03:00Z",
+  };
+  assert.deepEqual(mergeMessages([reply], [edited])[1]?.reply_preview, {
+    author: null,
+    body: "edited",
+    deleted_at: null,
+  });
+  assert.deepEqual(mergeMessages([reply], [deleted])[1]?.reply_preview, {
+    author: null,
+    body: null,
+    deleted_at: deleted.deleted_at,
+  });
+  // An unchanged original leaves the reply as it was.
+  assert.equal(mergeMessages([reply], [active])[1], reply);
+});
+
+it("replies arriving late can't bring back a deleted original's text", () => {
+  const reply = fixtures.activeMessage({
+    ...active,
+    id: fixtures.uuid(3),
+    body: "reply",
+    reply_to: active.id,
+    reply_preview: { author: null, body: active.body, deleted_at: null },
+    created_at: "2026-10-19T12:02:00Z",
+  });
+  // With the original loaded, the reply shows it.
+  assert.deepEqual(mergeMessages([deleted], [reply])[1]?.reply_preview, {
+    author: null,
+    body: null,
+    deleted_at: deleted.deleted_at,
+  });
+  // Without it, a deletion already shown stays.
+  const [shown] = mergeMessages([reply], [deleted]).slice(1);
+  assert.ok(shown !== undefined);
+  assert.deepEqual(mergeMessages([shown], [reply])[0]?.reply_preview, {
+    author: null,
+    body: null,
+    deleted_at: deleted.deleted_at,
+  });
+});
+
+it("a deleted preview stays deleted beside an older active original", () => {
+  const reply = fixtures.activeMessage({
+    ...active,
+    id: fixtures.uuid(3),
+    body: "reply",
+    reply_to: active.id,
+    reply_preview: {
+      author: null,
+      body: null,
+      deleted_at: deleted.deleted_at,
+    },
+    created_at: "2026-10-19T12:02:00Z",
+  });
+  const tombstone = {
+    author: null,
+    body: null,
+    deleted_at: deleted.deleted_at,
+  };
+  // The reply arrives knowing of the deletion.
+  assert.deepEqual(
+    mergeMessages([active], [reply])[1]?.reply_preview,
+    tombstone
+  );
+  // The original arrives from a page read before the deletion.
+  assert.deepEqual(
+    mergeMessages([reply], [active])[1]?.reply_preview,
+    tombstone
+  );
+});
+
+it("a reply keeps its host's word that the original's author is deleted", () => {
+  const author = {
+    name: "alice",
+    host: fixtures.host("localhost"),
+    role: "user" as const,
+    created_at: "2026-10-19T11:00:00Z",
+    updated_at: "2026-10-19T11:00:00Z",
+    synced_at: null,
+  };
+  const original = { ...active, author };
+  const reply = fixtures.activeMessage({
+    ...active,
+    id: fixtures.uuid(3),
+    body: "reply",
+    reply_to: active.id,
+    reply_preview: { author: null, body: active.body, deleted_at: null },
+    created_at: "2026-10-19T12:02:00Z",
+  });
+  assert.equal(
+    mergeMessages([original], [reply])[1]?.reply_preview?.author,
+    null
+  );
+});

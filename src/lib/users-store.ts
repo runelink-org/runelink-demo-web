@@ -32,10 +32,18 @@ const DELETED_NAME_MARGIN_MS = 30 * 60 * 1000;
 
 export const usersAtom = stateAtom(initialState);
 
+// Whether an author's account was deleted after this time
+function isDeletedSince(
+  state: UsersState,
+  author: UserRef | null,
+  time: string
+): boolean {
+  const deletedUntil = author && state.deletedUntilByRefKey[userRefKey(author)];
+  return deletedUntil != null && Date.parse(time) < deletedUntil;
+}
+
 function isByDeletedUser(state: UsersState, message: Message): boolean {
-  const deletedUntil =
-    message.author && state.deletedUntilByRefKey[userRefKey(message.author)];
-  return deletedUntil != null && Date.parse(message.created_at) < deletedUntil;
+  return isDeletedSince(state, message.author, message.created_at);
 }
 
 /**
@@ -98,7 +106,15 @@ export function withCurrentAuthors(
   messages: readonly Message[]
 ): readonly Message[] {
   let changed = false;
-  const updated = messages.map((message) => {
+  const updated = messages.map((original) => {
+    // A reply comes after its original, so its time bounds the original's.
+    const preview = original.reply_preview;
+    const message =
+      preview !== null &&
+      isDeletedSince(state, preview.author, original.created_at)
+        ? { ...original, reply_preview: { ...preview, author: null } }
+        : original;
+    if (message !== original) changed = true;
     if (message.author === null) return message;
     if (isByDeletedUser(state, message)) {
       changed = true;
