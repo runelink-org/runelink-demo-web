@@ -55,11 +55,7 @@ import {
   updateComposer as updateChannel,
 } from "@/lib/message-composer-store";
 import type { ChannelComposerState } from "@/lib/message-composer-store";
-import {
-  messageScrollAtom,
-  setScrollPosition,
-} from "@/lib/message-scroll-store";
-import type { ScrollAnchor, ScrollPosition } from "@/lib/message-scroll-store";
+import { messageScrollAtom, setScrollTop } from "@/lib/message-scroll-store";
 import type { OlderMessages } from "@/lib/messages-store";
 import { getState } from "@/lib/atom-registry";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -288,34 +284,13 @@ function highlightMessage(element: HTMLElement) {
   );
 }
 
-// Where a message is within the messages
-function positionInMessages(message: HTMLElement, content: HTMLElement) {
-  return (
-    message.getBoundingClientRect().top - content.getBoundingClientRect().top
-  );
-}
-
 // Whether the message is shown to jump to
-function jumpToMessage(id: MessageId, hasOlderMessages: boolean): boolean {
+function jumpToMessage(id: MessageId): boolean {
   const element = document.querySelector<HTMLElement>(
     `#${CSS.escape(`message-${id}`)}`
   );
   if (!element) return false;
-  const scroller = element.closest<HTMLElement>("[data-message-scroll]");
-  // Older messages load near the oldest loaded, and keeping the reader's place
-  // as they do would cut a smooth scroll short.
-  const isNearOldest =
-    hasOlderMessages &&
-    scroller !== null &&
-    scroller.scrollTop +
-      element.getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top -
-      (scroller.clientHeight - element.offsetHeight) / 2 <
-      scroller.clientHeight * LOAD_OLDER_SCREENS;
-  element.scrollIntoView({
-    block: "center",
-    behavior: isNearOldest ? "instant" : "smooth",
-  });
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
   element.focus({ preventScroll: true });
   highlightMessage(element);
   return true;
@@ -361,7 +336,6 @@ function MessageList({
   contentRef,
   composerRef,
   onScroll,
-  onResize,
   activeAccount,
   canModerateMessages,
   canModerateMembers,
@@ -380,7 +354,6 @@ function MessageList({
   contentRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
   onScroll: () => void;
-  onResize: () => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
@@ -402,28 +375,18 @@ function MessageList({
     messages.map((message) => [message.id, message])
   );
 
-  useEffect(() => {
-    const element = scrollContainerRef.current;
-    if (!element) return;
-    const observer = new ResizeObserver(onResize);
-    observer.observe(element);
-    // The messages change height too, such as when pages load or text rewraps
-    if (contentRef.current) observer.observe(contentRef.current);
-    return () => {
-      observer.disconnect();
-    };
-  }, [scrollContainerRef, contentRef, onResize]);
-
   return (
     <>
       <div
         ref={scrollContainerRef}
         data-message-scroll
         onScroll={onScroll}
-        // The pane keeps the reader's place as older messages load above it.
-        className="flex flex-1 flex-col overflow-y-auto px-4 pt-5 pb-6 [overflow-anchor:none] sm:px-6"
+        // Reversed, so its scroll position counts from the bottom: messages
+        // loading above don't move the view, and the view stays at the newest
+        // messages as they arrive or the pane resizes.
+        className="flex flex-1 flex-col-reverse overflow-y-auto px-4 pt-5 pb-6 [overflow-anchor:none] sm:px-6"
       >
-        <div ref={contentRef} className="flex flex-col gap-1">
+        <div ref={contentRef} className="mb-auto flex flex-col gap-1">
           <OlderMessagesStatus
             olderMessages={olderMessages}
             onRetry={onRetryOlderMessages}
@@ -459,12 +422,7 @@ function MessageList({
                 }
                 onReply={onReply}
                 onJumpToMessage={(id) => {
-                  if (jumpToMessage(id, olderMessages?.before != null)) {
-                    // Keeps an instant jump if a page lands before it scrolls
-                    onScroll();
-                  } else {
-                    onOpenMessage(id);
-                  }
+                  if (!jumpToMessage(id)) onOpenMessage(id);
                 }}
                 canDeleteMessage={canDeleteMessage}
                 canModerateMembers={canModerateMembers}
@@ -697,14 +655,9 @@ export function MessagesPane({
   const previousTargetMessageIdRef = useRef(targetMessageId);
   const previousChannelKeyRef = useRef<ResourceKey<TextChannelId> | null>(null);
   const previousMessageCountRef = useRef(0);
+  const newestMessageIdRef = useRef<MessageId | null>(null);
   const wasAtBottomRef = useRef(true);
   const messageContentRef = useRef<HTMLDivElement | null>(null);
-  // The messages in view and where they were scrolled to. The first of them
-  // still shown stays in place as messages load above it.
-  const scrollPositionRef = useRef<ScrollPosition>({
-    scrollTop: 0,
-    anchors: [],
-  });
 
   const canCompose =
     conversation !== null && (sidebarError == null || sidebarError === "");
@@ -785,19 +738,18 @@ export function MessagesPane({
   const isReplyDeleted =
     replyTarget !== undefined && replyTarget.deleted_at !== null;
 
-  const isAtBottom = useCallback((element: HTMLDivElement): boolean => {
-    const threshold = 32;
-    return (
-      element.scrollHeight - element.clientHeight - element.scrollTop <=
-      threshold
-    );
-  }, []);
+  // The message list is reversed, so its scroll position is 0 at the bottom
+  // and negative above it.
+  const isAtBottom = useCallback(
+    (element: HTMLDivElement): boolean => element.scrollTop >= -32,
+    []
+  );
 
   const scrollToBottom = useCallback(() => {
     const element = scrollContainerRef.current;
     if (!element) return;
 
-    element.scrollTop = element.scrollHeight;
+    element.scrollTop = 0;
   }, []);
 
   useLayoutEffect(() => {
@@ -806,35 +758,6 @@ export function MessagesPane({
       scrollToBottom();
     }
   }, [editingMessage, scrollToBottom]);
-
-  const recordScrollAnchors = useCallback(() => {
-    const element = scrollContainerRef.current;
-    const content = messageContentRef.current;
-    if (!element || !content) return;
-    const messages = content.querySelectorAll<HTMLElement>("[id^='message-']");
-    const view = element.getBoundingClientRect();
-    // The messages are in order, so the first in view is found by halves.
-    let first = 0;
-    let end = messages.length;
-    while (first < end) {
-      const middle = Math.floor((first + end) / 2);
-      if (messages[middle].getBoundingClientRect().bottom > view.top) {
-        end = middle;
-      } else {
-        first = middle + 1;
-      }
-    }
-    const anchors: ScrollAnchor[] = [];
-    for (let index = first; index < messages.length; index += 1) {
-      const message = messages[index];
-      if (message.getBoundingClientRect().top >= view.bottom) break;
-      anchors.push({
-        id: message.id,
-        top: positionInMessages(message, content),
-      });
-    }
-    scrollPositionRef.current = { scrollTop: element.scrollTop, anchors };
-  }, []);
 
   useEffect(() => {
     if (sendError == null || sendError === "") return undefined;
@@ -892,47 +815,6 @@ export function MessagesPane({
     );
   }, [membersPaneWidth]);
 
-  // Scrolls by however far the first anchor still shown has moved, from where
-  // the anchors were recorded, since the browser may have already moved the
-  // scroll position to fit shorter messages
-  const restoreScrollAnchor = useCallback(() => {
-    const element = scrollContainerRef.current;
-    const content = messageContentRef.current;
-    if (!element || !content) return;
-    const { scrollTop, anchors } = scrollPositionRef.current;
-    for (const anchor of anchors) {
-      const message = content.querySelector<HTMLElement>(
-        `#${CSS.escape(anchor.id)}`
-      );
-      if (!message) continue;
-      const shift = positionInMessages(message, content) - anchor.top;
-      if (Math.abs(shift) >= 1) {
-        element.scrollTop = scrollTop + shift;
-      }
-      return;
-    }
-  }, []);
-
-  // Stay at the bottom when the message list resizes, such as for the
-  // on-screen keyboard, if the reader was there
-  const handleMessagesResize = useCallback(() => {
-    if (wasAtBottomRef.current) {
-      scrollToBottom();
-      return;
-    }
-    // Messages above may have changed height, such as by wrapping
-    restoreScrollAnchor();
-    recordScrollAnchors();
-    if (hasRestoredScrollRef.current && selectedChannelKey !== null) {
-      setScrollPosition(selectedChannelKey, scrollPositionRef.current);
-    }
-  }, [
-    recordScrollAnchors,
-    restoreScrollAnchor,
-    scrollToBottom,
-    selectedChannelKey,
-  ]);
-
   useLayoutEffect(() => {
     if (previousChannelKeyRef.current === selectedChannelKey) {
       return;
@@ -955,13 +837,6 @@ export function MessagesPane({
   useLayoutEffect(() => {
     if (isFindingLinkedMessage) hasRestoredScrollRef.current = false;
   }, [isFindingLinkedMessage]);
-
-  // After the resets above, and before the effects below, which may scroll on
-  // purpose. A reader at the bottom stays there instead. It holds the view
-  // while a linked message loads too, until the jump to it.
-  useLayoutEffect(() => {
-    if (!wasAtBottomRef.current) restoreScrollAnchor();
-  });
 
   // Runs after every render because the scroll container can mount without any
   // of the values read here changing (e.g. once the sidebar finishes loading).
@@ -986,7 +861,7 @@ export function MessagesPane({
         : null;
     // Read here rather than followed, since saving it on every scroll would
     // otherwise render all the messages again
-    const savedPosition = getState(messageScrollAtom)[selectedChannelKey];
+    const savedScrollTop = getState(messageScrollAtom)[selectedChannelKey];
     if (target && element.contains(target)) {
       element.scrollTo({
         top:
@@ -997,13 +872,10 @@ export function MessagesPane({
         behavior: "instant",
       });
       highlightMessage(target);
-    } else if (savedPosition === undefined) {
+    } else if (savedScrollTop === undefined) {
       scrollToBottom();
     } else {
-      // Messages may have loaded above since
-      element.scrollTop = savedPosition.scrollTop;
-      scrollPositionRef.current = savedPosition;
-      restoreScrollAnchor();
+      element.scrollTop = savedScrollTop;
     }
 
     wasAtBottomRef.current = isAtBottom(element);
@@ -1012,6 +884,8 @@ export function MessagesPane({
   });
 
   useLayoutEffect(() => {
+    const previousNewestId = newestMessageIdRef.current;
+    newestMessageIdRef.current = selectedMessages.at(-1)?.id ?? null;
     if (selectedChannelKey === null || !hasRestoredScrollRef.current) {
       previousMessageCountRef.current = selectedMessages.length;
       return;
@@ -1028,6 +902,21 @@ export function MessagesPane({
 
     if (nextMessageCount > previousMessageCount && wasAtBottomRef.current) {
       scrollToBottom();
+    } else if (previousNewestId !== newestMessageIdRef.current) {
+      // Newer messages push the view up from below, so a reader above them
+      // scrolls up with it to stay in place.
+      const previousNewest =
+        previousNewestId === null
+          ? null
+          : element.querySelector(
+              `#${CSS.escape(`message-${previousNewestId}`)}`
+            );
+      const content = messageContentRef.current;
+      if (previousNewest && content) {
+        element.scrollTop -=
+          content.getBoundingClientRect().bottom -
+          previousNewest.getBoundingClientRect().bottom;
+      }
     }
 
     wasAtBottomRef.current = isAtBottom(element);
@@ -1041,7 +930,8 @@ export function MessagesPane({
     const isNearOldest =
       element !== null &&
       hasRestoredScrollRef.current &&
-      element.scrollTop < element.clientHeight * LOAD_OLDER_SCREENS;
+      element.scrollHeight - element.clientHeight + element.scrollTop <
+        element.clientHeight * LOAD_OLDER_SCREENS;
     if (isFindingLinkedMessage || isNearOldest) onLoadOlderMessages();
   }
 
@@ -1052,11 +942,10 @@ export function MessagesPane({
     if (!element) return;
 
     wasAtBottomRef.current = isAtBottom(element);
-    recordScrollAnchors();
     // Scrolling before the reader's place is restored, such as to stay at the
     // bottom while a linked message loads, would replace it.
     if (hasRestoredScrollRef.current) {
-      setScrollPosition(selectedChannelKey, scrollPositionRef.current);
+      setScrollTop(selectedChannelKey, element.scrollTop);
     }
     loadOlderMessagesIfNeeded();
   }
@@ -1064,14 +953,14 @@ export function MessagesPane({
   // After the effects above, which may have scrolled. Every commit and scroll
   // saves the reader's place, so it's saved when they leave.
   useLayoutEffect(() => {
-    if (!scrollContainerRef.current) {
+    const element = scrollContainerRef.current;
+    if (!element) {
       // Such as while the servers load again, after which it's restored
       hasRestoredScrollRef.current = false;
       return;
     }
-    recordScrollAnchors();
     if (hasRestoredScrollRef.current && selectedChannelKey !== null) {
-      setScrollPosition(selectedChannelKey, scrollPositionRef.current);
+      setScrollTop(selectedChannelKey, element.scrollTop);
     }
   });
 
@@ -1374,7 +1263,6 @@ export function MessagesPane({
           contentRef={messageContentRef}
           composerRef={textareaRef}
           onScroll={handleMessagesScroll}
-          onResize={handleMessagesResize}
           activeAccount={activeAccount}
           canModerateMessages={canModerateMessages}
           canModerateMembers={canModerateMembers}
