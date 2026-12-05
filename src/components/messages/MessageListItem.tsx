@@ -27,6 +27,7 @@ import { hasSeveralAdmins } from "@/lib/dm-display";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
 import { DELETED_USER_NAME } from "@/components/members/member-display";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import { memo } from "react";
 import type { MouseEvent } from "react";
 
 type MessageListItemProps = {
@@ -111,7 +112,10 @@ function AuthorActionsMenu({
   );
 }
 
-export function MessageListItem({
+// Memoized, so a page of messages landing renders only its own rows
+export const MessageListItem = memo(MessageListItemContent);
+
+function MessageListItemContent({
   conversation,
   message,
   authorName,
