@@ -1,11 +1,19 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 
-// How far the content can be pulled past an edge, in pixels
-const MAX_OFFSET = 96;
+// How much a pull moves the content at first, before it starts to resist
+const PULL_RATE = 0.55;
 // How long the wheel must rest before the content springs back
 const WHEEL_RELEASE_MS = 120;
 const SPRING_BACK = "transform 450ms cubic-bezier(0.22, 1.2, 0.36, 1)";
+
+// Each pixel pulled moves the content less than the last, without a limit
+// short of the scroller's height that it never reaches
+function rubberBand(stretch: number, height: number): number {
+  const distance = Math.abs(stretch);
+  const offset = height - height / ((distance * PULL_RATE) / height + 1);
+  return Math.sign(stretch) * offset;
+}
 
 function wheelPixels(event: WheelEvent, pageHeight: number): number {
   if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 16;
@@ -36,36 +44,34 @@ export function useElasticOverscroll(
     if (!scroller || !content) return undefined;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    // Positive pulls the content down, past the top
-    let offset = 0;
+    // How far the content has been pulled past an edge, before resistance.
+    // Positive pulls it down, past the top.
+    let stretch = 0;
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
     let touchY: number | null = null;
 
     const render = (spring: boolean) => {
       content.style.transition = spring ? SPRING_BACK : "";
-      content.style.transform = offset === 0 ? "" : `translateY(${offset}px)`;
+      content.style.transform =
+        stretch === 0
+          ? ""
+          : `translateY(${rubberBand(stretch, scroller.clientHeight)}px)`;
     };
 
     const release = () => {
       clearTimeout(releaseTimer);
-      if (offset === 0) return;
-      offset = 0;
+      if (stretch === 0) return;
+      stretch = 0;
       render(true);
     };
 
-    // Pulling away from the edge resists more the farther it goes, and
-    // pushing back toward it follows directly.
+    // Pushing back toward the edge stops at it, rather than pulling past the
+    // other one.
     const pull = (delta: number) => {
-      if (offset !== 0 && Math.sign(delta) !== Math.sign(offset)) {
-        offset =
-          Math.sign(offset + delta) === Math.sign(offset) ? offset + delta : 0;
-      } else {
-        const resistance = 1 - Math.abs(offset) / MAX_OFFSET;
-        offset = Math.max(
-          -MAX_OFFSET,
-          Math.min(MAX_OFFSET, offset + delta * 0.5 * resistance)
-        );
-      }
+      stretch =
+        stretch === 0 || Math.sign(stretch + delta) === Math.sign(stretch)
+          ? stretch + delta
+          : 0;
       render(false);
     };
 
@@ -79,21 +85,21 @@ export function useElasticOverscroll(
         : scroller.scrollTop >= -1;
 
     const canPull = (delta: number): boolean => {
-      if (offset !== 0) return true;
+      if (stretch !== 0) return true;
       return delta !== 0 && !reducedMotion.matches && isAtEdge(delta);
     };
 
     // Scrolling away from the edge, such as to keep the reader's place as
     // older messages load, lets go.
     const handleScroll = () => {
-      if (offset !== 0 && !isAtEdge(offset)) release();
+      if (stretch !== 0 && !isAtEdge(stretch)) release();
     };
 
     const handleWheel = (event: WheelEvent) => {
       // Pinch zooming
       if (event.ctrlKey || isInTextField(event.target)) return;
       const delta = -wheelPixels(event, scroller.clientHeight);
-      if (offset !== 0 && Math.sign(delta) !== Math.sign(offset)) {
+      if (stretch !== 0 && Math.sign(delta) !== Math.sign(stretch)) {
         release();
         return;
       }
