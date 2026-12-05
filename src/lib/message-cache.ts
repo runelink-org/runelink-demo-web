@@ -1,12 +1,19 @@
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
-import { compareResourceVersions } from "./resource-version.ts";
+import {
+  compareResourceVersions,
+  compareTimestamps,
+} from "./resource-version.ts";
 import type { Message } from "@runelink/sdk";
 
-const creationOrder = Order.make<Message>((left, right) => {
-  const difference = Date.parse(left.created_at) - Date.parse(right.created_at);
-  // Native sort treated an unparseable date as equal for this comparison.
-  return Number.isNaN(difference) ? 0 : Order.Number(difference, 0);
+/** Orders messages as their host does: by creation, then by ID. */
+export const creationOrder = Order.make<Message>((left, right) => {
+  const difference = compareTimestamps(left.created_at, right.created_at);
+  // An unparseable date falls back to the ID order.
+  if (difference !== 0 && !Number.isNaN(difference)) {
+    return Order.Number(difference, 0);
+  }
+  return Order.String(left.id, right.id);
 });
 
 // Deletion is terminal. Late create replies, events, or history fetches must

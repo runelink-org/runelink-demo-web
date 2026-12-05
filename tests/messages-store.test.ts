@@ -98,7 +98,7 @@ function textChannelKey(id: string, host = peer): ResourceKey<TextChannelId> {
 }
 
 function fetchMessages(id: string, host = peer) {
-  return messages.fetchMessagesByTextChannel({
+  return messages.fetchLatestMessages({
     host,
     id: fixtures.textChannelId(id),
   });
@@ -130,11 +130,21 @@ beforeEach(() => {
   storage.clear();
 });
 
+function pageBefore({ request }: PendingRequest) {
+  assert.ok(request.type === "messages_get_by_text_channel");
+  return request.data.before;
+}
+
+// Replies with a page of messages, newest first
 function reply(
   request: PendingRequest,
-  history: readonly Message[] = [message]
+  history: readonly Message[] = [message],
+  hasMore = false
 ) {
-  request.resolve({ type: "messages_get_by_text_channel", data: history });
+  request.resolve({
+    type: "messages_get_by_text_channel",
+    data: { messages: history, has_more: hasMore },
+  });
 }
 
 const tombstone = (target: ActiveMessage) =>
@@ -163,13 +173,14 @@ it.effect(
         id: channel,
       });
       reply(requests[0]);
-      const prefetched = yield* Fiber.join(prefetch);
-      assert.deepEqual(prefetched, [message]);
-      const selected = yield* Fiber.join(selection);
-      assert.deepEqual(selected, [message]);
-      const cached = yield* fetchMessages(channel);
-      assert.deepEqual(cached, [message]);
+      yield* Fiber.join(prefetch);
+      yield* Fiber.join(selection);
+      yield* fetchMessages(channel);
       assert.equal(requests.length, 1);
+      assert.deepEqual(
+        getMessageState().messagesByTextChannelKey[textChannelKey(channel)],
+        [message]
+      );
       assert.equal(
         getMessageState().isLoadingByTextChannelKey[textChannelKey(channel)],
         false
@@ -232,9 +243,8 @@ it.effect("a failed prefetch can retry when the channel opens", () =>
     assert.equal(requests.length, 2);
     reply(requests[1]);
     yield* Fiber.join(retry);
-    assert.equal(
-      getMessageState().hasFetchedByTextChannelKey[textChannelKey(channel)],
-      true
+    assert.ok(
+      textChannelKey(channel) in getMessageState().olderByTextChannelKey
     );
   }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -286,9 +296,8 @@ it.effect.each(["history", "failure"])(
         getMessageState().messagesByTextChannelKey[textChannelKey(channel)],
         []
       );
-      assert.equal(
-        getMessageState().hasFetchedByTextChannelKey[textChannelKey(channel)],
-        true
+      assert.ok(
+        textChannelKey(channel) in getMessageState().olderByTextChannelKey
       );
     }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -303,7 +312,7 @@ it.effect.each(["history", "failure"])(
         startImmediately: true,
       });
       // Removed, such as by a deletion update
-      registry.set(messages.messagesAtom, empty);
+      messages.removeTextChannelState([textChannelKey(channel)]);
       if (fails) {
         requests[0].reject(new NotConnectedError());
         assert.equal(
@@ -438,9 +447,8 @@ it.effect(
       assert.equal(requests.length, 1);
       reply(requests[0], [hintedMessage]);
       yield* Fiber.join(selected);
-      assert.equal(
-        getMessageState().hasFetchedByTextChannelKey[textChannelKey(textId)],
-        true
+      assert.ok(
+        textChannelKey(textId) in getMessageState().olderByTextChannelKey
       );
     }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -467,11 +475,9 @@ it.effect.each(["text-channel ID", "host"])(
       assert.deepEqual(getMessageState().messagesByTextChannelKey, {
         [textChannelKey(correctId, correctHost)]: [],
       });
-      assert.equal(
-        getMessageState().hasFetchedByTextChannelKey[
-          textChannelKey(correctId, correctHost)
-        ],
-        true
+      assert.ok(
+        textChannelKey(correctId, correctHost) in
+          getMessageState().olderByTextChannelKey
       );
     }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -736,4 +742,247 @@ it.effect(
       assert.deepEqual(authorsOf(channel), [null]);
       assert.deepEqual(registry.get(users.usersAtom).userByRefKey, {});
     }).pipe(Effect.provideService(sessionTag, session))
+);
+
+function pagedMessage(index: number) {
+  return fixtures.activeMessage({
+    ...message,
+    id: fixtures.uuid(200 + index),
+    created_at: `2026-11-10T12:0${index}:00Z`,
+    updated_at: `2026-11-10T12:0${index}:00Z`,
+  });
+}
+
+it.effect(
+  "opening loads the page before the latest once, starting before its oldest message",
+  () =>
+    Effect.gen(function* () {
+      const textChannelRef = {
+        host: peer,
+        id: fixtures.textChannelId(channel),
+      };
+      const [first, second, third] = [1, 2, 3].map(pagedMessage);
+      const opening = yield* Effect.forkScoped(
+        messages.loadOpenedMessages(textChannelRef),
+        { startImmediately: true }
+      );
+      // Hovering the channel meanwhile shares the same loads
+      const hovering = yield* Effect.forkScoped(
+        messages.loadOpenedMessages(textChannelRef),
+        { startImmediately: true }
+      );
+      assert.equal(requests.length, 1);
+      assert.equal(pageBefore(requests[0]), undefined);
+      reply(requests[0], [third, second], true);
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      assert.equal(requests.length, 2);
+      assert.equal(pageBefore(requests[1]), second.id);
+      reply(requests[1], [first]);
+      yield* Fiber.join(opening);
+      yield* Fiber.join(hovering);
+      const key = textChannelKey(channel);
+      assert.deepEqual(getMessageState().messagesByTextChannelKey[key], [
+        first,
+        second,
+        third,
+      ]);
+      assert.deepEqual(getMessageState().olderByTextChannelKey[key], {
+        before: null,
+        pageCount: 2,
+        error: null,
+      });
+      // Nothing more to load
+      yield* messages.loadOpenedMessages(textChannelRef);
+      yield* messages.fetchOlderMessages(textChannelRef);
+      assert.equal(requests.length, 2);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("a failed older page keeps its place to retry", () =>
+  Effect.gen(function* () {
+    const textChannelRef = { host: peer, id: fixtures.textChannelId(channel) };
+    const [second, third] = [2, 3].map(pagedMessage);
+    const latest = yield* Effect.forkScoped(fetchMessages(channel), {
+      startImmediately: true,
+    });
+    reply(requests[0], [third, second], true);
+    yield* Fiber.join(latest);
+    const older = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    requests[1].reject(new NotConnectedError());
+    yield* older.pipe(Fiber.join, Effect.flip);
+    const key = textChannelKey(channel);
+    assert.deepEqual(getMessageState().olderByTextChannelKey[key], {
+      before: second.id,
+      pageCount: 1,
+      error: "You're not connected. Try again once you're connected.",
+    });
+    const retry = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    assert.equal(pageBefore(requests[2]), second.id);
+    // An empty page has nothing before it to ask for.
+    reply(requests[2], [], true);
+    yield* Fiber.join(retry);
+    assert.equal(getMessageState().olderByTextChannelKey[key]?.before, null);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("an older page that ends at its own cursor stops paging", () =>
+  Effect.gen(function* () {
+    const textChannelRef = { host: peer, id: fixtures.textChannelId(channel) };
+    const [second, third] = [2, 3].map(pagedMessage);
+    const latest = yield* Effect.forkScoped(fetchMessages(channel), {
+      startImmediately: true,
+    });
+    reply(requests[0], [third, second], true);
+    yield* Fiber.join(latest);
+    const older = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    // Paging from it again would ask for the same page forever.
+    reply(requests[1], [second], true);
+    yield* Fiber.join(older);
+    assert.equal(
+      getMessageState().olderByTextChannelKey[textChannelKey(channel)]?.before,
+      null
+    );
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+function liveEdit(target: ActiveMessage) {
+  return {
+    ...target,
+    body: "edited",
+    edited_at: "2026-11-10T13:00:00Z",
+    updated_at: "2026-11-10T13:00:00Z",
+  };
+}
+
+it.effect(
+  "live updates of messages older than the loaded pages are kept for their page",
+  () =>
+    Effect.gen(function* () {
+      const [first, second, third, fourth] = [1, 2, 3, 4].map(pagedMessage);
+      const latest = yield* Effect.forkScoped(fetchMessages(channel), {
+        startImmediately: true,
+      });
+      reply(requests[0], [third, second], true);
+      yield* Fiber.join(latest);
+      for (const data of [liveEdit(first), liveEdit(second), fourth]) {
+        updates.handleRunelinkUpdate({ type: "message_upserted", data });
+      }
+      const key = textChannelKey(channel);
+      const loaded = getMessageState().messagesByTextChannelKey[key];
+      assert.deepEqual(loaded, [
+        liveEdit(first),
+        liveEdit(second),
+        third,
+        fourth,
+      ]);
+      assert.deepEqual(
+        messages.pagedMessages(
+          loaded,
+          getMessageState().olderByTextChannelKey[key]
+        ),
+        [liveEdit(second), third, fourth]
+      );
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "fetching other channels leaves the navigation prefetch for its channel",
+  () =>
+    Effect.gen(function* () {
+      remember();
+      yield* startPrefetch(account, route);
+      // Such as a sidebar row shown before the opened channel loads
+      const other = yield* Effect.forkScoped(fetchMessages(otherTextId), {
+        startImmediately: true,
+      });
+      const selected = yield* Effect.forkScoped(fetchMessages(textId), {
+        startImmediately: true,
+      });
+      assert.equal(requests.length, 2);
+      reply(requests[0], [hintedMessage]);
+      reply(requests[1], []);
+      yield* Fiber.join(other);
+      yield* Fiber.join(selected);
+      assert.deepEqual(
+        getMessageState().messagesByTextChannelKey[textChannelKey(textId)],
+        [hintedMessage]
+      );
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("loads of a removed channel leave its next loads alone", () =>
+  Effect.gen(function* () {
+    const textChannelRef = { host: peer, id: fixtures.textChannelId(channel) };
+    const key = textChannelKey(channel);
+    const [first, second, third] = [1, 2, 3].map(pagedMessage);
+    const latest = yield* Effect.forkScoped(fetchMessages(channel), {
+      startImmediately: true,
+    });
+    reply(requests[0], [third, second], true);
+    yield* Fiber.join(latest);
+    const staleOlder = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    // Such as leaving the server and joining it again
+    messages.removeTextChannelState([key]);
+    const reloaded = yield* Effect.forkScoped(fetchMessages(channel), {
+      startImmediately: true,
+    });
+    reply(requests[2], [third, second], true);
+    yield* Fiber.join(reloaded);
+    // From the same oldest message as the load it replaces
+    const older = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    assert.equal(requests.length, 4);
+    assert.equal(pageBefore(requests[3]), second.id);
+    reply(requests[1], [first]);
+    yield* Fiber.join(staleOlder);
+    assert.deepEqual(getMessageState().messagesByTextChannelKey[key], [
+      second,
+      third,
+    ]);
+    assert.equal(getMessageState().olderByTextChannelKey[key]?.pageCount, 1);
+    reply(requests[3], [first]);
+    yield* Fiber.join(older);
+    assert.deepEqual(getMessageState().olderByTextChannelKey[key], {
+      before: null,
+      pageCount: 2,
+      error: null,
+    });
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("an older page that lands after a reset is dropped", () =>
+  Effect.gen(function* () {
+    const textChannelRef = { host: peer, id: fixtures.textChannelId(channel) };
+    const [first, second, third] = [1, 2, 3].map(pagedMessage);
+    const latest = yield* Effect.forkScoped(fetchMessages(channel), {
+      startImmediately: true,
+    });
+    reply(requests[0], [third, second], true);
+    yield* Fiber.join(latest);
+    const older = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    // Such as switching accounts
+    messages.resetMessages();
+    reply(requests[1], [first]);
+    yield* Fiber.join(older);
+    assert.deepEqual(getMessageState().messagesByTextChannelKey, {});
+    assert.deepEqual(getMessageState().olderByTextChannelKey, {});
+  }).pipe(Effect.provideService(sessionTag, session))
 );

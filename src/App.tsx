@@ -1,5 +1,6 @@
 import {
   cancelChannelNavigationPrefetch,
+  cancelChannelNavigationPrefetchExceptFor,
   rememberChannelNavigationHints,
   startChannelNavigationPrefetch,
 } from "@/lib/channel-navigation-hints";
@@ -50,7 +51,10 @@ import {
   deleteChannel,
   moveChannel,
 } from "@/lib/channels-store";
-import { conversationTextChannelRef } from "@/lib/conversation";
+import {
+  conversationRoute,
+  conversationTextChannelRef,
+} from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
 import {
   dmChannelsAtom,
@@ -82,8 +86,10 @@ import {
 import {
   createMessage,
   deleteMessage,
-  fetchMessagesByTextChannel,
+  fetchOlderMessages,
+  loadOpenedMessages,
   messagesAtom,
+  pagedMessages,
 } from "@/lib/messages-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
@@ -847,9 +853,18 @@ export function App() {
     openDmMembership,
   ]);
 
+  // By host and ID, since the conversation changes with its members too
+  const conversationTextChannel = conversation
+    ? conversationTextChannelRef(conversation)
+    : null;
+  const selectedHost = conversationTextChannel?.host ?? null;
+  const selectedTextChannelId = conversationTextChannel?.id ?? null;
   const selectedTextChannelRef = useMemo(
-    () => (conversation ? conversationTextChannelRef(conversation) : null),
-    [conversation]
+    () =>
+      selectedHost === null || selectedTextChannelId === null
+        ? null
+        : { host: selectedHost, id: selectedTextChannelId },
+    [selectedHost, selectedTextChannelId]
   );
   const selectedTextChannelKey = selectedTextChannelRef
     ? resourceKey(selectedTextChannelRef)
@@ -861,21 +876,26 @@ export function App() {
         ? undefined
         : state.messagesByTextChannelKey[selectedTextChannelKey]
     ) ?? EMPTY_MESSAGES;
+  const olderMessages = useAtomValue(messagesAtom, (state) =>
+    selectedTextChannelKey === null
+      ? undefined
+      : state.olderByTextChannelKey[selectedTextChannelKey]
+  );
   // Messages carry copies of their authors, which the users cache keeps current
   const selectedMessages = useMemo(
-    () => withCurrentAuthors(usersState, loadedMessages),
-    [usersState, loadedMessages]
+    () =>
+      withCurrentAuthors(
+        usersState,
+        pagedMessages(loadedMessages, olderMessages)
+      ),
+    [usersState, loadedMessages, olderMessages]
   );
   const isMessagesLoading = useAtomValue(messagesAtom, (state) =>
     selectedTextChannelKey === null
       ? false
       : (state.isLoadingByTextChannelKey[selectedTextChannelKey] ?? false)
   );
-  const hasFetchedSelectedMessages = useAtomValue(messagesAtom, (state) =>
-    selectedTextChannelKey === null
-      ? false
-      : (state.hasFetchedByTextChannelKey[selectedTextChannelKey] ?? false)
-  );
+  const hasFetchedSelectedMessages = olderMessages !== undefined;
   const messagesError = useAtomValue(messagesAtom, (state) =>
     selectedTextChannelKey === null
       ? null
@@ -883,21 +903,35 @@ export function App() {
   );
 
   useEffect(() => {
-    if (
-      selectedTextChannelRef === null ||
-      hasFetchedSelectedMessages ||
-      connectionStatus !== "connected"
-    ) {
+    if (selectedTextChannelRef === null || connectionStatus !== "connected") {
       return;
     }
+    // A prefetch for a channel the app didn't open on goes unused.
+    cancelChannelNavigationPrefetchExceptFor(selectedTextChannelRef);
 
     void runPromise(
-      fetchMessagesByTextChannel(selectedTextChannelRef).pipe(
+      loadOpenedMessages(selectedTextChannelRef).pipe(
         // The store shows the error in the message pane.
         Effect.ignore
       )
     );
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Load the channel again once its messages are removed, such as when its server is left and joined again.
   }, [connectionStatus, hasFetchedSelectedMessages, selectedTextChannelRef]);
+
+  function handleOpenMessage(messageId: MessageId) {
+    if (!conversation) return;
+    navigate({ ...conversationRoute(conversation), messageId }, "push");
+  }
+
+  function handleLoadOlderMessages() {
+    if (selectedTextChannelRef === null) return;
+    void runPromise(
+      fetchOlderMessages(selectedTextChannelRef).pipe(
+        // The store shows the error above the messages.
+        Effect.ignore
+      )
+    );
+  }
 
   const connectedAccountKey = connectedAccount
     ? `${connectedAccount.name}@${connectedAccount.host}`
@@ -1292,6 +1326,9 @@ export function App() {
         emptyState={getEmptyState()}
         isMessagesLoading={isMessagesLoading}
         messagesError={messagesError}
+        olderMessages={olderMessages}
+        onLoadOlderMessages={handleLoadOlderMessages}
+        onOpenMessage={handleOpenMessage}
         activeAccount={activeAccount}
         canModerateMessages={canModerateSelectedMessages}
         canModerateMembers={isOpenDmAdmin || canDeleteSelectedServer}

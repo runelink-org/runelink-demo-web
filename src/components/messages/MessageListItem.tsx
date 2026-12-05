@@ -132,6 +132,10 @@ export function MessageListItem({
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
   const isOneLine = !message.body.includes("\n");
+  const replyTo =
+    message.reply_to != null && message.reply_to !== ""
+      ? message.reply_to
+      : null;
 
   function openAuthorMenu(event: MouseEvent<HTMLButtonElement>) {
     if (!message.author) return;
@@ -167,7 +171,7 @@ export function MessageListItem({
             editing && "bg-muted pr-3"
           )}
         >
-          {message.reply_to != null && message.reply_to !== "" ? (
+          {replyTo === null ? null : (
             <div className="relative mb-1 flex h-5 min-w-0 items-center gap-2 pl-[52px] text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
@@ -211,13 +215,24 @@ export function MessageListItem({
                 </button>
               ) : (
                 <span className="truncate italic">
-                  {replyTarget
-                    ? "Original message was deleted"
-                    : "Original message unavailable"}
+                  {replyTarget ? (
+                    "Original message was deleted"
+                  ) : (
+                    // Not loaded yet, such as from older history
+                    <button
+                      type="button"
+                      className="italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      onClick={() => {
+                        onJumpToMessage(replyTo);
+                      }}
+                    >
+                      Original message
+                    </button>
+                  )}
                 </span>
               )}
             </div>
-          ) : null}
+          )}
           {editing ? null : (
             <div
               className={`absolute right-1 z-10 flex w-8 justify-end ${
