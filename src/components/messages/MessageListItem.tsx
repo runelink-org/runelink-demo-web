@@ -7,7 +7,6 @@ import { formatMessagePreview } from "@/lib/message-preview";
 import type {
   ActiveMessage,
   DmChannel,
-  Message,
   MessageId,
   UserRef,
 } from "@runelink/sdk";
@@ -43,7 +42,6 @@ type MessageListItemProps = {
   editing: ActiveMessage | null;
   onEdit: (message: ActiveMessage | null) => void;
   onCancelEdit: () => void;
-  replyTarget: Message | undefined;
   onReply: (message: ActiveMessage) => void;
   onJumpToMessage: (id: MessageId) => void;
   onDeleteMessage: (message: ActiveMessage) => void;
@@ -128,7 +126,6 @@ function MessageListItemContent({
   editing,
   onEdit,
   onCancelEdit,
-  replyTarget,
   onReply,
   onJumpToMessage,
   onDeleteMessage,
@@ -136,6 +133,8 @@ function MessageListItemContent({
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
   const isOneLine = !message.body.includes("\n");
+  // The original of a reply as it is now, unless the host sent none
+  const replyPreview = message.reply_preview;
   const replyTo =
     message.reply_to != null && message.reply_to !== ""
       ? message.reply_to
@@ -168,6 +167,7 @@ function MessageListItemContent({
       <DropdownMenu {...contextMenu.menuProps}>
         <article
           id={`message-${message.id}`}
+          data-message-id={message.id}
           tabIndex={-1}
           {...(editing ? {} : contextMenu.targetProps)}
           className={cn(
@@ -181,25 +181,25 @@ function MessageListItemContent({
                 aria-hidden="true"
                 className="absolute bottom-0 left-5 top-2 w-6 rounded-tl-lg border-l-2 border-t-2 border-muted-foreground/35"
               />
-              {replyTarget?.deleted_at === null ? (
+              {replyPreview?.deleted_at === null ? (
                 <button
                   type="button"
                   className="flex min-w-0 items-center gap-2 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => {
-                    onJumpToMessage(replyTarget.id);
+                    onJumpToMessage(replyTo);
                   }}
-                  aria-label={`Jump to message from ${replyTarget.author?.name ?? DELETED_USER_NAME}`}
+                  aria-label={`Jump to message from ${replyPreview.author?.name ?? DELETED_USER_NAME}`}
                 >
-                  {replyTarget.author ? (
+                  {replyPreview.author ? (
                     <>
                       <span
                         className="flex size-4 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-[8px] font-semibold text-primary"
                         aria-hidden="true"
                       >
-                        {replyTarget.author.name.slice(0, 2).toUpperCase()}
+                        {replyPreview.author.name.slice(0, 2).toUpperCase()}
                       </span>
                       <span className="shrink-0 font-medium">
-                        {replyTarget.author.name}
+                        {replyPreview.author.name}
                       </span>
                     </>
                   ) : (
@@ -214,15 +214,15 @@ function MessageListItemContent({
                     </>
                   )}
                   <span className="truncate">
-                    {formatMessagePreview(replyTarget.body)}
+                    {formatMessagePreview(replyPreview.body)}
                   </span>
                 </button>
               ) : (
                 <span className="truncate italic">
-                  {replyTarget ? (
+                  {replyPreview ? (
                     "Original message was deleted"
                   ) : (
-                    // Not loaded yet, such as from older history
+                    // Such as from a host that sends no previews
                     <button
                       type="button"
                       className="italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"

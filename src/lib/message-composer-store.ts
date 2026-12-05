@@ -1,7 +1,7 @@
-import { resourceKey } from "@runelink/sdk";
+import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   ActiveMessage,
-  MessageId,
+  Message,
   MessageRef,
   ResourceKey,
   TextChannelId,
@@ -9,6 +9,7 @@ import type {
 import * as Rec from "effect/Record";
 import type { TextareaSelection } from "@/lib/textarea-selection";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
+import { compareResourceVersions } from "@/lib/resource-version";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
 type MessageEditState = {
@@ -24,7 +25,8 @@ export type ChannelComposerState = {
   focusedInput: "draft" | "edit";
   draft: string;
   selection: TextareaSelection | null;
-  replyTo: MessageId | null;
+  // Kept current by updates, since the window may move away from it
+  replyTo: Message | null;
   editing: MessageEditState | null;
   sending: object | null;
   sendError: string | null;
@@ -90,6 +92,16 @@ export function closeMessageEdit(messageRef: MessageRef): boolean {
     }
   }
   return false;
+}
+
+// Shows an edit or deletion of the message a reply is being written to.
+export function updateReplyTarget(message: Message): void {
+  updateComposer(resourceKey(textChannelRefOf(message)), (state) =>
+    state.replyTo?.id === message.id &&
+    compareResourceVersions(state.replyTo, message) < 0
+      ? { ...state, replyTo: message }
+      : state
+  );
 }
 
 bindStoreToActiveAccount(() => {

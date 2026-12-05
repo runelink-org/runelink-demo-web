@@ -13,11 +13,16 @@ import {
   it,
   vi,
 } from "@effect/vitest";
-import { RunelinkProtocolError, resourceKey } from "@runelink/sdk";
+import {
+  RunelinkBadRequestError,
+  RunelinkProtocolError,
+  resourceKey,
+} from "@runelink/sdk";
 import type {
   ActiveMessage,
   Host,
   Message,
+  MessageId,
   ResourceKey,
   TextChannelId,
   UserRef,
@@ -143,7 +148,11 @@ function reply(
 ) {
   request.resolve({
     type: "messages_get_by_text_channel",
-    data: { messages: history, has_more: hasMore },
+    data: {
+      messages: history,
+      has_more_before: hasMore,
+      has_more_after: false,
+    },
   });
 }
 
@@ -244,7 +253,7 @@ it.effect("a failed prefetch can retry when the channel opens", () =>
     reply(requests[1]);
     yield* Fiber.join(retry);
     assert.ok(
-      textChannelKey(channel) in getMessageState().olderByTextChannelKey
+      textChannelKey(channel) in getMessageState().windowByTextChannelKey
     );
   }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -297,7 +306,7 @@ it.effect.each(["history", "failure"])(
         []
       );
       assert.ok(
-        textChannelKey(channel) in getMessageState().olderByTextChannelKey
+        textChannelKey(channel) in getMessageState().windowByTextChannelKey
       );
     }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -448,7 +457,7 @@ it.effect(
       reply(requests[0], [hintedMessage]);
       yield* Fiber.join(selected);
       assert.ok(
-        textChannelKey(textId) in getMessageState().olderByTextChannelKey
+        textChannelKey(textId) in getMessageState().windowByTextChannelKey
       );
     }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -477,7 +486,7 @@ it.effect.each(["text-channel ID", "host"])(
       });
       assert.ok(
         textChannelKey(correctId, correctHost) in
-          getMessageState().olderByTextChannelKey
+          getMessageState().windowByTextChannelKey
       );
     }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -787,10 +796,12 @@ it.effect(
         second,
         third,
       ]);
-      assert.deepEqual(getMessageState().olderByTextChannelKey[key], {
+      assert.deepEqual(getMessageState().windowByTextChannelKey[key], {
         before: null,
-        pageCount: 2,
-        error: null,
+        after: null,
+        olderPageCount: 1,
+        olderError: null,
+        newerError: null,
       });
       // Nothing more to load
       yield* messages.loadOpenedMessages(textChannelRef);
@@ -815,10 +826,12 @@ it.effect("a failed older page keeps its place to retry", () =>
     requests[1].reject(new NotConnectedError());
     yield* older.pipe(Fiber.join, Effect.flip);
     const key = textChannelKey(channel);
-    assert.deepEqual(getMessageState().olderByTextChannelKey[key], {
+    assert.deepEqual(getMessageState().windowByTextChannelKey[key], {
       before: second.id,
-      pageCount: 1,
-      error: "You're not connected. Try again once you're connected.",
+      after: null,
+      olderPageCount: 0,
+      olderError: "You're not connected. Try again once you're connected.",
+      newerError: null,
     });
     const retry = yield* Effect.forkScoped(
       messages.fetchOlderMessages(textChannelRef),
@@ -828,7 +841,7 @@ it.effect("a failed older page keeps its place to retry", () =>
     // An empty page has nothing before it to ask for.
     reply(requests[2], [], true);
     yield* Fiber.join(retry);
-    assert.equal(getMessageState().olderByTextChannelKey[key]?.before, null);
+    assert.equal(getMessageState().windowByTextChannelKey[key]?.before, null);
   }).pipe(Effect.provideService(sessionTag, session))
 );
 
@@ -849,7 +862,7 @@ it.effect("an older page that ends at its own cursor stops paging", () =>
     reply(requests[1], [second], true);
     yield* Fiber.join(older);
     assert.equal(
-      getMessageState().olderByTextChannelKey[textChannelKey(channel)]?.before,
+      getMessageState().windowByTextChannelKey[textChannelKey(channel)]?.before,
       null
     );
   }).pipe(Effect.provideService(sessionTag, session))
@@ -874,8 +887,8 @@ it.effect("an older page that lands can ask for the next one at once", () =>
     let hasAsked = false;
     const unsubscribe = registry.subscribe(messages.messagesAtom, (state) => {
       const pageCount =
-        state.olderByTextChannelKey[textChannelKey(channel)]?.pageCount;
-      if (pageCount === 2 && !hasAsked) {
+        state.windowByTextChannelKey[textChannelKey(channel)]?.olderPageCount;
+      if (pageCount === 1 && !hasAsked) {
         hasAsked = true;
         Effect.runForkWith(services)(
           messages.fetchOlderMessages(textChannelRef)
@@ -921,9 +934,9 @@ it.effect(
         fourth,
       ]);
       assert.deepEqual(
-        messages.pagedMessages(
+        messages.windowMessages(
           loaded,
-          getMessageState().olderByTextChannelKey[key]
+          getMessageState().windowByTextChannelKey[key]
         ),
         [liveEdit(second), third, fourth]
       );
@@ -989,13 +1002,18 @@ it.effect("loads of a removed channel leave its next loads alone", () =>
       second,
       third,
     ]);
-    assert.equal(getMessageState().olderByTextChannelKey[key]?.pageCount, 1);
+    assert.equal(
+      getMessageState().windowByTextChannelKey[key]?.olderPageCount,
+      0
+    );
     reply(requests[3], [first]);
     yield* Fiber.join(older);
-    assert.deepEqual(getMessageState().olderByTextChannelKey[key], {
+    assert.deepEqual(getMessageState().windowByTextChannelKey[key], {
       before: null,
-      pageCount: 2,
-      error: null,
+      after: null,
+      olderPageCount: 1,
+      olderError: null,
+      newerError: null,
     });
   }).pipe(Effect.provideService(sessionTag, session))
 );
@@ -1018,6 +1036,276 @@ it.effect("an older page that lands after a reset is dropped", () =>
     reply(requests[1], [first]);
     yield* Fiber.join(older);
     assert.deepEqual(getMessageState().messagesByTextChannelKey, {});
-    assert.deepEqual(getMessageState().olderByTextChannelKey, {});
+    assert.deepEqual(getMessageState().windowByTextChannelKey, {});
   }).pipe(Effect.provideService(sessionTag, session))
+);
+
+// The cursor a page request was sent with
+function pageCursor(
+  { request }: PendingRequest,
+  cursor: "before" | "after" | "around"
+) {
+  assert.ok(request.type === "messages_get_by_text_channel");
+  return request.data[cursor];
+}
+
+// Replies with a page of messages, newest first, with more on either side
+function replyPage(
+  request: PendingRequest,
+  history: readonly Message[],
+  more: { before: boolean; after: boolean }
+) {
+  request.resolve({
+    type: "messages_get_by_text_channel",
+    data: {
+      messages: history,
+      has_more_before: more.before,
+      has_more_after: more.after,
+    },
+  });
+}
+
+const channelRef = { host: peer, id: fixtures.textChannelId(channel) };
+const channelKey = textChannelKey(channel);
+
+function shownMessages() {
+  const state = getMessageState();
+  return messages.windowMessages(
+    state.messagesByTextChannelKey[channelKey] ?? [],
+    state.windowByTextChannelKey[channelKey]
+  );
+}
+
+// Opens the test channel with its latest messages, newest first, and more
+// before them
+const openChannel = Effect.fn("Test.openChannel")(function* (
+  latest: readonly Message[]
+) {
+  const opening = yield* Effect.forkScoped(fetchMessages(channel), {
+    startImmediately: true,
+  });
+  reply(requests[0], latest, true);
+  yield* Fiber.join(opening);
+});
+
+const startJump = (target: MessageId | null) =>
+  Effect.forkScoped(messages.jumpToMessage(channelRef, target), {
+    startImmediately: true,
+  });
+
+it.effect(
+  "a jump moves the window to a message, and newer pages bring it back to the newest",
+  () =>
+    Effect.gen(function* () {
+      const [first, second, third, fourth, fifth, sixth, seventh] = [
+        1, 2, 3, 4, 5, 6, 7,
+      ].map(pagedMessage);
+      yield* openChannel([sixth, fifth]);
+      const jump = yield* startJump(second.id);
+      assert.deepEqual(getMessageState().jumpByTextChannelKey[channelKey], {
+        target: second.id,
+      });
+      // The window stays until the page lands.
+      assert.deepEqual(shownMessages(), [fifth, sixth]);
+      assert.equal(pageCursor(requests[1], "around"), second.id);
+      replyPage(requests[1], [third, second, first], {
+        before: false,
+        after: true,
+      });
+      yield* Fiber.join(jump);
+      // The messages it moved away from are unloaded.
+      assert.deepEqual(getMessageState().messagesByTextChannelKey[channelKey], [
+        first,
+        second,
+        third,
+      ]);
+      assert.equal(
+        getMessageState().jumpByTextChannelKey[channelKey],
+        undefined
+      );
+
+      // A message received meanwhile waits for the window to reach it.
+      updates.handleRunelinkUpdate({ type: "message_upserted", data: seventh });
+      assert.deepEqual(shownMessages(), [first, second, third]);
+      const newer = yield* Effect.forkScoped(
+        messages.fetchNewerMessages(channelRef),
+        { startImmediately: true }
+      );
+      assert.equal(pageCursor(requests[2], "after"), third.id);
+      replyPage(requests[2], [sixth, fifth, fourth], {
+        before: true,
+        after: false,
+      });
+      yield* Fiber.join(newer);
+      assert.deepEqual(shownMessages(), [
+        first,
+        second,
+        third,
+        fourth,
+        fifth,
+        sixth,
+        seventh,
+      ]);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "a later jump supersedes one still loading, and the reader follows the newest messages once there",
+  () =>
+    Effect.gen(function* () {
+      const scroll = yield* Effect.promise(
+        () => import("../src/lib/message-scroll-store.ts")
+      );
+      const [first, second, third] = [1, 2, 3].map(pagedMessage);
+      yield* openChannel([third]);
+      scroll.setScrollPosition(channelKey, { messageId: third.id, offset: 0 });
+      const toOldest = yield* startJump(first.id);
+      const toNewest = yield* startJump(null);
+      assert.equal(pageCursor(requests[2], "around"), undefined);
+      replyPage(requests[2], [third, second], { before: true, after: false });
+      yield* Fiber.join(toNewest);
+      replyPage(requests[1], [second, first], { before: false, after: true });
+      yield* Fiber.join(toOldest);
+      assert.deepEqual(shownMessages(), [second, third]);
+      assert.equal(
+        getMessageState().jumpByTextChannelKey[channelKey],
+        undefined
+      );
+      assert.equal(registry.get(scroll.messageScrollAtom)[channelKey], null);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "a jump that fails or finds no such message leaves the window where it was",
+  () =>
+    Effect.gen(function* () {
+      const [first, second, third] = [1, 2, 3].map(pagedMessage);
+      yield* openChannel([third]);
+      const window = getMessageState().windowByTextChannelKey[channelKey];
+      const failures: [(request: PendingRequest) => void, string][] = [
+        [
+          (request) => {
+            request.reject(
+              new RunelinkBadRequestError({
+                hostMessage: "The `around` message isn't in the text channel",
+                details: null,
+              })
+            );
+          },
+          "The linked message could not be found.",
+        ],
+        // Such as from a host that pages from the newest instead
+        [
+          (request) => {
+            replyPage(request, [third, second], { before: true, after: false });
+          },
+          "The linked message could not be found.",
+        ],
+        [
+          (request) => {
+            replyPage(request, [second, tombstone(first)], {
+              before: false,
+              after: true,
+            });
+          },
+          "The linked message has been deleted.",
+        ],
+      ];
+      for (const [settle, expected] of failures) {
+        const jump = yield* startJump(first.id);
+        const request = requests.at(-1);
+        assert.ok(request !== undefined);
+        settle(request);
+        const error = yield* Fiber.join(jump);
+        assert.equal(error, expected);
+        assert.deepEqual(shownMessages(), [third]);
+        assert.equal(
+          getMessageState().windowByTextChannelKey[channelKey],
+          window
+        );
+        assert.equal(
+          getMessageState().jumpByTextChannelKey[channelKey],
+          undefined
+        );
+      }
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "cancelling a jump to a message drops its page, but a jump to the newest goes on",
+  () =>
+    Effect.gen(function* () {
+      const [first, second, third] = [1, 2, 3].map(pagedMessage);
+      yield* openChannel([third]);
+      const toMessage = yield* startJump(first.id);
+      messages.cancelJumpToMessage(channelRef);
+      assert.equal(
+        getMessageState().jumpByTextChannelKey[channelKey],
+        undefined
+      );
+      replyPage(requests[1], [second, first], { before: false, after: true });
+      yield* Fiber.join(toMessage);
+      assert.deepEqual(shownMessages(), [third]);
+
+      const toNewest = yield* startJump(null);
+      messages.cancelJumpToMessage(channelRef);
+      assert.deepEqual(getMessageState().jumpByTextChannelKey[channelKey], {
+        target: null,
+      });
+      replyPage(requests[2], [third, second], { before: true, after: false });
+      yield* Fiber.join(toNewest);
+      assert.deepEqual(shownMessages(), [second, third]);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "messages far from the reader unload once the reader stays put, dropping pages on their way",
+  () =>
+    Effect.gen(function* () {
+      const [first, second, third, fourth, fifth] = [1, 2, 3, 4, 5].map(
+        pagedMessage
+      );
+      yield* openChannel([fifth, fourth, third, second]);
+      const older = yield* Effect.forkScoped(
+        messages.fetchOlderMessages(channelRef),
+        { startImmediately: true }
+      );
+
+      vi.useFakeTimers();
+      messages.noteMessagesInView(
+        channelRef,
+        { oldest: third.id, newest: third.id },
+        true
+      );
+      vi.advanceTimersByTime(messages.MESSAGE_UNLOAD_DELAY_MS - 1);
+      // The reader moving restarts the wait, but messages loading or arriving
+      // only change what's kept.
+      messages.noteMessagesInView(
+        channelRef,
+        { oldest: third.id, newest: fourth.id },
+        true
+      );
+      vi.advanceTimersByTime(messages.MESSAGE_UNLOAD_DELAY_MS - 1);
+      messages.noteMessagesInView(
+        channelRef,
+        { oldest: third.id, newest: null },
+        false
+      );
+      assert.deepEqual(shownMessages(), [second, third, fourth, fifth]);
+      vi.advanceTimersByTime(1);
+      assert.deepEqual(getMessageState().messagesByTextChannelKey[channelKey], [
+        third,
+        fourth,
+        fifth,
+      ]);
+      assert.equal(
+        getMessageState().windowByTextChannelKey[channelKey]?.before,
+        third.id
+      );
+
+      // The older page was asked for beside a message that's now unloaded.
+      reply(requests[1], [first]);
+      yield* Fiber.join(older);
+      assert.deepEqual(shownMessages(), [third, fourth, fifth]);
+    }).pipe(Effect.provideService(sessionTag, session))
 );

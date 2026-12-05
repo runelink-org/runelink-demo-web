@@ -4,7 +4,7 @@ import {
   compareResourceVersions,
   compareTimestamps,
 } from "./resource-version.ts";
-import type { Message } from "@runelink/sdk";
+import type { Message, MessageId, MessageReplyPreview } from "@runelink/sdk";
 
 /** Orders messages as their host does: by creation, then by ID. */
 export const creationOrder = Order.make<Message>((left, right) => {
@@ -35,5 +35,62 @@ export function mergeMessages(
     }
     byId.set(message.id, message);
   }
+  // Replies show their originals as loaded, whichever arrives first. Once
+  // any copy shows an original deleted, it stays deleted, so that a page read
+  // before the deletion can't bring its text back.
+  const arrived = new Set(
+    incoming.flatMap((message) =>
+      byId.get(message.id) === message ? [message.id] : []
+    )
+  );
+  // The originals that any copy of any reply shows deleted
+  const deletedPreviews = new Map<MessageId, MessageReplyPreview>();
+  for (const reply of [...current, ...incoming]) {
+    if (reply.reply_to !== null && reply.reply_preview?.deleted_at != null) {
+      deletedPreviews.set(reply.reply_to, reply.reply_preview);
+    }
+  }
+  for (const reply of byId.values()) {
+    if (reply.reply_to === null) continue;
+    const original = byId.get(reply.reply_to);
+    let preview = reply.reply_preview;
+    if (
+      original !== undefined &&
+      (arrived.has(reply.id) || arrived.has(original.id))
+    ) {
+      preview = replyPreview(original);
+      // The host knows of an author's deletion that the original loaded
+      // before.
+      if (arrived.has(reply.id) && reply.reply_preview?.author === null) {
+        preview = { ...preview, author: null };
+      }
+    }
+    const deleted = deletedPreviews.get(reply.reply_to);
+    if (preview?.deleted_at == null && deleted !== undefined) {
+      preview = deleted;
+    }
+    if (preview !== null && !samePreview(reply.reply_preview, preview)) {
+      byId.set(reply.id, { ...reply, reply_preview: preview });
+    }
+  }
   return Arr.sort(byId.values(), creationOrder);
+}
+
+function replyPreview(original: Message): MessageReplyPreview {
+  return original.deleted_at === null
+    ? { author: original.author, body: original.body, deleted_at: null }
+    : { author: original.author, body: null, deleted_at: original.deleted_at };
+}
+
+function samePreview(
+  current: MessageReplyPreview | null,
+  next: MessageReplyPreview
+): boolean {
+  return (
+    current !== null &&
+    current.body === next.body &&
+    current.deleted_at === next.deleted_at &&
+    current.author?.name === next.author?.name &&
+    current.author?.host === next.author?.host
+  );
 }
