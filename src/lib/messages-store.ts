@@ -75,13 +75,16 @@ const pendingOlder: PendingLoads = new Map();
 
 // Runs `load` for a text channel unless it is already running. Concurrent
 // callers, such as a hover prefetch and opening the channel, share it. The
-// load is given whether it is still the channel's, to check before using what
-// it loaded.
+// load is given whether it is still the channel's, and calls `finish` right
+// before using what it loaded, which says the same. Finishing ends sharing
+// first, so a load that what it stores asks for, such as the next older page,
+// runs anew.
 function shareLoad(
   pending: PendingLoads,
   textChannelKey: ResourceKey<TextChannelId>,
   load: (
-    isCurrent: () => boolean
+    isCurrent: () => boolean,
+    finish: () => boolean
   ) => Effect.Effect<void, RequestFailure, RunelinkSession>
 ): Effect.Effect<void, RequestFailure, RunelinkSession> {
   // Uninterruptible until the shared load is running, so it is never
@@ -94,12 +97,13 @@ function shareLoad(
         Deferred.makeUnsafe();
       pending.set(textChannelKey, done);
       const isCurrent = () => pending.get(textChannelKey) === done;
-      const shared = load(isCurrent).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (isCurrent()) pending.delete(textChannelKey);
-          })
-        )
+      const finish = () => {
+        if (!isCurrent()) return false;
+        pending.delete(textChannelKey);
+        return true;
+      };
+      const shared = load(isCurrent, finish).pipe(
+        Effect.ensuring(Effect.sync(finish))
       );
       // Detached, so a caller that stops waiting does not cancel the load for
       // the others
@@ -192,7 +196,7 @@ export function fetchLatestMessages(
       return Effect.void;
     }
     const load = Effect.fn("Messages.fetchLatest")(
-      function* (isCurrent: () => boolean) {
+      function* (isCurrent: () => boolean, finish: () => boolean) {
         const prefetch = takeChannelNavigationPrefetch(textChannelRef);
         setState(messagesAtom, (currentState) => ({
           // Register the channel before requesting history so updates received
@@ -219,7 +223,7 @@ export function fetchLatestMessages(
             type: "messages_get_by_text_channel",
             data: { text_channel_ref: textChannelRef },
           })).data;
-        if (!isCurrent()) return;
+        if (!finish()) return;
 
         const messages = [...page.messages, ...(prefetched?.updates ?? [])];
         cacheMessageAuthors(messages);
@@ -245,11 +249,11 @@ export function fetchLatestMessages(
           },
         }));
       },
-      (effect, isCurrent) =>
+      (effect, _isCurrent, finish) =>
         effect.pipe(
           Effect.onError((cause) =>
             Effect.sync(() => {
-              if (!isCurrent()) return;
+              if (!finish()) return;
               setState(messagesAtom, (currentState) => ({
                 isLoadingByTextChannelKey: {
                   ...currentState.isLoadingByTextChannelKey,
@@ -282,7 +286,7 @@ export function fetchOlderMessages(
     const before = older?.before;
     if (before == null) return Effect.void;
     const load = Effect.fn("Messages.fetchOlder")(
-      function* (isCurrent: () => boolean) {
+      function* (_isCurrent: () => boolean, finish: () => boolean) {
         updateOlder(textChannelKey, (current) =>
           current.error === null ? current : { ...current, error: null }
         );
@@ -290,7 +294,7 @@ export function fetchOlderMessages(
           type: "messages_get_by_text_channel",
           data: { text_channel_ref: textChannelRef, before },
         })).data;
-        if (!isCurrent()) return;
+        if (!finish()) return;
         storeMessages(textChannelKey, page.messages);
         updateOlder(textChannelKey, (current) => ({
           before: oldestToPageFrom(page, before),
@@ -298,11 +302,11 @@ export function fetchOlderMessages(
           error: null,
         }));
       },
-      (effect, isCurrent) =>
+      (effect, _isCurrent, finish) =>
         effect.pipe(
           Effect.onError((cause) =>
             Effect.sync(() => {
-              if (!isCurrent()) return;
+              if (!finish()) return;
               updateOlder(textChannelKey, (current) => ({
                 ...current,
                 error: failureMessage(cause, "Failed to load older messages"),
