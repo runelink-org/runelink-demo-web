@@ -50,3 +50,26 @@ it("late create replies and stale history cannot overwrite edits within a millis
   assert.deepEqual(mergeMessages([original], [edited]), [edited]);
   assert.deepEqual(mergeMessages([], [edited, original]), [edited]);
 });
+
+function createdAt(id: number, created_at: string) {
+  return fixtures.activeMessage({
+    ...active,
+    id: fixtures.messageId(fixtures.uuid(id)),
+    created_at,
+  });
+}
+
+it("messages created within a millisecond keep their hosts' order across pages", () => {
+  const oldest = createdAt(9, "2026-10-19T12:00:00.000001Z");
+  const tiedLow = createdAt(4, "2026-10-19T12:00:00.000002Z");
+  const tiedHigh = createdAt(5, "2026-10-19T12:00:00.000002Z");
+  const newest = createdAt(3, "2026-10-19T12:00:00.0000025Z");
+  // Pages are newest first, and the older page arrives last.
+  const latestPage = mergeMessages([], [newest, tiedHigh]);
+  assert.deepEqual(mergeMessages(latestPage, [tiedLow, oldest]), [
+    oldest,
+    tiedLow,
+    tiedHigh,
+    newest,
+  ]);
+});
