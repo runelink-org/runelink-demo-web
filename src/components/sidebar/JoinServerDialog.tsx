@@ -148,7 +148,7 @@ function JoinServerDialogForm({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <AlertDialogHeader>
         <AlertDialogTitle>Join Server</AlertDialogTitle>
         <AlertDialogDescription>
@@ -218,7 +218,7 @@ function JoinServerDialogForm({
                     @{server.host}
                   </p>
                   {server.description != null && server.description !== "" ? (
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-xs break-words text-muted-foreground">
                       {server.description}
                     </p>
                   ) : null}
