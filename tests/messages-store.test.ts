@@ -855,6 +855,41 @@ it.effect("an older page that ends at its own cursor stops paging", () =>
   }).pipe(Effect.provideService(sessionTag, session))
 );
 
+it.effect("an older page that lands can ask for the next one at once", () =>
+  Effect.gen(function* () {
+    const textChannelRef = { host: peer, id: fixtures.textChannelId(channel) };
+    const [first, second, third] = [1, 2, 3].map(pagedMessage);
+    const latest = yield* Effect.forkScoped(fetchMessages(channel), {
+      startImmediately: true,
+    });
+    reply(requests[0], [third], true);
+    yield* Fiber.join(latest);
+    const older = yield* Effect.forkScoped(
+      messages.fetchOlderMessages(textChannelRef),
+      { startImmediately: true }
+    );
+    // Such as the pane, which renders once the page is stored
+    const services =
+      yield* Effect.context<RunelinkSessionModule.RunelinkSession>();
+    let hasAsked = false;
+    const unsubscribe = registry.subscribe(messages.messagesAtom, (state) => {
+      const pageCount =
+        state.olderByTextChannelKey[textChannelKey(channel)]?.pageCount;
+      if (pageCount === 2 && !hasAsked) {
+        hasAsked = true;
+        Effect.runForkWith(services)(
+          messages.fetchOlderMessages(textChannelRef)
+        );
+      }
+    });
+    reply(requests[1], [second], true);
+    yield* Fiber.join(older);
+    unsubscribe();
+    assert.equal(pageBefore(requests[2]), second.id);
+    reply(requests[2], [first]);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
 function liveEdit(target: ActiveMessage) {
   return {
     ...target,
