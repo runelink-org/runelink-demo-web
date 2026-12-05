@@ -6,6 +6,7 @@ import {
 } from "@runelink/sdk";
 import type {
   Message,
+  MessagePage,
   ResourceKey,
   ServerId,
   TextChannelId,
@@ -19,7 +20,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { accountStorageKey } from "@/lib/account-storage";
 import type { AppRoute } from "@/lib/app-route";
-import { mergeMessages } from "@/lib/message-cache";
 import { request } from "@/lib/runelink-session";
 
 // Hints are by account, then by server key. Earlier versions keyed servers by
@@ -80,19 +80,27 @@ export function rememberChannelNavigationHints(
 
 type NavigationPrefetch = {
   textChannelKey: ResourceKey<TextChannelId>;
-  history: Fiber.Fiber<readonly Message[] | null>;
+  page: Fiber.Fiber<MessagePage | null>;
   updates: Message[];
 };
 let pending: NavigationPrefetch | null = null;
 
 // Stops the prefetch, unless a fetch has taken it
 export function cancelChannelNavigationPrefetch(): void {
-  pending?.history.interruptUnsafe();
+  pending?.page.interruptUnsafe();
   pending = null;
 }
 
-// Requests the history of the channel a new tab opens on before its metadata
-// arrives, using the mappings saved by an earlier visit.
+export function cancelChannelNavigationPrefetchExceptFor(
+  textChannelRef: TextChannelRef
+): void {
+  if (pending && pending.textChannelKey !== resourceKey(textChannelRef)) {
+    cancelChannelNavigationPrefetch();
+  }
+}
+
+// Requests the latest messages of the channel a new tab opens on before its
+// metadata arrives, using the mappings saved by an earlier visit.
 export const startChannelNavigationPrefetch = Effect.fn(
   "ChannelNavigationHints.startPrefetch"
 )(function* (
@@ -111,7 +119,7 @@ export const startChannelNavigationPrefetch = Effect.fn(
   const textChannelKey = resourceKey(textChannelRef);
   // Reconnects can rerun startup while a channel is already cached or loading.
   if (textChannelKey in cachedMessages) return;
-  const history = yield* request({
+  const page = yield* request({
     type: "messages_get_by_text_channel",
     data: { text_channel_ref: textChannelRef },
   }).pipe(
@@ -120,24 +128,26 @@ export const startChannelNavigationPrefetch = Effect.fn(
     Effect.catchCause(() => Effect.succeed(null)),
     Effect.forkDetach({ startImmediately: true })
   );
-  pending = { textChannelKey, history, updates: [] };
+  pending = { textChannelKey, page, updates: [] };
 });
 
 // History and live updates stay outside the message cache until a normal fetch
-// supplies a text channel confirmed by fresh channel metadata.
+// supplies a text channel confirmed by fresh channel metadata. Fetches of other
+// channels, such as by the sidebar, leave it for the channel it is for.
 export function takeChannelNavigationPrefetch(
   textChannelRef: TextChannelRef
-): Effect.Effect<readonly Message[] | null> | null {
+): Effect.Effect<{
+  readonly page: MessagePage;
+  readonly updates: readonly Message[];
+} | null> {
   const prefetch = pending;
-  if (!prefetch) return null;
-  pending = null;
-  if (prefetch.textChannelKey !== resourceKey(textChannelRef)) {
-    prefetch.history.interruptUnsafe();
-    return null;
+  if (prefetch?.textChannelKey !== resourceKey(textChannelRef)) {
+    return Effect.succeed(null);
   }
-  return Fiber.join(prefetch.history).pipe(
-    Effect.map((history) =>
-      history === null ? null : mergeMessages(history, prefetch.updates)
+  pending = null;
+  return Fiber.join(prefetch.page).pipe(
+    Effect.map((page) =>
+      page === null ? null : { page, updates: prefetch.updates }
     )
   );
 }

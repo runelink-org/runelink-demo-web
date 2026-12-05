@@ -23,6 +23,7 @@ import type { SubmitEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import {
   ArrowLeft,
   Hash,
+  LoaderCircle,
   PanelRight,
   ServerCrash,
   Users,
@@ -55,6 +56,8 @@ import {
 } from "@/lib/message-composer-store";
 import type { ChannelComposerState } from "@/lib/message-composer-store";
 import { messageScrollAtom, setScrollTop } from "@/lib/message-scroll-store";
+import type { OlderMessages } from "@/lib/messages-store";
+import { useElasticOverscroll } from "@/lib/use-elastic-overscroll";
 import { getState } from "@/lib/atom-registry";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
@@ -79,6 +82,10 @@ type MessagesPaneProps = {
   emptyState: { header: string; title: string; description?: string };
   isMessagesLoading: boolean;
   messagesError: string | null;
+  olderMessages: OlderMessages | undefined;
+  onLoadOlderMessages: () => void;
+  // Opens a message that isn't shown, such as a reply's older original
+  onOpenMessage: (messageId: MessageId) => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
@@ -100,6 +107,13 @@ type MessagesPaneProps = {
 };
 
 const HEADER_ICON = "size-5 shrink-0 text-muted-foreground";
+// Older messages load once the reader is this many screens from the oldest
+// loaded, so that they're ready before reading reaches them.
+const LOAD_OLDER_SCREENS = 3;
+// A linked message that this many more pages of history don't reach is given
+// up on, so that a link to a message that doesn't exist doesn't load the whole
+// channel
+const LINK_SEARCH_PAGES = 20;
 const MEMBERS_PANE_OPEN_KEY = "runelink.demo.members-pane-open";
 const MEMBERS_PANE_WIDTH_KEY = "runelink.demo.members-pane-width";
 const DEFAULT_MEMBERS_PANE_WIDTH = 240;
@@ -158,6 +172,20 @@ function loadStoredMembersPaneWidth(): number {
     : DEFAULT_MEMBERS_PANE_WIDTH;
 }
 
+// Shared, as each message's timestamps are formatted on every render of the
+// list, and creating a format is slow
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  month: "numeric",
+  day: "numeric",
+  year: "2-digit",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
 function formatMessageTimestamp(timestamp: string): string {
   const value = new Date(timestamp);
   const now = new Date();
@@ -175,10 +203,7 @@ function formatMessageTimestamp(timestamp: string): string {
     (startOfToday.getTime() - startOfTargetDay.getTime()) / 86_400_000
   );
 
-  const timeLabel = new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value);
+  const timeLabel = timeFormat.format(value);
 
   if (dayDifference === 0) {
     return timeLabel;
@@ -188,20 +213,11 @@ function formatMessageTimestamp(timestamp: string): string {
     return `Yesterday at ${timeLabel}`;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
-    month: "numeric",
-    day: "numeric",
-    year: "2-digit",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value);
+  return dateTimeFormat.format(value);
 }
 
 function formatCompactTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return timeFormat.format(new Date(value));
 }
 
 const COMPACT_MESSAGE_WINDOW_MS = 5 * 60 * 1000;
@@ -271,23 +287,58 @@ function highlightMessage(element: HTMLElement) {
   );
 }
 
-function jumpToMessage(id: MessageId) {
+// Whether the message is shown to jump to
+function jumpToMessage(id: MessageId): boolean {
   const element = document.querySelector<HTMLElement>(
     `#${CSS.escape(`message-${id}`)}`
   );
-  if (!element) return;
+  if (!element) return false;
   element.scrollIntoView({ block: "center", behavior: "smooth" });
   element.focus({ preventScroll: true });
   highlightMessage(element);
+  return true;
+}
+
+// Above the oldest loaded message while there are more
+function OlderMessagesStatus({
+  olderMessages,
+  onRetry,
+}: {
+  olderMessages: OlderMessages | undefined;
+  onRetry: () => void;
+}) {
+  if (olderMessages?.before == null) return null;
+  if (olderMessages.error !== null) {
+    return (
+      <div className="flex items-center justify-center gap-2 pb-3 text-sm text-muted-foreground">
+        {olderMessages.error}
+        <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="status"
+      aria-label="Loading older messages"
+      className="flex justify-center pb-3"
+    >
+      <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+    </div>
+  );
 }
 
 function MessageList({
   conversation,
   messages,
+  olderMessages,
+  onRetryOlderMessages,
+  onOpenMessage,
   scrollContainerRef,
+  contentRef,
   composerRef,
   onScroll,
-  onResize,
   activeAccount,
   canModerateMessages,
   canModerateMembers,
@@ -299,10 +350,13 @@ function MessageList({
 }: {
   conversation: Conversation;
   messages: readonly Message[];
+  olderMessages: OlderMessages | undefined;
+  onRetryOlderMessages: () => void;
+  onOpenMessage: (messageId: MessageId) => void;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
+  contentRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
   onScroll: () => void;
-  onResize: () => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
@@ -314,6 +368,12 @@ function MessageList({
 }) {
   const [messagePendingDelete, setMessagePendingDelete] =
     useState<Message | null>(null);
+  const handleJumpToMessage = useCallback(
+    (id: MessageId) => {
+      if (!jumpToMessage(id)) onOpenMessage(id);
+    },
+    [onOpenMessage]
+  );
 
   const isOneToOne =
     conversation.kind === "dm" && conversation.dmChannel.kind === "one_to_one";
@@ -324,15 +384,7 @@ function MessageList({
     messages.map((message) => [message.id, message])
   );
 
-  useEffect(() => {
-    const element = scrollContainerRef.current;
-    if (!element) return;
-    const observer = new ResizeObserver(onResize);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [scrollContainerRef, onResize]);
+  useElasticOverscroll(scrollContainerRef, contentRef);
 
   return (
     <>
@@ -340,52 +392,59 @@ function MessageList({
         ref={scrollContainerRef}
         data-message-scroll
         onScroll={onScroll}
-        className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 pt-5 pb-6 sm:px-6"
+        // Reversed, so its scroll position counts from the bottom: messages
+        // loading above don't move the view, and the view stays at the newest
+        // messages as they arrive or the pane resizes.
+        className="flex flex-1 flex-col-reverse overflow-y-auto overscroll-y-none px-4 pt-5 pb-6 [overflow-anchor:none] sm:px-6"
       >
-        {activeMessages.map((message, index) => {
-          const authorName = message.author?.name ?? DELETED_USER_NAME;
-          const isCompact = shouldCompactMessage(
-            message,
-            activeMessages[index - 1],
-            isOneToOne
-          );
-          const leadingMessageOffset = !isCompact && index > 0;
-          const canDeleteMessage =
-            canModerateMessages ||
-            (Boolean(activeAccount) &&
-              Boolean(message.author) &&
-              sameUserRef(activeAccount, message.author));
+        <div ref={contentRef} className="mb-auto flex flex-col gap-1">
+          <OlderMessagesStatus
+            olderMessages={olderMessages}
+            onRetry={onRetryOlderMessages}
+          />
+          {activeMessages.map((message, index) => {
+            const authorName = message.author?.name ?? DELETED_USER_NAME;
+            const isCompact = shouldCompactMessage(
+              message,
+              activeMessages[index - 1],
+              isOneToOne
+            );
+            const leadingMessageOffset = !isCompact && index > 0;
+            const canDeleteMessage =
+              canModerateMessages ||
+              (Boolean(activeAccount) &&
+                Boolean(message.author) &&
+                sameUserRef(activeAccount, message.author));
 
-          return (
-            <MessageListItem
-              key={message.id}
-              conversation={conversation}
-              message={message}
-              authorName={authorName}
-              isCompact={isCompact}
-              leadingMessageOffset={leadingMessageOffset}
-              compactTimestamp={formatCompactTimestamp(message.created_at)}
-              fullTimestamp={formatMessageTimestamp(message.created_at)}
-              replyTarget={
-                message.reply_to != null && message.reply_to !== ""
-                  ? messagesById.get(message.reply_to)
-                  : undefined
-              }
-              onReply={onReply}
-              onJumpToMessage={jumpToMessage}
-              canDeleteMessage={canDeleteMessage}
-              canModerateMembers={canModerateMembers}
-              editing={
-                editingMessage?.id === message.id ? editingMessage : null
-              }
-              onEdit={onEditMessage}
-              onCancelEdit={onCancelEdit}
-              onDeleteMessage={(nextMessage) => {
-                setMessagePendingDelete(nextMessage);
-              }}
-            />
-          );
-        })}
+            return (
+              <MessageListItem
+                key={message.id}
+                conversation={conversation}
+                message={message}
+                authorName={authorName}
+                isCompact={isCompact}
+                leadingMessageOffset={leadingMessageOffset}
+                compactTimestamp={formatCompactTimestamp(message.created_at)}
+                fullTimestamp={formatMessageTimestamp(message.created_at)}
+                replyTarget={
+                  message.reply_to != null && message.reply_to !== ""
+                    ? messagesById.get(message.reply_to)
+                    : undefined
+                }
+                onReply={onReply}
+                onJumpToMessage={handleJumpToMessage}
+                canDeleteMessage={canDeleteMessage}
+                canModerateMembers={canModerateMembers}
+                editing={
+                  editingMessage?.id === message.id ? editingMessage : null
+                }
+                onEdit={onEditMessage}
+                onCancelEdit={onCancelEdit}
+                onDeleteMessage={setMessagePendingDelete}
+              />
+            );
+          })}
+        </div>
       </div>
       <DeleteMessageDialog
         composerRef={composerRef}
@@ -504,6 +563,9 @@ export function MessagesPane({
   emptyState,
   isMessagesLoading,
   messagesError,
+  olderMessages,
+  onLoadOlderMessages,
+  onOpenMessage,
   activeAccount,
   canModerateMessages,
   canModerateMembers,
@@ -558,30 +620,37 @@ export function MessagesPane({
       ? selectedMessages.find((message) => message.id === replyToId)
       : undefined;
 
-  function setEditing(message: ActiveMessage | null) {
-    if (selectedChannelKey !== null) {
-      updateChannel(selectedChannelKey, (state) => ({
-        ...state,
-        focusedInput: message ? "edit" : "draft",
-        editing: message
-          ? {
-              session: {},
-              message,
-              body: message.body,
-              selection: null,
-              isSaving: false,
-              error: null,
-            }
-          : null,
-      }));
-    }
-  }
+  // Stable callbacks for the memoized message rows
+  const setEditing = useCallback(
+    (message: ActiveMessage | null) => {
+      if (selectedChannelKey !== null) {
+        updateChannel(selectedChannelKey, (state) => ({
+          ...state,
+          focusedInput: message ? "edit" : "draft",
+          editing: message
+            ? {
+                session: {},
+                message,
+                body: message.body,
+                selection: null,
+                isSaving: false,
+                error: null,
+              }
+            : null,
+        }));
+      }
+    },
+    [selectedChannelKey]
+  );
 
-  function setReplyTo(replyTo: MessageId | null) {
-    if (selectedChannelKey !== null) {
-      updateChannel(selectedChannelKey, (state) => ({ ...state, replyTo }));
-    }
-  }
+  const setReplyTo = useCallback(
+    (replyTo: MessageId | null) => {
+      if (selectedChannelKey !== null) {
+        updateChannel(selectedChannelKey, (state) => ({ ...state, replyTo }));
+      }
+    },
+    [selectedChannelKey]
+  );
 
   function setSendError(message: string | null) {
     if (selectedChannelKey !== null) {
@@ -594,21 +663,54 @@ export function MessagesPane({
 
   const [composerHeight, setComposerHeight] = useState(DEFAULT_COMPOSER_HEIGHT);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const focusComposer = useCallback(() => {
+    textareaRef.current?.focus({ preventScroll: true });
+  }, []);
+  const replyToMessage = useCallback(
+    (message: ActiveMessage) => {
+      setReplyTo(message.id);
+      textareaRef.current?.focus();
+    },
+    [setReplyTo]
+  );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomOnEditRef = useRef(false);
   const hasRestoredScrollRef = useRef(false);
   const previousTargetMessageIdRef = useRef(targetMessageId);
   const previousChannelKeyRef = useRef<ResourceKey<TextChannelId> | null>(null);
   const previousMessageCountRef = useRef(0);
+  const newestMessageIdRef = useRef<MessageId | null>(null);
   const wasAtBottomRef = useRef(true);
-  const lastKnownScrollTopRef = useRef(0);
+  const messageContentRef = useRef<HTMLDivElement | null>(null);
 
   const canCompose =
     conversation !== null && (sidebarError == null || sidebarError === "");
-  const linkedMessage =
-    targetMessageId != null && targetMessageId !== ""
-      ? selectedMessages.find((message) => message.id === targetMessageId)
-      : undefined;
+  const hasTarget = targetMessageId != null && targetMessageId !== "";
+  const linkedMessage = hasTarget
+    ? selectedMessages.find((message) => message.id === targetMessageId)
+    : undefined;
+  const isLinkedMessageMissing = hasTarget && linkedMessage === undefined;
+  const hasOlderMessages = olderMessages?.before != null;
+  // The pages loaded before each link, which its search doesn't count
+  const linkSearchKey = hasTarget
+    ? `${selectedChannelKey}/${targetMessageId}`
+    : null;
+  const [linkSearchStart, setLinkSearchStart] = useState({
+    key: linkSearchKey,
+    pageCount: olderMessages?.pageCount ?? 1,
+  });
+  if (linkSearchStart.key !== linkSearchKey) {
+    setLinkSearchStart({
+      key: linkSearchKey,
+      pageCount: olderMessages?.pageCount ?? 1,
+    });
+  }
+  // Older messages load until they reach it
+  const isFindingLinkedMessage =
+    isLinkedMessageMissing &&
+    hasOlderMessages &&
+    olderMessages.error === null &&
+    olderMessages.pageCount - linkSearchStart.pageCount < LINK_SEARCH_PAGES;
   function getMessageLinkError() {
     if (linkedMessage) {
       if (linkedMessage.deleted_at !== null) {
@@ -616,7 +718,12 @@ export function MessagesPane({
       }
       return null;
     }
-    return "The linked message could not be found.";
+    if (olderMessages?.error != null) {
+      return "Older messages couldn't load to find the linked message.";
+    }
+    return hasOlderMessages
+      ? "The linked message could not be found in recent messages."
+      : "The linked message could not be found.";
   }
 
   const messageLinkError = getMessageLinkError();
@@ -631,6 +738,7 @@ export function MessagesPane({
       !hasLoadedMessages ||
       isMessagesLoading ||
       (messagesError != null && messagesError !== "") ||
+      isFindingLinkedMessage ||
       !messageLinkError
     ) {
       return;
@@ -642,6 +750,7 @@ export function MessagesPane({
   }, [
     canCompose,
     hasLoadedMessages,
+    isFindingLinkedMessage,
     isMessagesLoading,
     isSidebarLoading,
     messageLinkError,
@@ -653,19 +762,18 @@ export function MessagesPane({
   const isReplyDeleted =
     replyTarget !== undefined && replyTarget.deleted_at !== null;
 
-  const isAtBottom = useCallback((element: HTMLDivElement): boolean => {
-    const threshold = 32;
-    return (
-      element.scrollHeight - element.clientHeight - element.scrollTop <=
-      threshold
-    );
-  }, []);
+  // The message list is reversed, so its scroll position is 0 at the bottom
+  // and negative above it.
+  const isAtBottom = useCallback(
+    (element: HTMLDivElement): boolean => element.scrollTop >= -32,
+    []
+  );
 
   const scrollToBottom = useCallback(() => {
     const element = scrollContainerRef.current;
     if (!element) return;
 
-    element.scrollTop = element.scrollHeight;
+    element.scrollTop = 0;
   }, []);
 
   useLayoutEffect(() => {
@@ -674,27 +782,6 @@ export function MessagesPane({
       scrollToBottom();
     }
   }, [editingMessage, scrollToBottom]);
-
-  const saveScrollPosition = useCallback(
-    (channelKey: ResourceKey<TextChannelId> | null, scrollTop?: number) => {
-      if (channelKey == null) return;
-
-      const nextScrollTop = scrollTop ?? scrollContainerRef.current?.scrollTop;
-      if (nextScrollTop == null) {
-        return;
-      }
-
-      lastKnownScrollTopRef.current = nextScrollTop;
-      setScrollTop(channelKey, nextScrollTop);
-    },
-    []
-  );
-
-  const saveCurrentScrollPosition = useCallback(() => {
-    if (selectedChannelKey === null) return;
-
-    saveScrollPosition(selectedChannelKey);
-  }, [saveScrollPosition, selectedChannelKey]);
 
   useEffect(() => {
     if (sendError == null || sendError === "") return undefined;
@@ -752,14 +839,6 @@ export function MessagesPane({
     );
   }, [membersPaneWidth]);
 
-  // Stay at the bottom when the message list resizes, such as for the
-  // on-screen keyboard, if the reader was there
-  const handleMessagesResize = useCallback(() => {
-    if (wasAtBottomRef.current) {
-      scrollToBottom();
-    }
-  }, [scrollToBottom]);
-
   useLayoutEffect(() => {
     if (previousChannelKeyRef.current === selectedChannelKey) {
       return;
@@ -771,28 +850,17 @@ export function MessagesPane({
     wasAtBottomRef.current = true;
   }, [selectedChannelKey, selectedMessages.length]);
 
-  useLayoutEffect(
-    () => () => {
-      // Skip saving until the channel's scroll position has been restored, so
-      // a premature cleanup (e.g. StrictMode remount) doesn't persist the top.
-      if (!hasRestoredScrollRef.current) {
-        return;
-      }
-
-      saveScrollPosition(
-        previousChannelKeyRef.current,
-        lastKnownScrollTopRef.current
-      );
-    },
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Save the previous channel scroll position as the selected channel changes.
-    [saveScrollPosition, selectedChannelKey]
-  );
-
   useLayoutEffect(() => {
     if (previousTargetMessageIdRef.current === targetMessageId) return;
     previousTargetMessageIdRef.current = targetMessageId;
     hasRestoredScrollRef.current = false;
   }, [targetMessageId]);
+
+  // A search for the linked message that resumes, such as by retrying a failed
+  // page, scrolls to it once it is found.
+  useLayoutEffect(() => {
+    if (isFindingLinkedMessage) hasRestoredScrollRef.current = false;
+  }, [isFindingLinkedMessage]);
 
   // Runs after every render because the scroll container can mount without any
   // of the values read here changing (e.g. once the sidebar finishes loading).
@@ -800,9 +868,7 @@ export function MessagesPane({
     if (
       selectedChannelKey === null ||
       isMessagesLoading ||
-      (targetMessageId != null &&
-        targetMessageId !== "" &&
-        !hasLoadedMessages) ||
+      (hasTarget && (!hasLoadedMessages || isFindingLinkedMessage)) ||
       hasRestoredScrollRef.current
     ) {
       return;
@@ -836,14 +902,14 @@ export function MessagesPane({
       element.scrollTop = savedScrollTop;
     }
 
-    lastKnownScrollTopRef.current = element.scrollTop;
     wasAtBottomRef.current = isAtBottom(element);
-    saveCurrentScrollPosition();
     hasRestoredScrollRef.current = true;
     previousMessageCountRef.current = selectedMessages.length;
   });
 
   useLayoutEffect(() => {
+    const previousNewestId = newestMessageIdRef.current;
+    newestMessageIdRef.current = selectedMessages.at(-1)?.id ?? null;
     if (selectedChannelKey === null || !hasRestoredScrollRef.current) {
       previousMessageCountRef.current = selectedMessages.length;
       return;
@@ -860,19 +926,38 @@ export function MessagesPane({
 
     if (nextMessageCount > previousMessageCount && wasAtBottomRef.current) {
       scrollToBottom();
+    } else if (previousNewestId !== newestMessageIdRef.current) {
+      // Newer messages push the view up from below, so a reader above them
+      // scrolls up with it to stay in place.
+      const previousNewest =
+        previousNewestId === null
+          ? null
+          : element.querySelector(
+              `#${CSS.escape(`message-${previousNewestId}`)}`
+            );
+      const content = messageContentRef.current;
+      if (previousNewest && content) {
+        element.scrollTop -=
+          content.getBoundingClientRect().bottom -
+          previousNewest.getBoundingClientRect().bottom;
+      }
     }
 
-    lastKnownScrollTopRef.current = element.scrollTop;
     wasAtBottomRef.current = isAtBottom(element);
-    saveCurrentScrollPosition();
     previousMessageCountRef.current = nextMessageCount;
-  }, [
-    isAtBottom,
-    saveCurrentScrollPosition,
-    scrollToBottom,
-    selectedChannelKey,
-    selectedMessages,
-  ]);
+  }, [isAtBottom, scrollToBottom, selectedChannelKey, selectedMessages]);
+
+  // Loads that are already running are shared.
+  function loadOlderMessagesIfNeeded() {
+    if (!hasOlderMessages || olderMessages.error !== null) return;
+    const element = scrollContainerRef.current;
+    const isNearOldest =
+      element !== null &&
+      hasRestoredScrollRef.current &&
+      element.scrollHeight - element.clientHeight + element.scrollTop <
+        element.clientHeight * LOAD_OLDER_SCREENS;
+    if (isFindingLinkedMessage || isNearOldest) onLoadOlderMessages();
+  }
 
   function handleMessagesScroll() {
     if (selectedChannelKey === null) return;
@@ -880,10 +965,34 @@ export function MessagesPane({
     const element = scrollContainerRef.current;
     if (!element) return;
 
-    lastKnownScrollTopRef.current = element.scrollTop;
     wasAtBottomRef.current = isAtBottom(element);
-    saveCurrentScrollPosition();
+    // Scrolling before the reader's place is restored, such as to stay at the
+    // bottom while a linked message loads, would replace it.
+    if (hasRestoredScrollRef.current) {
+      setScrollTop(selectedChannelKey, element.scrollTop);
+    }
+    loadOlderMessagesIfNeeded();
   }
+
+  // After the effects above, which may have scrolled. Every commit and scroll
+  // saves the reader's place, so it's saved when they leave.
+  useLayoutEffect(() => {
+    const element = scrollContainerRef.current;
+    if (!element) {
+      // Such as while the servers load again, after which it's restored
+      hasRestoredScrollRef.current = false;
+      return;
+    }
+    if (hasRestoredScrollRef.current && selectedChannelKey !== null) {
+      setScrollTop(selectedChannelKey, element.scrollTop);
+    }
+  });
+
+  // Older messages may be needed without scrolling, such as when the loaded
+  // ones don't reach far enough above the view.
+  useEffect(() => {
+    loadOlderMessagesIfNeeded();
+  });
 
   async function handleSubmit() {
     if (!canCompose || selectedChannelKey === null || isSending) return;
@@ -1162,24 +1271,28 @@ export function MessagesPane({
         </div>
       );
     }
-    if (selectedMessages.some((message) => message.deleted_at === null)) {
+    if (
+      selectedMessages.some((message) => message.deleted_at === null) ||
+      hasOlderMessages
+    ) {
       return (
         <MessageList
           key={selectedChannelKey}
           conversation={conversation}
           messages={selectedMessages}
+          olderMessages={olderMessages}
+          onRetryOlderMessages={onLoadOlderMessages}
+          onOpenMessage={onOpenMessage}
           scrollContainerRef={scrollContainerRef}
+          contentRef={messageContentRef}
           composerRef={textareaRef}
           onScroll={handleMessagesScroll}
-          onResize={handleMessagesResize}
           activeAccount={activeAccount}
           canModerateMessages={canModerateMessages}
           canModerateMembers={canModerateMembers}
           editingMessage={editingMessage}
           onEditMessage={setEditing}
-          onCancelEdit={() =>
-            textareaRef.current?.focus({ preventScroll: true })
-          }
+          onCancelEdit={focusComposer}
           onDeleteMessage={(message) =>
             onDeleteMessage(message).pipe(
               Effect.andThen(
@@ -1190,10 +1303,7 @@ export function MessagesPane({
               )
             )
           }
-          onReply={(message) => {
-            setReplyTo(message.id);
-            textareaRef.current?.focus();
-          }}
+          onReply={replyToMessage}
         />
       );
     }

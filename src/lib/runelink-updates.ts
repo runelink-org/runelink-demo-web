@@ -1,7 +1,7 @@
 import { omitRecordKey, omitRecordKeys } from "./record";
 import { captureChannelNavigationUpdate } from "@/lib/channel-navigation-hints";
 import { compareResourceVersions } from "./resource-version";
-import { mergeMessages } from "./message-cache";
+import { creationOrder, mergeMessages } from "./message-cache";
 import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   DmChannel,
@@ -382,8 +382,7 @@ function handleMessageUpsert(message: Message): void {
     message.author !== null &&
     message.edited_at === null &&
     message.deleted_at === null &&
-    (latest === undefined ||
-      Date.parse(latest.created_at) < Date.parse(message.created_at))
+    (latest === undefined || creationOrder(latest, message) < 0)
   ) {
     applyMessageSent(textChannelRefOf(message), message.author);
   }

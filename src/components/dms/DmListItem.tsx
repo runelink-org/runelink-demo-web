@@ -9,6 +9,7 @@ import { getAppRoutePath } from "@/lib/app-route";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { dmChannelDisplay } from "@/lib/dm-display";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { useMessagePrefetch } from "@/lib/use-message-prefetch";
 
 type DmListItemProps = {
   dmChannel: DmChannel;
@@ -25,6 +26,7 @@ export function DmListItem({
   const account = useAtomValue(authAtom, getActiveAccount);
   const { members } = useDmMembers(dmChannel);
   const { name, avatarUsers } = dmChannelDisplay(dmChannel, account, members);
+  const prefetchProps = useMessagePrefetch(dmChannel);
   return (
     <SidebarRow
       menuTarget={contextMenu}
@@ -46,6 +48,7 @@ export function DmListItem({
       onNavigate={() => {
         onSelect(dmChannel);
       }}
+      {...prefetchProps}
       menu={
         <DmActionsMenu
           contextMenu={contextMenu}
