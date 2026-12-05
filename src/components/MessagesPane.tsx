@@ -172,6 +172,20 @@ function loadStoredMembersPaneWidth(): number {
     : DEFAULT_MEMBERS_PANE_WIDTH;
 }
 
+// Shared, as each message's timestamps are formatted on every render of the
+// list, and creating a format is slow
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  month: "numeric",
+  day: "numeric",
+  year: "2-digit",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
 function formatMessageTimestamp(timestamp: string): string {
   const value = new Date(timestamp);
   const now = new Date();
@@ -189,10 +203,7 @@ function formatMessageTimestamp(timestamp: string): string {
     (startOfToday.getTime() - startOfTargetDay.getTime()) / 86_400_000
   );
 
-  const timeLabel = new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value);
+  const timeLabel = timeFormat.format(value);
 
   if (dayDifference === 0) {
     return timeLabel;
@@ -202,20 +213,11 @@ function formatMessageTimestamp(timestamp: string): string {
     return `Yesterday at ${timeLabel}`;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
-    month: "numeric",
-    day: "numeric",
-    year: "2-digit",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value);
+  return dateTimeFormat.format(value);
 }
 
 function formatCompactTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return timeFormat.format(new Date(value));
 }
 
 const COMPACT_MESSAGE_WINDOW_MS = 5 * 60 * 1000;
@@ -366,6 +368,12 @@ function MessageList({
 }) {
   const [messagePendingDelete, setMessagePendingDelete] =
     useState<Message | null>(null);
+  const handleJumpToMessage = useCallback(
+    (id: MessageId) => {
+      if (!jumpToMessage(id)) onOpenMessage(id);
+    },
+    [onOpenMessage]
+  );
 
   const isOneToOne =
     conversation.kind === "dm" && conversation.dmChannel.kind === "one_to_one";
@@ -424,9 +432,7 @@ function MessageList({
                     : undefined
                 }
                 onReply={onReply}
-                onJumpToMessage={(id) => {
-                  if (!jumpToMessage(id)) onOpenMessage(id);
-                }}
+                onJumpToMessage={handleJumpToMessage}
                 canDeleteMessage={canDeleteMessage}
                 canModerateMembers={canModerateMembers}
                 editing={
@@ -434,9 +440,7 @@ function MessageList({
                 }
                 onEdit={onEditMessage}
                 onCancelEdit={onCancelEdit}
-                onDeleteMessage={(nextMessage) => {
-                  setMessagePendingDelete(nextMessage);
-                }}
+                onDeleteMessage={setMessagePendingDelete}
               />
             );
           })}
@@ -616,30 +620,37 @@ export function MessagesPane({
       ? selectedMessages.find((message) => message.id === replyToId)
       : undefined;
 
-  function setEditing(message: ActiveMessage | null) {
-    if (selectedChannelKey !== null) {
-      updateChannel(selectedChannelKey, (state) => ({
-        ...state,
-        focusedInput: message ? "edit" : "draft",
-        editing: message
-          ? {
-              session: {},
-              message,
-              body: message.body,
-              selection: null,
-              isSaving: false,
-              error: null,
-            }
-          : null,
-      }));
-    }
-  }
+  // Stable callbacks for the memoized message rows
+  const setEditing = useCallback(
+    (message: ActiveMessage | null) => {
+      if (selectedChannelKey !== null) {
+        updateChannel(selectedChannelKey, (state) => ({
+          ...state,
+          focusedInput: message ? "edit" : "draft",
+          editing: message
+            ? {
+                session: {},
+                message,
+                body: message.body,
+                selection: null,
+                isSaving: false,
+                error: null,
+              }
+            : null,
+        }));
+      }
+    },
+    [selectedChannelKey]
+  );
 
-  function setReplyTo(replyTo: MessageId | null) {
-    if (selectedChannelKey !== null) {
-      updateChannel(selectedChannelKey, (state) => ({ ...state, replyTo }));
-    }
-  }
+  const setReplyTo = useCallback(
+    (replyTo: MessageId | null) => {
+      if (selectedChannelKey !== null) {
+        updateChannel(selectedChannelKey, (state) => ({ ...state, replyTo }));
+      }
+    },
+    [selectedChannelKey]
+  );
 
   function setSendError(message: string | null) {
     if (selectedChannelKey !== null) {
@@ -652,6 +663,16 @@ export function MessagesPane({
 
   const [composerHeight, setComposerHeight] = useState(DEFAULT_COMPOSER_HEIGHT);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const focusComposer = useCallback(() => {
+    textareaRef.current?.focus({ preventScroll: true });
+  }, []);
+  const replyToMessage = useCallback(
+    (message: ActiveMessage) => {
+      setReplyTo(message.id);
+      textareaRef.current?.focus();
+    },
+    [setReplyTo]
+  );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomOnEditRef = useRef(false);
   const hasRestoredScrollRef = useRef(false);
@@ -1271,9 +1292,7 @@ export function MessagesPane({
           canModerateMembers={canModerateMembers}
           editingMessage={editingMessage}
           onEditMessage={setEditing}
-          onCancelEdit={() =>
-            textareaRef.current?.focus({ preventScroll: true })
-          }
+          onCancelEdit={focusComposer}
           onDeleteMessage={(message) =>
             onDeleteMessage(message).pipe(
               Effect.andThen(
@@ -1284,10 +1303,7 @@ export function MessagesPane({
               )
             )
           }
-          onReply={(message) => {
-            setReplyTo(message.id);
-            textareaRef.current?.focus();
-          }}
+          onReply={replyToMessage}
         />
       );
     }

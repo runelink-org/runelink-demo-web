@@ -25,7 +25,7 @@ import type {
 } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import { AuthScreen } from "@/components/AuthScreen";
@@ -918,10 +918,14 @@ export function App() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Load the channel again once its messages are removed, such as when its server is left and joined again.
   }, [connectionStatus, hasFetchedSelectedMessages, selectedTextChannelRef]);
 
-  function handleOpenMessage(messageId: MessageId) {
-    if (!conversation) return;
-    navigate({ ...conversationRoute(conversation), messageId }, "push");
-  }
+  // Stable for the memoized message rows
+  const handleOpenMessage = useCallback(
+    (messageId: MessageId) => {
+      if (!conversation) return;
+      navigate({ ...conversationRoute(conversation), messageId }, "push");
+    },
+    [conversation, navigate]
+  );
 
   function handleLoadOlderMessages() {
     if (selectedTextChannelRef === null) return;
