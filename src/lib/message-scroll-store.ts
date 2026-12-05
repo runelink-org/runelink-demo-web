@@ -2,27 +2,18 @@ import type { ResourceKey, TextChannelId } from "@runelink/sdk";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
-// A message in view, by element ID, and its position in the messages
-export type ScrollAnchor = { readonly id: string; readonly top: number };
-
-// Where a text channel's messages were scrolled to, with the messages then in
-// view, which keep that place if messages load above them meanwhile
-export type ScrollPosition = {
-  readonly scrollTop: number;
-  readonly anchors: readonly ScrollAnchor[];
-};
-
+// Scroll positions by text channel key
 export const messageScrollAtom = stateAtom<
-  Record<ResourceKey<TextChannelId>, ScrollPosition>
+  Record<ResourceKey<TextChannelId>, number>
 >({});
 
-export function setScrollPosition(
+export function setScrollTop(
   channelKey: ResourceKey<TextChannelId>,
-  position: ScrollPosition
+  scrollTop: number
 ): void {
-  appAtomRegistry.update(messageScrollAtom, (positionByChannelKey) => ({
-    ...positionByChannelKey,
-    [channelKey]: position,
+  appAtomRegistry.update(messageScrollAtom, (scrollTopByChannelKey) => ({
+    ...scrollTopByChannelKey,
+    [channelKey]: scrollTop,
   }));
 }
 
