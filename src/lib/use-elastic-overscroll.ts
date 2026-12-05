@@ -23,8 +23,9 @@ function isInTextField(target: EventTarget | null): boolean {
   );
 }
 
-// Lets scrolling past either end of `scroller` pull its `content` a little way
-// and spring back, instead of stopping hard, the same on every platform.
+// Lets scrolling past either end of `scroller`, a reversed (`column-reverse`)
+// scroller, pull its `content` a little way and spring back, instead of
+// stopping hard, the same on every platform.
 export function useElasticOverscroll(
   scrollerRef: RefObject<HTMLElement | null>,
   contentRef: RefObject<HTMLElement | null>
@@ -68,12 +69,14 @@ export function useElasticOverscroll(
       render(false);
     };
 
-    // Whether the content is scrolled to the edge it would be pulled past
+    // Whether the content is scrolled to the edge it would be pulled past. The
+    // scroller is reversed, so its scroll position is 0 at the bottom and
+    // negative above it.
     const isAtEdge = (direction: number): boolean =>
       direction > 0
-        ? scroller.scrollTop <= 0
-        : scroller.scrollTop + scroller.clientHeight >=
-          scroller.scrollHeight - 1;
+        ? scroller.scrollTop <=
+          scroller.clientHeight - scroller.scrollHeight + 1
+        : scroller.scrollTop >= -1;
 
     const canPull = (delta: number): boolean => {
       if (offset !== 0) return true;
