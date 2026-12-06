@@ -6,6 +6,7 @@ import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type ServerRailButtonProps = {
   isSelected: boolean;
+  isUnread: boolean;
   server: Server;
   href: string;
   onSelect: () => void;
@@ -17,6 +18,7 @@ type ServerRailButtonProps = {
 
 export function ServerRailButton({
   isSelected,
+  isUnread,
   server,
   href,
   onSelect,
@@ -34,6 +36,7 @@ export function ServerRailButton({
         label={server.title}
         href={href}
         isSelected={isSelected}
+        isUnread={isUnread}
         onSelect={onSelect}
         isTooltipSuppressed={contextMenu.menuProps.open}
         className="text-sm font-semibold"

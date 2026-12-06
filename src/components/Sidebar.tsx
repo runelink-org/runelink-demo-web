@@ -1,4 +1,5 @@
-import { serverRefOf, resourceKey } from "@runelink/sdk";
+import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   Host,
   ResourceKey,
@@ -10,9 +11,10 @@ import type {
   ServerId,
   ServerRef,
   ServerWithChannels,
+  TextChannelRef,
 } from "@runelink/sdk";
 import { Layers3, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -30,6 +32,8 @@ import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
 import { Separator } from "@/components/ui/separator";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
+import { dmChannelsAtom } from "@/lib/dm-channels-store";
+import { readPositionsAtom } from "@/lib/read-positions-store";
 import { sameResource } from "@/lib/runelink-store-utils";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
@@ -171,6 +175,23 @@ export function Sidebar({
   const pendingNavigationTimeoutRef = useRef<number | null>(null);
 
   const isDmsShown = isDmsSelected && pendingSelection === null;
+  // As one string, so only a change to which are unread renders again
+  const unreadTextChannelKeys = useAtomValue(readPositionsAtom, (state) =>
+    Object.values(state.summaryByTextChannelKey)
+      .filter((summary) => summary.unread_count > 0)
+      .map((summary) => resourceKey(summary.text_channel_ref))
+      .join(" ")
+  );
+  const unreadKeys = useMemo(
+    () => new Set(unreadTextChannelKeys.split(" ")),
+    [unreadTextChannelKeys]
+  );
+  const isUnread = (textChannelRef: TextChannelRef) =>
+    unreadKeys.has(resourceKey(textChannelRef));
+  const dmMemberships = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.memberships
+  );
   const effectiveSelectedServerKey =
     pendingSelection?.serverKey ?? selectedServerKey;
   // A pending selection of no channel is kept, rather than showing the
@@ -322,14 +343,19 @@ export function Sidebar({
         </div>
       );
     }
-    return servers.map(({ server }) => {
+    return servers.map(({ server, channels }) => {
       const serverKey = resourceKey(server);
       const isSelected = serverKey === effectiveSelectedServerKey;
+      const hasUnread = channels.some(
+        (channel) =>
+          channel.kind === "text" && isUnread(textChannelRefOf(channel))
+      );
 
       return (
         <ServerRailButton
           key={serverKey}
           isSelected={isSelected}
+          isUnread={hasUnread}
           server={server}
           href={getAppRoutePath(
             getContentRoute(
@@ -387,6 +413,9 @@ export function Sidebar({
               label="Direct Messages"
               href={dmsHref}
               isSelected={isDmsShown}
+              isUnread={(dmMemberships ?? []).some(({ dm_channel }) =>
+                isUnread(textChannelRefOf(dm_channel))
+              )}
               onSelect={onSelectDms}
             >
               <span

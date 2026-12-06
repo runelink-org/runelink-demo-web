@@ -95,6 +95,8 @@ type RailLinkProps = Omit<
 > & {
   label: string;
   isSelected: boolean;
+  // Whether it has unread messages, which the bar beside it shows
+  isUnread?: boolean;
   onSelect: () => void;
   isTooltipSuppressed?: boolean;
 };
@@ -104,6 +106,7 @@ export function RailLink({
   label,
   href,
   isSelected,
+  isUnread = false,
   onSelect,
   isTooltipSuppressed = false,
   className,
@@ -111,6 +114,9 @@ export function RailLink({
   ...props
 }: RailLinkProps) {
   const railTooltip = useRailTooltip(label, isTooltipSuppressed);
+  let barClassName = "h-6 opacity-0 group-hover:opacity-60";
+  if (isSelected) barClassName = "h-8";
+  else if (isUnread) barClassName = "h-2 group-hover:h-5";
 
   return (
     <>
@@ -128,11 +134,13 @@ export function RailLink({
         )}
         onNavigate={onSelect}
         aria-current={isSelected ? "location" : undefined}
-        aria-label={label}
+        aria-label={isUnread ? `${label}, unread messages` : label}
       >
         <span
-          className="pointer-events-none absolute -left-2 top-1/2 h-6 w-1 -translate-y-1/2 rounded-full bg-primary opacity-0 transition-[height,opacity] group-hover:opacity-60 data-[selected=true]:h-8 data-[selected=true]:opacity-100"
-          data-selected={isSelected}
+          className={cn(
+            "pointer-events-none absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-full bg-primary transition-[height,opacity]",
+            barClassName
+          )}
         />
         {children}
       </NavigationLink>

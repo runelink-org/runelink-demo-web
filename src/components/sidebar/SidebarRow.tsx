@@ -1,6 +1,8 @@
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { NavigationLink } from "@/components/NavigationLink";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { unreadLabel } from "@/lib/read-positions-store";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +14,7 @@ type SidebarRowProps = Omit<
   label: string;
   subtitle?: string;
   isSelected: boolean;
+  unreadCount: number;
   menu: ReactNode;
 } &
   // A channel's small icon, or a DM channel's avatar
@@ -28,9 +31,12 @@ export function SidebarRow({
   label,
   subtitle,
   isSelected,
+  unreadCount,
   menu,
   ...linkProps
 }: SidebarRowProps) {
+  // The open channel is read as it's followed, so it shows none
+  const isUnread = unreadCount > 0 && !isSelected;
   return (
     <div
       {...menuTarget.targetProps}
@@ -50,7 +56,7 @@ export function SidebarRow({
           buttonVariants({ variant: "ghost" }),
           "h-auto w-full min-w-0 cursor-pointer justify-start rounded-2xl px-3 text-left transition-colors group-hover:pr-10 group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:pr-10 hover:bg-transparent dark:hover:bg-transparent",
           Icon ? "py-3" : "py-2",
-          isSelected
+          isSelected || isUnread
             ? "text-foreground dark:text-sidebar-foreground"
             : "text-sidebar-foreground/80 hover:text-sidebar-foreground"
         )}
@@ -73,14 +79,35 @@ export function SidebarRow({
           ) : (
             avatar
           )}
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{label}</p>
+          <div className="min-w-0 flex-1">
+            <p
+              className={cn(
+                "truncate text-sm",
+                isUnread ? "font-semibold" : "font-medium"
+              )}
+            >
+              {label}
+            </p>
             {subtitle === undefined ? null : (
               <p className="truncate text-xs font-normal text-sidebar-foreground/60">
                 {subtitle}
               </p>
             )}
           </div>
+          {isUnread ? (
+            <>
+              {/* Kept while the badge hides for the menu button */}
+              <span className="sr-only">
+                {`, ${unreadLabel(unreadCount)} unread`}
+              </span>
+              <Badge
+                aria-hidden
+                className="shrink-0 self-center tabular-nums group-hover:hidden group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:hidden"
+              >
+                {unreadLabel(unreadCount)}
+              </Badge>
+            </>
+          ) : null}
         </div>
       </NavigationLink>
       {menu}

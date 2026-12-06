@@ -1,3 +1,4 @@
+import { textChannelRefOf } from "@runelink/sdk";
 import type { DmChannel } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
@@ -9,6 +10,10 @@ import { getAppRoutePath } from "@/lib/app-route";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { dmChannelDisplay } from "@/lib/dm-display";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import {
+  readPositionsAtom,
+  selectUnreadCount,
+} from "@/lib/read-positions-store";
 import { useMessagePrefetch } from "@/lib/use-message-prefetch";
 
 type DmListItemProps = {
@@ -27,6 +32,9 @@ export function DmListItem({
   const { members } = useDmMembers(dmChannel);
   const { name, avatarUsers } = dmChannelDisplay(dmChannel, account, members);
   const prefetchProps = useMessagePrefetch(dmChannel);
+  const unreadCount = useAtomValue(readPositionsAtom, (state) =>
+    selectUnreadCount(state, textChannelRefOf(dmChannel))
+  );
   return (
     <SidebarRow
       menuTarget={contextMenu}
@@ -44,6 +52,7 @@ export function DmListItem({
           : undefined
       }
       isSelected={isSelected}
+      unreadCount={unreadCount}
       href={getAppRoutePath({ screen: "dm", dmChannelRef: dmChannel })}
       onNavigate={() => {
         onSelect(dmChannel);

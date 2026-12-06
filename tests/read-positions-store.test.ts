@@ -1,0 +1,267 @@
+import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
+import type * as AuthStoreModule from "../src/lib/auth-store.ts";
+import type * as ReadPositionsStoreModule from "../src/lib/read-positions-store.ts";
+import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
+import assert from "node:assert/strict";
+import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
+import { UNREAD_COUNT_LIMIT, resourceKey } from "@runelink/sdk";
+import type { Message, UserRef } from "@runelink/sdk";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as fixtures from "./fixtures.ts";
+import { controlledSession } from "./session-fixture.ts";
+import type { PendingRequest } from "./session-fixture.ts";
+
+let registry: typeof AtomRegistryModule.appAtomRegistry;
+let authStore: typeof AuthStoreModule;
+let readPositions: typeof ReadPositionsStoreModule;
+let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
+let NotConnectedError: typeof RunelinkSessionModule.NotConnectedError;
+const requests: PendingRequest[] = [];
+const session = controlledSession(requests);
+
+const host = fixtures.host("a.example");
+const general = { host, id: fixtures.textChannelId(fixtures.uuid(1)) };
+const ana = fixtures.userRef({ name: "ana", host: "a.example" });
+const bob = fixtures.userRef({ name: "bob", host: "a.example" });
+
+function message(
+  n: number,
+  author: UserRef,
+  changes: Partial<Message> = {}
+): Message {
+  const at = new Date(Date.UTC(2026, 11, 6, 12, 0, n)).toISOString();
+  return fixtures.message({
+    id: fixtures.uuid(100 + n),
+    host,
+    text_channel_id: general.id,
+    author: {
+      ...author,
+      role: "user",
+      created_at: at,
+      updated_at: at,
+      synced_at: null,
+    },
+    reply_to: null,
+    reply_preview: null,
+    body: "hi",
+    deleted_at: null,
+    edited_at: null,
+    created_at: at,
+    updated_at: at,
+    ...changes,
+  });
+}
+
+const position = ({ id, created_at }: Message) => ({ id, created_at });
+
+beforeAll(() =>
+  Effect.gen(function* () {
+    vi.stubGlobal("window", {
+      location: { protocol: "http:" },
+      localStorage: { getItem: () => null, setItem: () => undefined },
+    });
+    ({ appAtomRegistry: registry } = yield* Effect.promise(
+      () => import("../src/lib/atom-registry.ts")
+    ));
+    authStore = yield* Effect.promise(() => import("../src/lib/auth-store.ts"));
+    ({ RunelinkSession: sessionTag, NotConnectedError } = yield* Effect.promise(
+      () => import("../src/lib/runelink-session.ts")
+    ));
+    readPositions = yield* Effect.promise(
+      () => import("../src/lib/read-positions-store.ts")
+    );
+  })
+);
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+beforeEach(() => {
+  requests.length = 0;
+  registry.set(authStore.authAtom, {
+    config: { active_account: ana, accounts: [ana] },
+    authCache: { accounts: {} },
+    authError: null,
+  });
+  // Read up to message 1 of 2
+  registry.set(readPositions.readPositionsAtom, {
+    isLoaded: true,
+    summaryByTextChannelKey: {
+      [resourceKey(general)]: {
+        text_channel_ref: general,
+        read_message: position(message(1, bob)),
+        latest_message: position(message(2, bob)),
+        unread_count: 1,
+      },
+    },
+    staleByTextChannelKey: {},
+  });
+});
+
+const summary = () =>
+  registry.get(readPositions.readPositionsAtom).summaryByTextChannelKey[
+    resourceKey(general)
+  ];
+const isStale = () =>
+  resourceKey(general) in
+  registry.get(readPositions.readPositionsAtom).staleByTextChannelKey;
+
+it("new messages from others count as unread, up to the limit", () => {
+  readPositions.noteMessageForReadPositions(message(3, bob));
+  assert.equal(summary()?.unread_count, 2);
+  readPositions.noteMessageForReadPositions(message(4, ana));
+  assert.equal(summary()?.unread_count, 2);
+  assert.deepEqual(summary()?.latest_message, position(message(4, ana)));
+  readPositions.noteMessageForReadPositions(message(4, ana, { body: "x" }));
+  assert.equal(summary()?.unread_count, 2);
+  for (let n = 5; n < 5 + UNREAD_COUNT_LIMIT; n++) {
+    readPositions.noteMessageForReadPositions(message(n, bob));
+  }
+  assert.equal(summary()?.unread_count, UNREAD_COUNT_LIMIT);
+});
+
+it("deleting an unread message fetches the summary again", () => {
+  readPositions.noteMessageForReadPositions(
+    message(1, bob, { body: null, deleted_at: "2026-12-06T13:00:00Z" })
+  );
+  assert.equal(isStale(), false);
+  readPositions.noteMessageForReadPositions(
+    message(2, bob, { body: null, deleted_at: "2026-12-06T13:00:00Z" })
+  );
+  assert.equal(isStale(), true);
+});
+
+it("read positions only move forward and clear the count when caught up", () => {
+  readPositions.applyReadPositions([
+    { text_channel_ref: general, message: position(message(0, bob)) },
+  ]);
+  assert.deepEqual(summary()?.read_message, position(message(1, bob)));
+  readPositions.applyReadPositions([
+    { text_channel_ref: general, message: position(message(2, bob)) },
+  ]);
+  assert.deepEqual(summary()?.read_message, position(message(2, bob)));
+  assert.equal(summary()?.unread_count, 0);
+  assert.equal(isStale(), false);
+});
+
+it("a position short of the latest message fetches the summary again", () => {
+  readPositions.noteMessageForReadPositions(message(3, bob));
+  readPositions.applyReadPositions([
+    { text_channel_ref: general, message: position(message(2, bob)) },
+  ]);
+  assert.deepEqual(summary()?.read_message, position(message(2, bob)));
+  assert.equal(summary()?.unread_count, 2);
+  assert.equal(isStale(), true);
+});
+
+it("updates while the summaries load fetch their channels again after", () => {
+  registry.set(readPositions.readPositionsAtom, {
+    ...registry.get(readPositions.readPositionsAtom),
+    isLoaded: false,
+  });
+  readPositions.noteMessageForReadPositions(message(3, bob));
+  assert.equal(summary()?.unread_count, 1);
+  assert.equal(isStale(), true);
+});
+
+it.effect("a failed mark goes back to the host's position", () =>
+  Effect.gen(function* () {
+    const marking = yield* Effect.forkScoped(
+      readPositions.markRead(general, position(message(2, bob))),
+      { startImmediately: true }
+    );
+    assert.equal(summary()?.unread_count, 0);
+    requests[0].reject(new NotConnectedError());
+    yield* Fiber.join(marking);
+    assert.equal(isStale(), true);
+    const refreshing = yield* Effect.forkScoped(
+      readPositions.refreshStaleReadPositions(),
+      { startImmediately: true }
+    );
+    const hostSummary = {
+      text_channel_ref: general,
+      read_message: position(message(1, bob)),
+      latest_message: position(message(2, bob)),
+      unread_count: 1,
+    };
+    requests[1].resolve({
+      type: "read_positions_get_by_text_channel",
+      data: hostSummary,
+    });
+    yield* Fiber.join(refreshing);
+    assert.deepEqual(summary(), hostSummary);
+    assert.equal(isStale(), false);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("a refresh keeps a later position and fetches newer messages", () =>
+  Effect.gen(function* () {
+    registry.set(readPositions.readPositionsAtom, {
+      ...registry.get(readPositions.readPositionsAtom),
+      staleByTextChannelKey: { [resourceKey(general)]: general },
+    });
+    const refreshing = yield* Effect.forkScoped(
+      readPositions.refreshStaleReadPositions(),
+      { startImmediately: true }
+    );
+    // Arriving while the summary loads
+    readPositions.applyReadPositions([
+      { text_channel_ref: general, message: position(message(2, bob)) },
+    ]);
+    readPositions.noteMessageForReadPositions(message(3, bob));
+    requests[0].resolve({
+      type: "read_positions_get_by_text_channel",
+      data: {
+        text_channel_ref: general,
+        read_message: position(message(1, bob)),
+        latest_message: position(message(2, bob)),
+        unread_count: 1,
+      },
+    });
+    // The newer message makes it fetch again, before the first fetch ends
+    assert.deepEqual(summary()?.read_message, position(message(2, bob)));
+    assert.equal(requests.length, 2);
+    const latest = {
+      text_channel_ref: general,
+      read_message: position(message(2, bob)),
+      latest_message: position(message(3, bob)),
+      unread_count: 1,
+    };
+    requests[1].resolve({
+      type: "read_positions_get_by_text_channel",
+      data: latest,
+    });
+    yield* Fiber.join(refreshing);
+    assert.deepEqual(summary(), latest);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("a mark short of the latest message fetches the count after", () =>
+  Effect.gen(function* () {
+    readPositions.noteMessageForReadPositions(message(3, bob));
+    const marking = yield* Effect.forkScoped(
+      readPositions.markRead(general, position(message(2, bob))),
+      { startImmediately: true }
+    );
+    // Not before the host moves the position, or it would count from the old
+    assert.equal(isStale(), false);
+    requests[0].resolve({
+      type: "read_positions_set",
+      data: { text_channel_ref: general, message: position(message(2, bob)) },
+    });
+    yield* Fiber.join(marking);
+    assert.equal(isStale(), true);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("marking a channel without a summary again sends nothing", () =>
+  Effect.gen(function* () {
+    const random = { host, id: fixtures.textChannelId(fixtures.uuid(2)) };
+    const mark = readPositions.markRead(random, position(message(5, bob)));
+    yield* Effect.forkScoped(mark, { startImmediately: true });
+    yield* Effect.forkScoped(mark, { startImmediately: true });
+    assert.equal(requests.length, 1);
+  }).pipe(Effect.provideService(sessionTag, session))
+);

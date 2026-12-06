@@ -8,6 +8,7 @@ import type {
   ActiveMessage,
   Message,
   MessageId,
+  MessagePosition,
   ResourceKey,
   ServerChannel,
   TextChannelId,
@@ -15,6 +16,7 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import {
+  Fragment,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -66,6 +68,7 @@ import {
 import type { MessageScrollPosition } from "@/lib/message-scroll-store";
 import {
   cancelJumpToMessage,
+  jumpToMessage as moveWindowToMessage,
   messagesAtom,
   noteMessagesInView,
 } from "@/lib/messages-store";
@@ -86,6 +89,13 @@ import * as Effect from "effect/Effect";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { runPromise } from "@/lib/runtime";
+import {
+  isLaterPosition,
+  markRead,
+  newMessagesAtom,
+  setNewMessages,
+  readPositionsAtom,
+} from "@/lib/read-positions-store";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 
 type MessagesPaneProps = {
@@ -134,6 +144,9 @@ const LOAD_AHEAD_SCREENS = 3;
 // loads ahead without scrolling, and a screen more so that it doesn't load
 // again at once.
 const KEEP_SCREENS = LOAD_AHEAD_SCREENS + 1;
+// How far below the top of the view a channel opens with its first unread
+// message, leaving room for the divider and a little of what was read
+const FIRST_UNREAD_OFFSET = 72;
 const MEMBERS_PANE_OPEN_KEY = "runelink.demo.members-pane-open";
 const MEMBERS_PANE_WIDTH_KEY = "runelink.demo.members-pane-width";
 const DEFAULT_MEMBERS_PANE_WIDTH = 240;
@@ -446,6 +459,36 @@ function MessagesPageStatus({
   );
 }
 
+/**
+ * The first of a window's active messages after `after`, unless the window
+ * starts past it, when the new messages before it aren't loaded.
+ */
+function firstNewMessage<Position extends MessagePosition>(
+  active: readonly Position[],
+  after: MessagePosition | null,
+  isAtStart: boolean
+): Position | undefined {
+  const index = active.findIndex((message) => isLaterPosition(message, after));
+  return index > 0 || (index === 0 && isAtStart) ? active[index] : undefined;
+}
+
+// Where the messages that were unread on opening the channel start
+function NewMessagesDivider() {
+  return (
+    <div
+      role="separator"
+      aria-label="New messages"
+      data-new-messages-divider
+      className="my-2 flex items-center"
+    >
+      <div className="h-px flex-1 bg-destructive" />
+      <span className="rounded-sm bg-destructive px-1 text-[10px] leading-4 font-bold text-white">
+        NEW
+      </span>
+    </div>
+  );
+}
+
 function MessageList({
   conversation,
   messages,
@@ -469,6 +512,7 @@ function MessageList({
   onCancelEdit,
   onDeleteMessage,
   onReply,
+  newMessagesAfter,
 }: {
   conversation: Conversation;
   messages: readonly Message[];
@@ -494,6 +538,9 @@ function MessageList({
   onCancelEdit: () => void;
   onDeleteMessage: (message: Message) => RequestEffect<void>;
   onReply: (message: ActiveMessage) => void;
+  // The read position the new messages divider follows, if it is shown,
+  // where none starts it before the channel's first message
+  newMessagesAfter: MessagePosition | null | undefined;
 }) {
   const [messagePendingDelete, setMessagePendingDelete] =
     useState<Message | null>(null);
@@ -513,6 +560,14 @@ function MessageList({
   const activeMessages = messages.filter(
     (message): message is ActiveMessage => message.deleted_at === null
   );
+  const firstNewId =
+    newMessagesAfter === undefined
+      ? undefined
+      : firstNewMessage(
+          activeMessages,
+          newMessagesAfter,
+          messageWindow?.before === null
+        )?.id;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -535,11 +590,11 @@ function MessageList({
           />
           {activeMessages.map((message, index) => {
             const authorName = message.author?.name ?? DELETED_USER_NAME;
-            const isCompact = shouldCompactMessage(
-              message,
-              activeMessages[index - 1],
-              isOneToOne
-            );
+            const previous = activeMessages[index - 1];
+            const isFirstNew = message.id === firstNewId;
+            const isCompact =
+              !isFirstNew &&
+              shouldCompactMessage(message, previous, isOneToOne);
             const leadingMessageOffset = !isCompact && index > 0;
             const canDeleteMessage =
               canModerateMessages ||
@@ -548,26 +603,28 @@ function MessageList({
                 sameUserRef(activeAccount, message.author));
 
             return (
-              <MessageListItem
-                key={message.id}
-                conversation={conversation}
-                message={message}
-                authorName={authorName}
-                isCompact={isCompact}
-                leadingMessageOffset={leadingMessageOffset}
-                compactTimestamp={formatCompactTimestamp(message.created_at)}
-                fullTimestamp={formatMessageTimestamp(message.created_at)}
-                onReply={onReply}
-                onJumpToMessage={handleJumpToMessage}
-                canDeleteMessage={canDeleteMessage}
-                canModerateMembers={canModerateMembers}
-                editing={
-                  editingMessage?.id === message.id ? editingMessage : null
-                }
-                onEdit={onEditMessage}
-                onCancelEdit={onCancelEdit}
-                onDeleteMessage={setMessagePendingDelete}
-              />
+              <Fragment key={message.id}>
+                {isFirstNew ? <NewMessagesDivider /> : null}
+                <MessageListItem
+                  conversation={conversation}
+                  message={message}
+                  authorName={authorName}
+                  isCompact={isCompact}
+                  leadingMessageOffset={leadingMessageOffset}
+                  compactTimestamp={formatCompactTimestamp(message.created_at)}
+                  fullTimestamp={formatMessageTimestamp(message.created_at)}
+                  onReply={onReply}
+                  onJumpToMessage={handleJumpToMessage}
+                  canDeleteMessage={canDeleteMessage}
+                  canModerateMembers={canModerateMembers}
+                  editing={
+                    editingMessage?.id === message.id ? editingMessage : null
+                  }
+                  onEdit={onEditMessage}
+                  onCancelEdit={onCancelEdit}
+                  onDeleteMessage={setMessagePendingDelete}
+                />
+              </Fragment>
             );
           })}
           <MessagesPageStatus
@@ -839,6 +896,8 @@ export function MessagesPane({
   const hasRestoredScrollRef = useRef(false);
   const previousTargetMessageIdRef = useRef(targetMessageId);
   const previousChannelKeyRef = useRef<ResourceKey<TextChannelId> | null>(null);
+  // Whether the channel decided where to open, once each time it opens
+  const hasOpenedRef = useRef(false);
   const messageContentRef = useRef<HTMLDivElement | null>(null);
   const [isFarFromNewest, setIsFarFromNewest] = useState(false);
 
@@ -939,6 +998,8 @@ export function MessagesPane({
 
     previousChannelKeyRef.current = selectedChannelKey;
     hasRestoredScrollRef.current = false;
+    // Each time a channel opens, it decides where to open again
+    hasOpenedRef.current = false;
     setIsFarFromNewest(false);
   }, [selectedChannelKey]);
 
@@ -955,6 +1016,137 @@ export function MessagesPane({
   }, [isFindingLinkedMessage]);
   const isTrackingReader = () =>
     hasRestoredScrollRef.current || isFindingLinkedMessage;
+
+  // Where the messages unread on opening the channel start, until the reader
+  // scrolls past it
+  const newMessages = useAtomValue(newMessagesAtom);
+  const newMessagesAfter =
+    newMessages !== null && newMessages.textChannelKey === selectedChannelKey
+      ? newMessages.after
+      : undefined;
+  const isReadPositionsLoaded = useAtomValue(
+    readPositionsAtom,
+    (state) => state.isLoaded
+  );
+
+  // Opening a channel with unread messages opens at the first of them, below
+  // a divider, unless it opens at a linked message. The channel is marked
+  // read right away. This runs before the restore effect below, which does
+  // the scrolling.
+  useLayoutEffect(() => {
+    if (
+      textChannelRef === null ||
+      selectedChannelKey === null ||
+      hasOpenedRef.current ||
+      !isReadPositionsLoaded ||
+      isMessagesLoading ||
+      messageWindow === undefined
+    ) {
+      return;
+    }
+    hasOpenedRef.current = true;
+    const summary =
+      getState(readPositionsAtom).summaryByTextChannelKey[selectedChannelKey];
+    // Not in a hidden tab, such as one restored in the background
+    if (
+      summary?.latest_message != null &&
+      document.visibilityState === "visible"
+    ) {
+      void runPromise(markRead(textChannelRef, summary.latest_message));
+    }
+    if (summary === undefined || summary.unread_count === 0) {
+      setNewMessages(null);
+      return;
+    }
+    // None if nothing has been read
+    const readMessage = summary.read_message;
+    setNewMessages({ textChannelKey: selectedChannelKey, after: readMessage });
+    // Positions that load after the reader moved away from where the view
+    // opened leave the view where they are
+    if (
+      hasTarget ||
+      (hasRestoredScrollRef.current &&
+        getState(messageScrollAtom)[selectedChannelKey] != null)
+    ) {
+      return;
+    }
+    const active = selectedMessages.filter(
+      (message) => message.deleted_at === null
+    );
+    const firstUnread = firstNewMessage(
+      active,
+      readMessage,
+      messageWindow.before === null
+    );
+    if (firstUnread !== undefined) {
+      setScrollPosition(selectedChannelKey, {
+        messageId: firstUnread.id,
+        offset: FIRST_UNREAD_OFFSET,
+      });
+      hasRestoredScrollRef.current = false;
+      return;
+    }
+    // A channel that was never read opens at its newest messages
+    if (readMessage === null) return;
+    // The first unread message isn't loaded yet, so the view keeps to the
+    // read message, half as far down so the divider below it shows too, as
+    // the messages around it load
+    setScrollPosition(selectedChannelKey, {
+      messageId: readMessage.id,
+      offset: FIRST_UNREAD_OFFSET / 2,
+    });
+    hasRestoredScrollRef.current = false;
+    void runPromise(moveWindowToMessage(textChannelRef, readMessage.id));
+  }, [
+    hasTarget,
+    isMessagesLoading,
+    isReadPositionsLoaded,
+    messageWindow,
+    selectedChannelKey,
+    selectedMessages,
+    textChannelRef,
+  ]);
+
+  // Marks the newest messages read while the reader follows them
+  const markFollowedRead = useCallback(() => {
+    const element = scrollContainerRef.current;
+    const newest = Option.getOrUndefined(
+      Arr.findLast(selectedMessages, (message) => message.deleted_at === null)
+    );
+    if (
+      textChannelRef === null ||
+      element === null ||
+      newest === undefined ||
+      !isAtPresent ||
+      !isAtBottom(element) ||
+      document.visibilityState !== "visible" ||
+      !hasOpenedRef.current
+    ) {
+      return;
+    }
+    void runPromise(markRead(textChannelRef, newest));
+  }, [isAtBottom, isAtPresent, selectedMessages, textChannelRef]);
+
+  useEffect(() => {
+    markFollowedRead();
+    document.addEventListener("visibilitychange", markFollowedRead);
+    return () => {
+      document.removeEventListener("visibilitychange", markFollowedRead);
+    };
+  }, [markFollowedRead]);
+
+  // Scrolling past the divider ends it
+  function dismissPassedDivider(element: HTMLDivElement) {
+    if (newMessagesAfter === undefined) return;
+    const divider = element.querySelector("[data-new-messages-divider]");
+    if (
+      divider !== null &&
+      divider.getBoundingClientRect().bottom <
+        element.getBoundingClientRect().top
+    ) {
+      setNewMessages(null);
+    }
+  }
 
   // Notes where the reader is: to keep it as messages load or unload, and to
   // restore it on coming back. At the bottom of the newest messages, it's
@@ -977,7 +1169,11 @@ export function MessagesPane({
       selectedChannelKey === null ||
       isMessagesLoading ||
       (hasTarget && (!hasLoadedMessages || isFindingLinkedMessage)) ||
-      hasRestoredScrollRef.current
+      hasRestoredScrollRef.current ||
+      // The window moving to the first unread message, from the store since
+      // it can start in this commit, restores once it lands
+      getState(messagesAtom).jumpByTextChannelKey[selectedChannelKey]?.target !=
+        null
     ) {
       return;
     }
@@ -1080,6 +1276,8 @@ export function MessagesPane({
     if (isTrackingReader()) {
       recordScrollPosition(element);
       noteViewForUnloading(textChannelRef, element, true);
+      dismissPassedDivider(element);
+      markFollowedRead();
     }
     loadMessagesIfNeeded();
   }
@@ -1099,6 +1297,8 @@ export function MessagesPane({
       scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    // Jumping past the divider ends it, though it never scrolls past
+    setNewMessages(null);
     onJumpToPresent();
   }
 
@@ -1449,6 +1649,7 @@ export function MessagesPane({
             )
           }
           onReply={replyToMessage}
+          newMessagesAfter={newMessagesAfter}
         />
       );
     }
