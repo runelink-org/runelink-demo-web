@@ -68,6 +68,10 @@ import {
   userRefKey,
   ownedTextChannelRefOf,
 } from "@/lib/runelink-store-utils";
+import {
+  applyReadPositions,
+  noteMessageForReadPositions,
+} from "@/lib/read-positions-store";
 import { debugRunelink } from "@/lib/runelink-debug";
 import { applyChannelTyping, applyMessageSent } from "@/lib/typing-store";
 import { serversAtom } from "@/lib/servers-store";
@@ -373,6 +377,7 @@ export function removeChannelState(
 
 function handleMessageUpsert(message: Message): void {
   captureChannelNavigationUpdate(message);
+  noteMessageForReadPositions(message);
   const textChannelKey = resourceKey(textChannelRefOf(message));
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
@@ -483,6 +488,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "presence_typing_updated": {
       applyChannelTyping(update.data);
+      break;
+    }
+    case "read_positions_updated": {
+      applyReadPositions(update.data);
       break;
     }
   }

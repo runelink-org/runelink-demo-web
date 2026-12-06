@@ -1,0 +1,349 @@
+import {
+  UNREAD_COUNT_LIMIT,
+  compareMessagePositions,
+  resourceKey,
+  textChannelRefOf,
+} from "@runelink/sdk";
+import type {
+  Message,
+  MessagePosition,
+  ReadPosition,
+  ReadPositionSummary,
+  ResourceKey,
+  TextChannelId,
+  TextChannelRef,
+} from "@runelink/sdk";
+import * as Effect from "effect/Effect";
+import { sameUserRef } from "@/lib/account-storage";
+import {
+  appAtomRegistry,
+  getState,
+  setState,
+  stateAtom,
+} from "@/lib/atom-registry";
+import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { omitRecordKeys } from "@/lib/record";
+import { reportRunelinkFailure } from "@/lib/runelink-debug";
+import { request } from "@/lib/runelink-session";
+import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+
+type ReadPositionsState = {
+  // Whether the summaries loaded since the account last connected. Until
+  // then, updates mark their channels stale instead.
+  isLoaded: boolean;
+  summaryByTextChannelKey: Record<
+    ResourceKey<TextChannelId>,
+    ReadPositionSummary
+  >;
+  // Text channels whose summaries need fetching again, such as after a
+  // deletion
+  staleByTextChannelKey: Record<ResourceKey<TextChannelId>, TextChannelRef>;
+};
+
+const initialState: ReadPositionsState = {
+  isLoaded: false,
+  summaryByTextChannelKey: {},
+  staleByTextChannelKey: {},
+};
+
+export const readPositionsAtom = stateAtom(initialState);
+
+/**
+ * Where the messages that were unread on opening a text channel start, the
+ * read position as it was then, or none if nothing had been read, until the
+ * reader scrolls past it.
+ */
+export const newMessagesAtom = stateAtom<NewMessages>(null);
+
+type NewMessages = {
+  textChannelKey: ResourceKey<TextChannelId>;
+  after: MessagePosition | null;
+} | null;
+
+/** Shows or ends the divider above the new messages. */
+export function setNewMessages(newMessages: NewMessages): void {
+  appAtomRegistry.set(newMessagesAtom, newMessages);
+}
+
+/** Whether `a` is later than `b`, where no position is the earliest. */
+export function isLaterPosition(
+  a: MessagePosition | null,
+  b: MessagePosition | null
+): boolean {
+  if (a === null) return false;
+  return b === null || compareMessagePositions(a, b) > 0;
+}
+
+/**
+ * The unread count to show. Counts stop at the host's limit, so the label
+ * stops just short of it.
+ */
+export function unreadLabel(count: number): string {
+  const most = UNREAD_COUNT_LIMIT - 1;
+  return count > most ? `${most}+` : `${count}`;
+}
+
+export function selectUnreadCount(
+  state: ReadPositionsState,
+  textChannelRef: TextChannelRef
+): number {
+  return (
+    state.summaryByTextChannelKey[resourceKey(textChannelRef)]?.unread_count ??
+    0
+  );
+}
+
+function markStale(textChannelRef: TextChannelRef): void {
+  const key = resourceKey(textChannelRef);
+  if (key in getState(readPositionsAtom).staleByTextChannelKey) return;
+  setState(readPositionsAtom, (state) => ({
+    staleByTextChannelKey: {
+      ...state.staleByTextChannelKey,
+      [key]: textChannelRef,
+    },
+  }));
+}
+
+function setSummary(summary: ReadPositionSummary): void {
+  setState(readPositionsAtom, (state) => ({
+    summaryByTextChannelKey: {
+      ...state.summaryByTextChannelKey,
+      [resourceKey(summary.text_channel_ref)]: summary,
+    },
+  }));
+}
+
+/**
+ * Moves a read position forward, returning whether that leaves an unread
+ * count this client can't work out, as when it falls short of the channel's
+ * latest message.
+ */
+function moveReadPosition(
+  textChannelRef: TextChannelRef,
+  { id, created_at }: MessagePosition
+): boolean {
+  const state = getState(readPositionsAtom);
+  const summary = state.summaryByTextChannelKey[resourceKey(textChannelRef)];
+  if (summary === undefined || !state.isLoaded) return true;
+  // Callers may pass a whole message, so keep only its position
+  const message = { id, created_at };
+  if (!isLaterPosition(message, summary.read_message)) return false;
+  const isCaughtUp = !isLaterPosition(summary.latest_message, message);
+  setSummary({
+    ...summary,
+    read_message: message,
+    latest_message: isCaughtUp ? message : summary.latest_message,
+    unread_count: isCaughtUp ? 0 : summary.unread_count,
+  });
+  return !isCaughtUp;
+}
+
+/**
+ * Moves read positions forward, fetching the summaries of channels whose
+ * unread counts that leaves unknown.
+ */
+export function applyReadPositions(positions: readonly ReadPosition[]): void {
+  for (const { text_channel_ref, message } of positions) {
+    if (moveReadPosition(text_channel_ref, message)) {
+      markStale(text_channel_ref);
+    }
+  }
+}
+
+/**
+ * Counts a new message from someone else as unread. Edits change nothing,
+ * and a deleted unread message is counted again by fetching its channel's
+ * summary.
+ */
+export function noteMessageForReadPositions(message: Message): void {
+  const state = getState(readPositionsAtom);
+  const textChannelRef = textChannelRefOf(message);
+  const summary = state.summaryByTextChannelKey[resourceKey(textChannelRef)];
+  if (summary === undefined || !state.isLoaded) {
+    markStale(textChannelRef);
+    return;
+  }
+  if (message.deleted_at !== null) {
+    if (isLaterPosition(message, summary.read_message)) {
+      markStale(textChannelRef);
+    }
+    return;
+  }
+  if (!isLaterPosition(message, summary.latest_message)) return;
+  const isOwn = sameUserRef(
+    authAtom.pipe(getState, getActiveAccount),
+    message.author
+  );
+  setSummary({
+    ...summary,
+    latest_message: { id: message.id, created_at: message.created_at },
+    unread_count:
+      isOwn || !isLaterPosition(message, summary.read_message)
+        ? summary.unread_count
+        : Math.min(summary.unread_count + 1, UNREAD_COUNT_LIMIT),
+  });
+}
+
+// Changes with each account, so work started for one stops there
+let generation = 0;
+// Text channels whose summaries are being fetched, one fetch at a time each
+let refreshingKeys = new Set<ResourceKey<TextChannelId>>();
+// Text channels where this client failed to move the position, so their next
+// fetch takes the host's position over the one here
+let failedMarkKeys = new Set<ResourceKey<TextChannelId>>();
+// The last position each text channel was marked read to, so marking it again
+// sends nothing, as when it has no summary to check
+let markedByKey = new Map<ResourceKey<TextChannelId>, MessagePosition>();
+
+/**
+ * Loads every summary, as when the account connects, replacing those it had,
+ * since leaving drops positions. Channels that change meanwhile are fetched
+ * again after.
+ */
+export const loadReadPositions = Effect.fn("ReadPositions.load")(function* () {
+  const started = generation;
+  setState(readPositionsAtom, { isLoaded: false, staleByTextChannelKey: {} });
+  const reply = yield* request({ type: "read_positions_get_all" }).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        reportRunelinkFailure("warn", "Failed to load read positions", error);
+        return null;
+      })
+    )
+  );
+  if (generation !== started) return;
+  if (reply === null) {
+    // Keep the summaries from before, with updates applied to them again
+    setState(readPositionsAtom, { isLoaded: true });
+    return;
+  }
+  setState(readPositionsAtom, {
+    isLoaded: true,
+    summaryByTextChannelKey: Object.fromEntries(
+      reply.data.map((summary) => [
+        resourceKey(summary.text_channel_ref),
+        summary,
+      ])
+    ),
+  });
+});
+
+/**
+ * Fetches a stale summary until updates stop marking it stale meanwhile, so
+ * an older reply never replaces a newer one.
+ */
+const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
+  textChannelRef: TextChannelRef,
+  started: number
+) {
+  const key = resourceKey(textChannelRef);
+  const isStillStale = () =>
+    generation === started &&
+    key in getState(readPositionsAtom).staleByTextChannelKey;
+  while (isStillStale()) {
+    setState(readPositionsAtom, (state) => ({
+      staleByTextChannelKey: omitRecordKeys(state.staleByTextChannelKey, [key]),
+    }));
+    const reply = yield* request({
+      type: "read_positions_get_by_text_channel",
+      data: { text_channel_ref: textChannelRef },
+    });
+    if (generation !== started) return;
+    const current = getState(readPositionsAtom).summaryByTextChannelKey[key];
+    setSummary(reply.data);
+    // Keep a position that moved while this one loaded, without fetching
+    // again for it, unless moving there failed
+    if (!failedMarkKeys.delete(key) && current?.read_message != null) {
+      moveReadPosition(textChannelRef, current.read_message);
+    }
+    if (
+      current !== undefined &&
+      isLaterPosition(current.latest_message, reply.data.latest_message)
+    ) {
+      markStale(textChannelRef);
+    }
+  }
+});
+
+/** Fetches the summaries that updates couldn't keep current. */
+export const refreshStaleReadPositions = Effect.fn("ReadPositions.refresh")(
+  function* () {
+    const started = generation;
+    const refreshing = refreshingKeys;
+    const stale = Object.values(
+      getState(readPositionsAtom).staleByTextChannelKey
+    ).filter((textChannelRef) => !refreshing.has(resourceKey(textChannelRef)));
+    for (const textChannelRef of stale) {
+      refreshing.add(resourceKey(textChannelRef));
+    }
+    yield* Effect.forEach(
+      stale,
+      (textChannelRef) =>
+        refreshSummary(textChannelRef, started).pipe(
+          // Such as for a channel the account has left since
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              reportRunelinkFailure(
+                "warn",
+                "Failed to refresh a read position",
+                error
+              );
+            })
+          ),
+          Effect.ensuring(
+            Effect.sync(() => refreshing.delete(resourceKey(textChannelRef)))
+          )
+        ),
+      { concurrency: 4, discard: true }
+    );
+  }
+);
+
+/** Marks a text channel read up to a message, unless it already is. */
+export const markRead = Effect.fn("ReadPositions.markRead")(function* (
+  textChannelRef: TextChannelRef,
+  message: MessagePosition
+) {
+  const started = generation;
+  const key = resourceKey(textChannelRef);
+  const summary = getState(readPositionsAtom).summaryByTextChannelKey[key];
+  if (
+    !isLaterPosition(message, markedByKey.get(key) ?? null) ||
+    (summary !== undefined && !isLaterPosition(message, summary.read_message))
+  ) {
+    return;
+  }
+  markedByKey.set(key, message);
+  // A count this leaves unknown is fetched once the host has the position, or
+  // it would count from the old one
+  const isCountUnknown = moveReadPosition(textChannelRef, message);
+  const reply = yield* request({
+    type: "read_positions_set",
+    data: { message_ref: { host: textChannelRef.host, id: message.id } },
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        // Go back to the host's position, so the messages can be marked again
+        if (generation === started) {
+          failedMarkKeys.add(key);
+          markStale(textChannelRef);
+          if (markedByKey.get(key) === message) markedByKey.delete(key);
+        }
+        reportRunelinkFailure("warn", "Failed to mark messages read", error);
+        return null;
+      })
+    )
+  );
+  if (reply === null || generation !== started) return;
+  applyReadPositions([reply.data]);
+  if (isCountUnknown) markStale(textChannelRef);
+});
+
+bindStoreToActiveAccount(() => {
+  generation += 1;
+  refreshingKeys = new Set();
+  failedMarkKeys = new Set();
+  markedByKey = new Map();
+  setState(readPositionsAtom, initialState);
+  setNewMessages(null);
+});

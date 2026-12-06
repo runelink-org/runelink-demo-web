@@ -65,6 +65,11 @@ import {
 } from "@/lib/dm-channels-store";
 import { dmChannelDisplay, dmGroupTitle } from "@/lib/dm-display";
 import { navigationAtom } from "@/lib/navigation-store";
+import {
+  loadReadPositions,
+  readPositionsAtom,
+  refreshStaleReadPositions,
+} from "@/lib/read-positions-store";
 import { OpenDmContext } from "@/lib/open-dm-context";
 import { toastFailure } from "@/lib/toast-failure";
 import {
@@ -468,6 +473,28 @@ export function App() {
     areDmMembershipsStale,
     dmMembershipsError,
   ]);
+
+  // Each socket loads the read positions again, since updates can be missed
+  // while disconnected.
+  useEffect(() => {
+    if (activeAccount && isSignedIn && connectionStatus === "connected") {
+      void runPromise(loadReadPositions());
+    }
+  }, [activeAccount, isSignedIn, connectionStatus]);
+
+  // Each change to the stale summaries fetches them, once all have loaded
+  const staleReadPositions = useAtomValue(readPositionsAtom, (state) =>
+    state.isLoaded ? state.staleByTextChannelKey : null
+  );
+  useEffect(() => {
+    if (
+      staleReadPositions !== null &&
+      Object.keys(staleReadPositions).length > 0 &&
+      connectionStatus === "connected"
+    ) {
+      void runPromise(refreshStaleReadPositions());
+    }
+  }, [staleReadPositions, connectionStatus]);
 
   const activeMemberships = activeAccount
     ? membershipsByUserRefKey[userRefKey(activeAccount)]

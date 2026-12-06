@@ -34,6 +34,7 @@ import { requestFailureMessage } from "@/lib/request-failure";
 import { request } from "@/lib/runelink-session";
 import type { RequestFailure, RunelinkSession } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import { applyReadPositions } from "@/lib/read-positions-store";
 import { forgetChannelTyping } from "@/lib/typing-store";
 import { cacheMessageAuthors } from "@/lib/users-store";
 
@@ -692,10 +693,16 @@ export const createMessage = Effect.fn("Messages.create")(function* (
     data: {
       text_channel_ref: textChannelRef,
       new_message: newMessage,
+      // Sending from the open channel reads what came before
+      mark_read: true,
     },
   });
 
   storeMessages(resourceKey(textChannelRef), [reply.data]);
+  // The host moves the position too, which may come after the reply.
+  applyReadPositions([
+    { text_channel_ref: textChannelRef, message: reply.data },
+  ]);
   return reply.data;
 });
 

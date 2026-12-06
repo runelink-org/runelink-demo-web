@@ -3,9 +3,14 @@ import { Hash } from "lucide-react";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
 import { SidebarRow } from "@/components/sidebar/SidebarRow";
 import { getAppRoutePath } from "@/lib/app-route";
-import { serverRefOf } from "@runelink/sdk";
+import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
+import { useAtomValue } from "@effect/atom-react";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import {
+  readPositionsAtom,
+  selectUnreadCount,
+} from "@/lib/read-positions-store";
 import { useMessagePrefetch } from "@/lib/use-message-prefetch";
 
 type ChannelListItemProps = {
@@ -28,12 +33,16 @@ export function ChannelListItem({
   // Cancel the long press as soon as the tree starts a drag at 5px.
   const contextMenu = useContextActionsMenu(5);
   const prefetchProps = useMessagePrefetch(channel);
+  const unreadCount = useAtomValue(readPositionsAtom, (state) =>
+    selectUnreadCount(state, textChannelRefOf(channel))
+  );
   return (
     <SidebarRow
       menuTarget={contextMenu}
       icon={Hash}
       label={channel.title}
       isSelected={isSelected}
+      unreadCount={unreadCount}
       href={getAppRoutePath({
         screen: "channel",
         serverRef: serverRefOf(channel),
