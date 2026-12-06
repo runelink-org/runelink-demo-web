@@ -2,22 +2,21 @@ import { useAtomValue } from "@effect/atom-react";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import type { ActiveMessage } from "@runelink/sdk";
 import { useRef } from "react";
-import type { ComponentProps } from "react";
-import { Copy, Ellipsis, Pencil, Reply, Trash2 } from "lucide-react";
+import { Copy, Pencil, Reply, Trash2 } from "lucide-react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import {
+  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatMessageCliPath } from "@/lib/cli-path";
-import { cn } from "@/lib/utils";
+import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { ConversationRoute } from "@/lib/app-route";
 
 type MessageActionsMenuProps = {
-  anchor?: ComponentProps<typeof DropdownMenuContent>["anchor"];
+  contextMenu: ReturnType<typeof useContextActionsMenu>;
   conversationRoute: ConversationRoute;
   message: ActiveMessage;
   canDeleteMessage: boolean;
@@ -27,7 +26,7 @@ type MessageActionsMenuProps = {
 };
 
 export function MessageActionsMenu({
-  anchor,
+  contextMenu: { menuProps, anchor },
   conversationRoute,
   message,
   canDeleteMessage,
@@ -43,28 +42,14 @@ export function MessageActionsMenu({
   const actionOnCloseRef = useRef<"reply" | "edit" | "delete" | null>(null);
 
   return (
-    <>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition",
-              "opacity-0 group-hover:opacity-100",
-              "hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            )}
-            aria-label="Open message menu"
-          />
-        }
-      >
-        <Ellipsis className="size-4" />
-      </DropdownMenuTrigger>
+    <DropdownMenu {...menuProps}>
       <DropdownMenuContent
         anchor={anchor}
-        align={anchor ? "start" : "end"}
+        align={anchor?.align ?? "start"}
         side="bottom"
-        sideOffset={anchor ? 0 : 8}
+        sideOffset={anchor?.align === undefined ? 0 : 8}
         className="w-52"
+        aria-label="Message actions"
         finalFocus={() => {
           const action = actionOnCloseRef.current;
           actionOnCloseRef.current = null;
@@ -140,6 +125,6 @@ export function MessageActionsMenu({
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
-    </>
+    </DropdownMenu>
   );
 }

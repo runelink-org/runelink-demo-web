@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { ComponentProps, HTMLAttributes, SyntheticEvent } from "react";
+import type {
+  ButtonHTMLAttributes,
+  ComponentProps,
+  HTMLAttributes,
+  SyntheticEvent,
+} from "react";
 import type { DropdownMenu } from "@/components/ui/dropdown-menu";
 
 function isInsideTarget(event: SyntheticEvent<HTMLElement>): boolean {
@@ -8,15 +13,25 @@ function isInsideTarget(event: SyntheticEvent<HTMLElement>): boolean {
   );
 }
 
+export type ContextMenuAnchor = {
+  getBoundingClientRect: () => DOMRect;
+  side?: "top" | "bottom";
+  // Set for a menu opened from a button rather than a point
+  align?: "end";
+};
+
 export function useContextActionsMenu(moveThreshold = 10) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuAnchor, setMenuAnchor] = useState<{
-    getBoundingClientRect: () => DOMRect;
-    side?: "top" | "bottom";
-  }>();
+  // So that a list's rows can leave their menus unmounted until they're used.
+  // It stays set, since a menu may own a dialog that outlives it.
+  const [hasOpenedMenu, setHasOpenedMenu] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<ContextMenuAnchor>();
   const longPressTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touchStart = useRef<{ x: number; y: number }>(undefined);
   const didLongPress = useRef(false);
+  // A press on the menu's button closes it as a press outside it, so the
+  // press's click must not open it again.
+  const wasOpenOnPress = useRef(false);
 
   function cancelLongPress() {
     clearTimeout(longPressTimer.current);
@@ -30,19 +45,44 @@ export function useContextActionsMenu(moveThreshold = 10) {
     []
   );
 
+  function openMenu(anchor: ContextMenuAnchor) {
+    setMenuAnchor(anchor);
+    setMenuOpen(true);
+    setHasOpenedMenu(true);
+  }
+
   function openMenuAt(x: number, y: number) {
     const point = new DOMRect(x, y, 0, 0);
-    setMenuAnchor({ getBoundingClientRect: () => point });
-    setMenuOpen(true);
+    openMenu({ getBoundingClientRect: () => point });
   }
 
   function openMenuAbove(element: HTMLElement) {
-    setMenuAnchor({
+    openMenu({
       getBoundingClientRect: () => element.getBoundingClientRect(),
       side: "top",
     });
-    setMenuOpen(true);
   }
+
+  // For a button that opens the menu below it
+  const buttonProps: ButtonHTMLAttributes<HTMLButtonElement> = {
+    "aria-haspopup": "menu",
+    "aria-expanded": menuOpen,
+    // Before the menu's own listener closes it
+    onPointerDownCapture: () => {
+      wasOpenOnPress.current = menuOpen;
+    },
+    onClick: (event) => {
+      const wasOpen = wasOpenOnPress.current;
+      wasOpenOnPress.current = false;
+      // A press that ends elsewhere leaves it set, so keys ignore it
+      if (wasOpen && event.detail !== 0) return;
+      const element = event.currentTarget;
+      openMenu({
+        getBoundingClientRect: () => element.getBoundingClientRect(),
+        align: "end",
+      });
+    },
+  };
 
   const menuProps: ComponentProps<typeof DropdownMenu> = {
     modal: false,
@@ -109,7 +149,9 @@ export function useContextActionsMenu(moveThreshold = 10) {
     targetProps,
     anchor: menuAnchor,
     side: menuAnchor?.side ?? "bottom",
+    hasOpenedMenu,
     openMenuAbove,
+    buttonProps,
     closeMenu: () => {
       setMenuOpen(false);
     },

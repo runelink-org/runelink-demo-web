@@ -1198,24 +1198,31 @@ export function App() {
     );
   }
 
-  function handleOpenDm(userRef: UserRef) {
-    void runPromise(
-      handleCreateDm({ kind: "one_to_one", user_ref: userRef }).pipe(
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            toastFailure(
-              `Couldn't message ${userRef.name}`,
-              error,
-              // Only the user can be missing, as the DM channel is new
-              error._tag === "RunelinkNotFoundError"
-                ? UNKNOWN_USER_MESSAGE
-                : undefined
-            );
+  // Stable, so that the member menus reading it don't render again with App
+  const handleOpenDm = useCallback(
+    (userRef: UserRef) => {
+      void runPromise(
+        openDmChannelEffect({ kind: "one_to_one", user_ref: userRef }).pipe(
+          Effect.match({
+            onSuccess: (dmChannel) => {
+              navigate({ screen: "dm", dmChannelRef: dmChannel }, "push");
+            },
+            onFailure: (error) => {
+              toastFailure(
+                `Couldn't message ${userRef.name}`,
+                error,
+                // Only the user can be missing, as the DM channel is new
+                error._tag === "RunelinkNotFoundError"
+                  ? UNKNOWN_USER_MESSAGE
+                  : undefined
+              );
+            },
           })
         )
-      )
-    );
-  }
+      );
+    },
+    [navigate]
+  );
 
   function handleCloseAuthScreen() {
     authReturnRouteRef.current = null;
