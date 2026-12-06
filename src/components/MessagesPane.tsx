@@ -16,6 +16,7 @@ import type {
 } from "@runelink/sdk";
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -737,6 +738,9 @@ export function MessagesPane({
   const selectedChannelKey = textChannelRef
     ? resourceKey(textChannelRef)
     : null;
+  // Another channel's messages render after the rest of the pane, which
+  // shows it at once
+  const shownMessagesKey = useDeferredValue(selectedChannelKey);
   const [channelPendingDelete, setChannelPendingDelete] =
     useState<ServerChannel | null>(null);
   const [isMembersPaneOpen, setIsMembersPaneOpen] = useState(() =>
@@ -1037,6 +1041,8 @@ export function MessagesPane({
     selectedChannelKey,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as messages load, unload, or arrive.
     selectedMessages,
+    // The list mounts after the rest of the pane
+    shownMessagesKey,
     textChannelRef,
   ]);
 
@@ -1406,6 +1412,9 @@ export function MessagesPane({
       messageWindow?.before != null ||
       messageWindow?.after != null
     ) {
+      if (shownMessagesKey !== selectedChannelKey) {
+        return <div className="flex-1" />;
+      }
       return (
         <MessageList
           key={selectedChannelKey}

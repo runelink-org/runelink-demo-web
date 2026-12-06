@@ -3,6 +3,7 @@ import { MemberActionsMenu } from "@/components/members/MemberActionsMenu";
 import type { MemberActionsMenuProps } from "@/components/members/MemberActionsMenu";
 import { MemberList } from "@/components/members/MemberList";
 import { deleteMembership, upsertMembership } from "@/lib/memberships-store";
+import { memo } from "react";
 
 type ServerMemberListProps = {
   serverRef: ServerRef;
@@ -34,7 +35,10 @@ export function ServerMemberActionsMenu({
   );
 }
 
-export function ServerMemberList({
+// Memoized, so that switching channels in a server doesn't render it again
+export const ServerMemberList = memo(ServerMemberListContent);
+
+function ServerMemberListContent({
   serverRef,
   members,
   isLoading,

@@ -2,7 +2,6 @@ import { resourceKey, serverRefOf } from "@runelink/sdk";
 import { InlineMessageEditor } from "./InlineMessageEditor";
 import { cn } from "@/lib/utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
-import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { formatMessagePreview } from "@/lib/message-preview";
 import type {
   ActiveMessage,
@@ -26,6 +25,7 @@ import { hasSeveralAdmins } from "@/lib/dm-display";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
 import { DELETED_USER_NAME } from "@/components/members/member-display";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import { Ellipsis } from "lucide-react";
 import { memo } from "react";
 import type { MouseEvent } from "react";
 
@@ -164,164 +164,173 @@ function MessageListItemContent({
 
   return (
     <div key={message.id} className={leadingMessageOffset ? "mt-3" : ""}>
-      <DropdownMenu {...contextMenu.menuProps}>
-        <article
-          id={`message-${message.id}`}
-          data-message-id={message.id}
-          tabIndex={-1}
-          {...(editing ? {} : contextMenu.targetProps)}
-          className={cn(
-            "group relative rounded-2xl border border-transparent px-3 py-1.5 pr-9 transition-colors hover:bg-muted",
-            editing && "bg-muted pr-3"
-          )}
-        >
-          {replyTo === null ? null : (
-            <div className="relative mb-1 flex h-5 min-w-0 items-center gap-2 pl-[52px] text-xs text-muted-foreground">
-              <span
-                aria-hidden="true"
-                className="absolute bottom-0 left-5 top-2 w-6 rounded-tl-lg border-l-2 border-t-2 border-muted-foreground/35"
-              />
-              {replyPreview?.deleted_at === null ? (
-                <button
-                  type="button"
-                  className="flex min-w-0 items-center gap-2 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => {
-                    onJumpToMessage(replyTo);
-                  }}
-                  aria-label={`Jump to message from ${replyPreview.author?.name ?? DELETED_USER_NAME}`}
-                >
-                  {replyPreview.author ? (
-                    <>
-                      <span
-                        className="flex size-4 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-[8px] font-semibold text-primary"
-                        aria-hidden="true"
-                      >
-                        {replyPreview.author.name.slice(0, 2).toUpperCase()}
-                      </span>
-                      <span className="shrink-0 font-medium">
-                        {replyPreview.author.name}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <DeletedUserAvatar
-                        className="size-4 border"
-                        iconClassName="size-2.5"
-                      />
-                      <span className="shrink-0 font-medium italic">
-                        {DELETED_USER_NAME}
-                      </span>
-                    </>
-                  )}
-                  <span className="truncate">
-                    {formatMessagePreview(replyPreview.body)}
-                  </span>
-                </button>
-              ) : (
-                <span className="truncate italic">
-                  {replyPreview ? (
-                    "Original message was deleted"
-                  ) : (
-                    // Such as from a host that sends no previews
-                    <button
-                      type="button"
-                      className="italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      onClick={() => {
-                        onJumpToMessage(replyTo);
-                      }}
-                    >
-                      Original message
-                    </button>
-                  )}
-                </span>
-              )}
-            </div>
-          )}
-          {editing ? null : (
-            <div
-              className={`absolute right-1 z-10 flex w-8 justify-end ${
-                isCompact && isOneLine
-                  ? "inset-y-0 items-center"
-                  : "top-1.5 h-8 items-start"
-              }`}
-            >
-              <MessageActionsMenu
-                anchor={contextMenu.anchor}
-                conversationRoute={conversationRoute(conversation)}
-                message={message}
-                canDeleteMessage={canDeleteMessage}
-                onDeleteMessage={onDeleteMessage}
-                onReply={onReply}
-                onEdit={onEdit}
-              />
-            </div>
-          )}
-          <div className="flex items-start gap-3">
-            {isCompact ? (
-              <div className="flex w-10 shrink-0 cursor-text select-text items-center justify-end self-stretch whitespace-nowrap text-[10px] text-muted-foreground/90 opacity-0 transition group-hover:opacity-100">
-                {compactTimestamp}
-              </div>
-            ) : null}
-            {isCompact ? null : authorAvatar}
-            <div className="min-w-0 flex-1">
-              {isCompact ? null : (
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {message.author ? (
-                    <button
-                      type="button"
-                      {...authorContextMenu.targetProps}
-                      onClick={openAuthorMenu}
-                      aria-haspopup="menu"
-                      aria-expanded={authorContextMenu.menuProps.open}
-                      className="cursor-pointer font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {authorName}
-                    </button>
-                  ) : (
-                    <span className="font-medium italic text-muted-foreground">
-                      {authorName}
-                    </span>
-                  )}
-                  <span className="cursor-text select-text text-[11px] text-muted-foreground">
-                    {fullTimestamp}
-                  </span>
-                </div>
-              )}
-              {editing ? (
-                <InlineMessageEditor
-                  message={editing}
-                  channelKey={resourceKey(
-                    conversationTextChannelRef(conversation)
-                  )}
-                  onDelete={() => {
-                    onDeleteMessage(message);
-                  }}
-                  onClose={(reason) => {
-                    if (reason === "cancel") onCancelEdit();
-                  }}
-                />
-              ) : (
-                <p
-                  className={`whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90 ${
-                    isCompact ? "" : "mt-1"
-                  }`}
-                >
-                  {message.body}
-                  {message.edited_at != null && message.edited_at !== "" ? (
+      <article
+        id={`message-${message.id}`}
+        data-message-id={message.id}
+        tabIndex={-1}
+        {...(editing ? {} : contextMenu.targetProps)}
+        className={cn(
+          "group relative rounded-2xl border border-transparent px-3 py-1.5 pr-9 transition-colors hover:bg-muted",
+          editing && "bg-muted pr-3"
+        )}
+      >
+        {replyTo === null ? null : (
+          <div className="relative mb-1 flex h-5 min-w-0 items-center gap-2 pl-[52px] text-xs text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="absolute bottom-0 left-5 top-2 w-6 rounded-tl-lg border-l-2 border-t-2 border-muted-foreground/35"
+            />
+            {replyPreview?.deleted_at === null ? (
+              <button
+                type="button"
+                className="flex min-w-0 items-center gap-2 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  onJumpToMessage(replyTo);
+                }}
+                aria-label={`Jump to message from ${replyPreview.author?.name ?? DELETED_USER_NAME}`}
+              >
+                {replyPreview.author ? (
+                  <>
                     <span
-                      className="ml-2 text-xs text-muted-foreground"
-                      title={`Edited ${new Date(message.edited_at).toLocaleString()}`}
+                      className="flex size-4 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-[8px] font-semibold text-primary"
+                      aria-hidden="true"
                     >
-                      (edited)
+                      {replyPreview.author.name.slice(0, 2).toUpperCase()}
                     </span>
-                  ) : null}
-                </p>
-              )}
-            </div>
+                    <span className="shrink-0 font-medium">
+                      {replyPreview.author.name}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <DeletedUserAvatar
+                      className="size-4 border"
+                      iconClassName="size-2.5"
+                    />
+                    <span className="shrink-0 font-medium italic">
+                      {DELETED_USER_NAME}
+                    </span>
+                  </>
+                )}
+                <span className="truncate">
+                  {formatMessagePreview(replyPreview.body)}
+                </span>
+              </button>
+            ) : (
+              <span className="truncate italic">
+                {replyPreview ? (
+                  "Original message was deleted"
+                ) : (
+                  // Such as from a host that sends no previews
+                  <button
+                    type="button"
+                    className="italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    onClick={() => {
+                      onJumpToMessage(replyTo);
+                    }}
+                  >
+                    Original message
+                  </button>
+                )}
+              </span>
+            )}
           </div>
-        </article>
-      </DropdownMenu>
-      {!isCompact && message.author ? (
+        )}
+        {editing ? null : (
+          <div
+            className={`absolute right-1 z-10 flex w-8 justify-end ${
+              isCompact && isOneLine
+                ? "inset-y-0 items-center"
+                : "top-1.5 h-8 items-start"
+            }`}
+          >
+            <button
+              type="button"
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 opacity-0 transition group-hover:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              aria-label="Open message menu"
+              {...contextMenu.buttonProps}
+            >
+              <Ellipsis className="size-4" />
+            </button>
+          </div>
+        )}
+        <div className="flex items-start gap-3">
+          {isCompact ? (
+            <div className="flex w-10 shrink-0 cursor-text select-text items-center justify-end self-stretch whitespace-nowrap text-[10px] text-muted-foreground/90 opacity-0 transition group-hover:opacity-100">
+              {compactTimestamp}
+            </div>
+          ) : null}
+          {isCompact ? null : authorAvatar}
+          <div className="min-w-0 flex-1">
+            {isCompact ? null : (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {message.author ? (
+                  <button
+                    type="button"
+                    {...authorContextMenu.targetProps}
+                    onClick={openAuthorMenu}
+                    aria-haspopup="menu"
+                    aria-expanded={authorContextMenu.menuProps.open}
+                    className="cursor-pointer font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {authorName}
+                  </button>
+                ) : (
+                  <span className="font-medium italic text-muted-foreground">
+                    {authorName}
+                  </span>
+                )}
+                <span className="cursor-text select-text text-[11px] text-muted-foreground">
+                  {fullTimestamp}
+                </span>
+              </div>
+            )}
+            {editing ? (
+              <InlineMessageEditor
+                message={editing}
+                channelKey={resourceKey(
+                  conversationTextChannelRef(conversation)
+                )}
+                onDelete={() => {
+                  onDeleteMessage(message);
+                }}
+                onClose={(reason) => {
+                  if (reason === "cancel") onCancelEdit();
+                }}
+              />
+            ) : (
+              <p
+                className={`whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90 ${
+                  isCompact ? "" : "mt-1"
+                }`}
+              >
+                {message.body}
+                {message.edited_at != null && message.edited_at !== "" ? (
+                  <span
+                    className="ml-2 text-xs text-muted-foreground"
+                    title={`Edited ${new Date(message.edited_at).toLocaleString()}`}
+                  >
+                    (edited)
+                  </span>
+                ) : null}
+              </p>
+            )}
+          </div>
+        </div>
+      </article>
+      {/* Mounted once opened, since a page of rows mounting menus is slow */}
+      {contextMenu.hasOpenedMenu ? (
+        <MessageActionsMenu
+          contextMenu={contextMenu}
+          conversationRoute={conversationRoute(conversation)}
+          message={message}
+          canDeleteMessage={canDeleteMessage}
+          onDeleteMessage={onDeleteMessage}
+          onReply={onReply}
+          onEdit={onEdit}
+        />
+      ) : null}
+      {!isCompact && authorContextMenu.hasOpenedMenu && message.author ? (
         <AuthorActionsMenu
           conversation={conversation}
           contextMenu={authorContextMenu}
