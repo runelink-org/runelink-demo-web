@@ -377,6 +377,7 @@ export function ChannelSection({
                   <ChannelListItem
                     channel={channel}
                     isSelected={channel.id === selectedChannelId}
+                    indentPx={indentPx}
                     canDeleteChannel={canManageChannels}
                     onSelect={onSelectChannel}
                     onDeleteChannel={onDeleteChannel}

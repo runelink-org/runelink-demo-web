@@ -1,6 +1,5 @@
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { NavigationLink } from "@/components/NavigationLink";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { unreadLabel } from "@/lib/read-positions-store";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -14,6 +13,8 @@ type SidebarRowProps = Omit<
   label: string;
   subtitle?: string;
   isSelected: boolean;
+  // How far the row is indented in its list, such as inside a category
+  indentPx?: number;
   unreadCount: number;
   menu: ReactNode;
 } &
@@ -31,6 +32,7 @@ export function SidebarRow({
   label,
   subtitle,
   isSelected,
+  indentPx = 0,
   unreadCount,
   menu,
   ...linkProps
@@ -57,8 +59,8 @@ export function SidebarRow({
           "h-auto w-full min-w-0 cursor-pointer justify-start rounded-2xl px-3 text-left transition-colors group-hover:pr-10 group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:pr-10 hover:bg-transparent dark:hover:bg-transparent",
           Icon ? "py-3" : "py-2",
           isSelected || isUnread
-            ? "text-foreground dark:text-sidebar-foreground"
-            : "text-sidebar-foreground/80 hover:text-sidebar-foreground"
+            ? "text-foreground dark:text-white"
+            : "text-sidebar-foreground/80 hover:text-sidebar-foreground dark:text-sidebar-foreground/65 dark:hover:text-sidebar-foreground"
         )}
       >
         <div
@@ -95,21 +97,21 @@ export function SidebarRow({
             )}
           </div>
           {isUnread ? (
-            <>
-              {/* Kept while the badge hides for the menu button */}
-              <span className="sr-only">
-                {`, ${unreadLabel(unreadCount)} unread`}
-              </span>
-              <Badge
-                aria-hidden
-                className="shrink-0 self-center tabular-nums group-hover:hidden group-has-[[data-slot=dropdown-menu-trigger]:focus-visible]:hidden"
-              >
-                {unreadLabel(unreadCount)}
-              </Badge>
-            </>
+            <span className="sr-only">
+              {`, ${unreadLabel(unreadCount)} unread`}
+            </span>
           ) : null}
         </div>
       </NavigationLink>
+      {isUnread ? (
+        // Centered on the edge of the sidebar's list, past the list's 12px
+        // padding, the row's indent and its border, which cuts it in half
+        // like the rail's
+        <span
+          className="pointer-events-none absolute top-1/2 size-2.5 -translate-y-1/2 rounded-full bg-primary"
+          style={{ left: -(12 + indentPx + 1 + 5) }}
+        />
+      ) : null}
       {menu}
     </div>
   );
