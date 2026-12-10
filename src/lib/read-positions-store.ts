@@ -69,6 +69,20 @@ export function setNewMessages(newMessages: NewMessages): void {
   appAtomRegistry.set(newMessagesAtom, newMessages);
 }
 
+/**
+ * A text channel to show from its first unread message, as on opening it,
+ * even if it's already open and the reader has scrolled away.
+ */
+export const firstUnreadRequestAtom =
+  stateAtom<ResourceKey<TextChannelId> | null>(null);
+
+/** Asks for a text channel to be shown from its first unread message. */
+export function showFirstUnread(
+  textChannelKey: ResourceKey<TextChannelId> | null
+): void {
+  appAtomRegistry.set(firstUnreadRequestAtom, textChannelKey);
+}
+
 /** Whether `a` is later than `b`, where no position is the earliest. */
 export function isLaterPosition(
   a: MessagePosition | null,
@@ -371,4 +385,5 @@ bindStoreToActiveAccount(() => {
   markedByKey = new Map();
   setState(readPositionsAtom, initialState);
   setNewMessages(null);
+  showFirstUnread(null);
 });

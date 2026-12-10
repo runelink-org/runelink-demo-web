@@ -12,6 +12,7 @@ import { dmChannelDisplay } from "@/lib/dm-display";
 import {
   readPositionsAtom,
   selectUnreadCount,
+  showFirstUnread,
   sortByLatestMessage,
   unreadLabel,
 } from "@/lib/read-positions-store";
@@ -38,6 +39,8 @@ function UnreadDmRailLink({
       isSelected={false}
       isUnread
       onSelect={() => {
+        // Even if it's open and scrolled up
+        showFirstUnread(resourceKey(textChannelRefOf(dmChannel)));
         onSelect(dmChannel);
       }}
       className="rounded-full border-transparent bg-transparent hover:border-transparent hover:bg-transparent"
