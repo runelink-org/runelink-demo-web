@@ -57,25 +57,16 @@ it.effect("a list is fetched again while it changes, up to three times", () =>
   })
 );
 
-it("DMs are listed newest first, as the host lists them", () => {
+it("a new DM is listed first, and a replaced one keeps its place", () => {
   const oldest = membership(1, "2026-11-28T12:00:00Z");
   const middle = membership(2, "2026-11-29T12:00:00Z");
   const newest = membership(3, "2026-11-30T12:00:00Z");
 
-  assert.deepEqual(ids(upsertDmMembershipEntry([newest, oldest], middle)), [
-    newest.dm_channel.id,
-    middle.dm_channel.id,
+  assert.deepEqual(ids(upsertDmMembershipEntry([newest, middle], oldest)), [
     oldest.dm_channel.id,
-  ]);
-  assert.deepEqual(ids(upsertDmMembershipEntry([middle], oldest)), [
-    middle.dm_channel.id,
-    oldest.dm_channel.id,
-  ]);
-  assert.deepEqual(ids(upsertDmMembershipEntry([middle], newest)), [
     newest.dm_channel.id,
     middle.dm_channel.id,
   ]);
-  // Replacing one keeps its place
   const promoted = { ...middle, role: "admin" as const };
   const replaced = upsertDmMembershipEntry([newest, middle, oldest], promoted);
   assert.deepEqual(ids(replaced), ids([newest, middle, oldest]));

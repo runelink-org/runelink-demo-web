@@ -9,7 +9,7 @@ import type {
   ServerRef,
   UserRef,
 } from "@runelink/sdk";
-import { compareTimestamps, newestResource } from "@/lib/resource-version";
+import { newestResource } from "@/lib/resource-version";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 
 const membershipOrder = Order.make<ServerMembership>((left, right) => {
@@ -49,9 +49,9 @@ export function removeMembership(
 }
 
 /**
- * Adds or replaces one of the account's DM channel memberships. They are
- * listed as the host lists them, by when their DM channel was created, newest
- * first.
+ * Adds or replaces one of the account's DM channel memberships. A new one,
+ * just started or joined, goes first, as the host lists DM channels by their
+ * latest message.
  */
 export function upsertDmMembershipEntry(
   memberships: readonly DmChannelMembership[],
@@ -60,26 +60,15 @@ export function upsertDmMembershipEntry(
   const current = memberships.find((membership) =>
     sameResource(membership.dm_channel, next.dm_channel)
   );
-  if (current) {
-    return memberships.map((membership) =>
-      membership === current
-        ? {
-            ...next,
-            dm_channel: newestResource(next.dm_channel, current.dm_channel),
-          }
-        : membership
-    );
-  }
-  const index = memberships.findIndex(
-    (membership) =>
-      compareTimestamps(
-        membership.dm_channel.created_at,
-        next.dm_channel.created_at
-      ) < 0
+  if (!current) return [next, ...memberships];
+  return memberships.map((membership) =>
+    membership === current
+      ? {
+          ...next,
+          dm_channel: newestResource(next.dm_channel, current.dm_channel),
+        }
+      : membership
   );
-  return index === -1
-    ? [...memberships, next]
-    : [...memberships.slice(0, index), next, ...memberships.slice(index)];
 }
 
 // Server and DM channel members have the same shape

@@ -12,6 +12,7 @@ import { dmChannelDisplay } from "@/lib/dm-display";
 import {
   readPositionsAtom,
   selectUnreadCount,
+  sortByLatestMessage,
   unreadLabel,
 } from "@/lib/read-positions-store";
 import { useMessagePrefetch } from "@/lib/use-message-prefetch";
@@ -57,7 +58,7 @@ function UnreadDmRailLink({
   );
 }
 
-/** The DMs with unread messages, most recent first, for the rail. */
+/** The DMs with unread messages, latest message first, for the rail. */
 export function UnreadDmRailLinks({
   onSelectDm,
 }: {
@@ -68,7 +69,10 @@ export function UnreadDmRailLinks({
     (state) => state.memberships
   );
   const readPositions = useAtomValue(readPositionsAtom);
-  const unreadDms = (memberships ?? []).flatMap(({ dm_channel }) => {
+  const unreadDms = sortByLatestMessage(
+    memberships ?? [],
+    readPositions
+  ).flatMap(({ dm_channel }) => {
     const unreadCount = selectUnreadCount(
       readPositions,
       textChannelRefOf(dm_channel)

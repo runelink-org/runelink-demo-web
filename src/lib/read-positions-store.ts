@@ -5,6 +5,7 @@ import {
   textChannelRefOf,
 } from "@runelink/sdk";
 import type {
+  DmChannelMembership,
   Message,
   MessagePosition,
   ReadPosition,
@@ -13,7 +14,9 @@ import type {
   TextChannelId,
   TextChannelRef,
 } from "@runelink/sdk";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Order from "effect/Order";
 import { sameUserRef } from "@/lib/account-storage";
 import {
   appAtomRegistry,
@@ -23,6 +26,7 @@ import {
 } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { omitRecordKeys } from "@/lib/record";
+import { compareTimestamps } from "@/lib/resource-version";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
 import { request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
@@ -90,6 +94,27 @@ export function selectUnreadCount(
   return (
     state.summaryByTextChannelKey[resourceKey(textChannelRef)]?.unread_count ??
     0
+  );
+}
+
+/**
+ * Orders DMs by their latest message, newest first, as the host lists them
+ * until the summaries load. One without messages, or without a summary, goes
+ * by when it was created.
+ */
+export function sortByLatestMessage(
+  memberships: readonly DmChannelMembership[],
+  state: ReadPositionsState
+): readonly DmChannelMembership[] {
+  if (!state.isLoaded) return memberships;
+  const latestAt = ({ dm_channel: dmChannel }: DmChannelMembership) =>
+    state.summaryByTextChannelKey[resourceKey(textChannelRefOf(dmChannel))]
+      ?.latest_message?.created_at ?? dmChannel.created_at;
+  return Arr.sort(
+    memberships,
+    Order.make<DmChannelMembership>((a, b) =>
+      Order.Number(compareTimestamps(latestAt(b), latestAt(a)), 0)
+    )
   );
 }
 

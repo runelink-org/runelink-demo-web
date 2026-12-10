@@ -6,6 +6,7 @@ import type {
   NewDmChannel,
 } from "@runelink/sdk";
 import { MessageCircle, Plus } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { CreateDmDialog } from "@/components/dms/CreateDmDialog";
 import { DmListItem } from "@/components/dms/DmListItem";
@@ -20,6 +21,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  readPositionsAtom,
+  sortByLatestMessage,
+} from "@/lib/read-positions-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { sameResource } from "@/lib/runelink-store-utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -45,6 +50,7 @@ export function DmSidebarPanel({
 }: DmSidebarPanelProps) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const backgroundMenu = useContextActionsMenu();
+  const readPositions = useAtomValue(readPositionsAtom);
 
   function renderList() {
     if (memberships === null) {
@@ -62,14 +68,16 @@ export function DmSidebarPanel({
     }
     return (
       <div className="flex flex-col gap-0.5">
-        {memberships.map(({ dm_channel: dmChannel }) => (
-          <DmListItem
-            key={resourceKey(dmChannel)}
-            dmChannel={dmChannel}
-            isSelected={sameResource(dmChannel, selectedDmChannelRef)}
-            onSelect={onSelectDm}
-          />
-        ))}
+        {sortByLatestMessage(memberships, readPositions).map(
+          ({ dm_channel: dmChannel }) => (
+            <DmListItem
+              key={resourceKey(dmChannel)}
+              dmChannel={dmChannel}
+              isSelected={sameResource(dmChannel, selectedDmChannelRef)}
+              onSelect={onSelectDm}
+            />
+          )
+        )}
       </div>
     );
   }
