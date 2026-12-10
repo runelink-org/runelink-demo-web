@@ -1255,7 +1255,7 @@ export function App() {
     authReturnRouteRef.current = null;
     setManageOriginAccountKey(null);
     setShouldPrefillAccount(true);
-    backOrReplace(getContentRoute(selectedServerRef, selectedChannelId));
+    backOrReplace(dmsRoute);
   }
 
   function handleSendMessage(
@@ -1428,7 +1428,7 @@ export function App() {
                     serverRef: route.serverRef,
                     channelId: route.channelId,
                   }
-                : { screen: "server", serverRef: route.serverRef }
+                : getContentRoute(selectedServerRef, selectedChannelId)
             );
           }}
           onDeleteChannel={handleDeleteChannel}

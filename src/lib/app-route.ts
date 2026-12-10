@@ -66,8 +66,10 @@ export function getContentRoute(
   return { screen: "channel", serverRef, channelId };
 }
 
+// Pushed entries record the path of the entry before them. Replacing an entry
+// keeps it, since the entry before is the same.
 const isAppHistoryState = Schema.is(
-  Schema.Struct({ runelinkNavigation: Schema.Literal(true) })
+  Schema.Struct({ previousPath: Schema.String })
 );
 
 const decodePathSegment = Option.liftThrowable(decodeURIComponent);
@@ -229,20 +231,30 @@ export function getAppRoutePath(
   }
 }
 
-export function isAppHistoryEntry(value: unknown): boolean {
-  return isAppHistoryState(value);
+/**
+ * Whether the entry before the one with this history state is a page in the
+ * app, other than the account screen, which back buttons never return to.
+ */
+export function canGoBackInApp(state: unknown): boolean {
+  if (!isAppHistoryState(state)) return false;
+  const previousRoute = parseAppRoute(state.previousPath);
+  return previousRoute !== null && previousRoute.screen !== "auth";
 }
 
 export function writeAppRoute(route: AppRoute, mode: "push" | "replace"): void {
   const path = getAppRoutePath(route);
   if (mode === "push") {
-    window.history.pushState({ runelinkNavigation: true }, "", path);
+    window.history.pushState(
+      { previousPath: window.location.pathname },
+      "",
+      path
+    );
     return;
   }
 
   const state: unknown = window.history.state;
   window.history.replaceState(
-    isAppHistoryEntry(state) ? state : null,
+    isAppHistoryState(state) ? state : null,
     "",
     path
   );
