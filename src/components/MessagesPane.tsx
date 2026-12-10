@@ -538,8 +538,7 @@ function MessageList({
   onCancelEdit: () => void;
   onDeleteMessage: (message: Message) => RequestEffect<void>;
   onReply: (message: ActiveMessage) => void;
-  // The read position the new messages divider follows, if it is shown,
-  // where none starts it before the channel's first message
+  // The read position the new messages divider follows, if it is shown
   newMessagesAfter: MessagePosition | null | undefined;
 }) {
   const [messagePendingDelete, setMessagePendingDelete] =
@@ -566,7 +565,8 @@ function MessageList({
       : firstNewMessage(
           activeMessages,
           newMessagesAfter,
-          messageWindow?.before === null
+          // No divider above the first loaded message
+          false
         )?.id;
 
   return (
@@ -595,7 +595,8 @@ function MessageList({
             const isCompact =
               !isFirstNew &&
               shouldCompactMessage(message, previous, isOneToOne);
-            const leadingMessageOffset = !isCompact && index > 0;
+            // The divider spaces the first new message itself
+            const leadingMessageOffset = !isCompact && index > 0 && !isFirstNew;
             const canDeleteMessage =
               canModerateMessages ||
               (Boolean(activeAccount) &&

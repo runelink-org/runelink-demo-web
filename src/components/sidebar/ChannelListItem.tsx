@@ -16,6 +16,7 @@ import { useMessagePrefetch } from "@/lib/use-message-prefetch";
 type ChannelListItemProps = {
   channel: TextServerChannel;
   isSelected: boolean;
+  indentPx: number;
   canDeleteChannel: boolean;
   onSelect: (channel: ServerChannel) => void;
   onDeleteChannel: (channel: ServerChannel) => void;
@@ -25,6 +26,7 @@ type ChannelListItemProps = {
 export function ChannelListItem({
   channel,
   isSelected,
+  indentPx,
   canDeleteChannel,
   onSelect,
   onDeleteChannel,
@@ -42,6 +44,7 @@ export function ChannelListItem({
       icon={Hash}
       label={channel.title}
       isSelected={isSelected}
+      indentPx={indentPx}
       unreadCount={unreadCount}
       href={getAppRoutePath({
         screen: "channel",

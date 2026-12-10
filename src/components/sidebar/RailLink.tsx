@@ -116,7 +116,7 @@ export function RailLink({
   const railTooltip = useRailTooltip(label, isTooltipSuppressed);
   let barClassName = "h-6 opacity-0 group-hover:opacity-60";
   if (isSelected) barClassName = "h-8";
-  else if (isUnread) barClassName = "h-2 group-hover:h-5";
+  else if (isUnread) barClassName = "h-2.5 group-hover:h-6";
 
   return (
     <>
@@ -136,9 +136,11 @@ export function RailLink({
         aria-current={isSelected ? "location" : undefined}
         aria-label={isUnread ? `${label}, unread messages` : label}
       >
+        {/* Centered on the rail's edge, past the 16px gap and the link's border,
+        which cuts it in half */}
         <span
           className={cn(
-            "pointer-events-none absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-full bg-primary transition-[height,opacity]",
+            "pointer-events-none absolute -left-[22px] top-1/2 w-2.5 -translate-y-1/2 rounded-full bg-primary transition-[height,opacity]",
             barClassName
           )}
         />
