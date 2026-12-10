@@ -14,9 +14,9 @@ import {
   useState,
 } from "react";
 import {
+  canGoBackInApp,
   getAppRoutePath,
   getContentRoute,
-  isAppHistoryEntry,
   isDmRoute,
   parseAppRoute,
   writeAppRoute,
@@ -100,7 +100,7 @@ export function useAppNavigation() {
 
   const backOrReplace = useCallback(
     (fallbackRoute: AppRoute) => {
-      if (isAppHistoryEntry(window.history.state)) {
+      if (canGoBackInApp(window.history.state)) {
         window.history.back();
         return;
       }

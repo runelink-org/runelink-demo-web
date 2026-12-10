@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { getAppRoutePath, parseAppRoute } from "../src/lib/app-route.ts";
+import {
+  canGoBackInApp,
+  getAppRoutePath,
+  parseAppRoute,
+} from "../src/lib/app-route.ts";
 import * as fixtures from "./fixtures.ts";
 
 const serverRef = fixtures.serverRef({
@@ -116,4 +120,23 @@ it("DM routes name the DM channel's host and keep message links", () => {
   });
   assert.deepEqual(parseAppRoute("/dms"), { screen: "dms" });
   assert.equal(parseAppRoute(`/dms/localhost/not-a-uuid`), null);
+});
+
+function pushedOver(previousPath: string) {
+  return { previousPath };
+}
+
+it("back buttons only go back to pages in the app other than the account screen", () => {
+  for (const previousPath of [serverPath, `${serverPath}/`, "/dms"]) {
+    assert.ok(canGoBackInApp(pushedOver(previousPath)));
+  }
+  for (const state of [
+    pushedOver("/auth"),
+    pushedOver("/auth/"),
+    pushedOver("/not-the-app"),
+    { runelinkNavigation: true },
+    null,
+  ]) {
+    assert.equal(canGoBackInApp(state), false);
+  }
 });
