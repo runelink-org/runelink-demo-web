@@ -1574,6 +1574,7 @@ export function App() {
             onSelectDms={() => {
               navigate(dmsRoute, "push");
             }}
+            onSelectDm={handleSelectDm}
             onManageAccounts={() => {
               handleOpenAuth(false);
             }}
