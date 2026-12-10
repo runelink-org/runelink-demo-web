@@ -46,7 +46,7 @@ import {
 } from "@/lib/runelink-store-utils";
 
 type DmChannelsState = {
-  // The active account's memberships, most recent first, once loaded
+  // The active account's memberships, once loaded
   memberships: readonly DmChannelMembership[] | null;
   // Whether the memberships need listing, such as before they load, after
   // reconnecting, or when they miss a DM channel the account is in
