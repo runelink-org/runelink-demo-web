@@ -1,6 +1,7 @@
 import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import type {
+  DmChannel,
   Host,
   ResourceKey,
   Server,
@@ -29,6 +30,7 @@ import { ServerRailSettingsMenu } from "@/components/sidebar/ServerRailSettingsM
 import { ServerActionsMenu } from "@/components/sidebar/ServerActionsMenu";
 import { RailLink } from "@/components/sidebar/RailLink";
 import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
+import { UnreadDmRailLinks } from "@/components/sidebar/UnreadDmRailLinks";
 import { Separator } from "@/components/ui/separator";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
@@ -56,6 +58,7 @@ type SidebarProps = {
   dmsPanel: ReactNode;
   dmsHref: string;
   onSelectDms: () => void;
+  onSelectDm: (dmChannel: DmChannel) => void;
   onManageAccounts: () => void;
   onSelectAccount: () => void;
   onSelectServer: (serverRef: ServerRef) => void;
@@ -134,6 +137,7 @@ export function Sidebar({
   dmsPanel,
   dmsHref,
   onSelectDms,
+  onSelectDm,
   onManageAccounts,
   onSelectAccount,
   onSelectServer,
@@ -423,6 +427,7 @@ export function Sidebar({
                 className="size-8 bg-current [mask:url(/logos/runelink_logo_black.svg)_center/contain_no-repeat]"
               />
             </RailLink>
+            <UnreadDmRailLinks onSelectDm={onSelectDm} />
             <Separator className="w-8 bg-sidebar-border" />
           </div>
         )}

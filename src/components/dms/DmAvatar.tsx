@@ -9,6 +9,8 @@ type DmAvatarProps = {
   users: readonly UserRef[];
   // The background behind the avatar, which its badge and overlap cut into
   cutoutClassName: string;
+  // Whether a one-to-one DM channel shows its user's presence status
+  showsPresence?: boolean;
 };
 
 /**
@@ -16,7 +18,12 @@ type DmAvatarProps = {
  * group's first two other members, the first in front, once they are listed.
  * A group with one other member shows them alone.
  */
-export function DmAvatar({ kind, users, cutoutClassName }: DmAvatarProps) {
+export function DmAvatar({
+  kind,
+  users,
+  cutoutClassName,
+  showsPresence = true,
+}: DmAvatarProps) {
   const [front, back] = users;
   if (front === undefined) {
     return (
@@ -29,7 +36,9 @@ export function DmAvatar({ kind, users, cutoutClassName }: DmAvatarProps) {
     return (
       <div className="relative shrink-0">
         <UserAvatar userRef={front} />
-        <PresenceBadge userRef={front} className={cutoutClassName} />
+        {showsPresence ? (
+          <PresenceBadge userRef={front} className={cutoutClassName} />
+        ) : null}
       </div>
     );
   }
