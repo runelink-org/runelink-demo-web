@@ -92,8 +92,10 @@ import { runPromise } from "@/lib/runtime";
 import {
   isLaterPosition,
   markRead,
+  firstUnreadRequestAtom,
   newMessagesAtom,
   setNewMessages,
+  showFirstUnread,
   readPositionsAtom,
 } from "@/lib/read-positions-store";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
@@ -1030,11 +1032,17 @@ export function MessagesPane({
     (state) => state.isLoaded
   );
 
+  const isFirstUnreadRequested =
+    useAtomValue(firstUnreadRequestAtom) === selectedChannelKey &&
+    selectedChannelKey !== null;
+
   // Opening a channel with unread messages opens at the first of them, below
   // a divider, unless it opens at a linked message. The channel is marked
-  // read right away. This runs before the restore effect below, which does
-  // the scrolling.
+  // read right away. A request to show the first unread message opens it
+  // again. This runs before the restore effect below, which does the
+  // scrolling.
   useLayoutEffect(() => {
+    if (isFirstUnreadRequested) hasOpenedRef.current = false;
     if (
       textChannelRef === null ||
       selectedChannelKey === null ||
@@ -1046,6 +1054,7 @@ export function MessagesPane({
       return;
     }
     hasOpenedRef.current = true;
+    showFirstUnread(null);
     const summary =
       getState(readPositionsAtom).summaryByTextChannelKey[selectedChannelKey];
     // Not in a hidden tab, such as one restored in the background
@@ -1066,7 +1075,8 @@ export function MessagesPane({
     // opened leave the view where they are
     if (
       hasTarget ||
-      (hasRestoredScrollRef.current &&
+      (!isFirstUnreadRequested &&
+        hasRestoredScrollRef.current &&
         getState(messageScrollAtom)[selectedChannelKey] != null)
     ) {
       return;
@@ -1100,6 +1110,7 @@ export function MessagesPane({
     void runPromise(moveWindowToMessage(textChannelRef, readMessage.id));
   }, [
     hasTarget,
+    isFirstUnreadRequested,
     isMessagesLoading,
     isReadPositionsLoaded,
     messageWindow,
