@@ -265,3 +265,17 @@ it.effect("marking a channel without a summary again sends nothing", () =>
     assert.equal(requests.length, 1);
   }).pipe(Effect.provideService(sessionTag, session))
 );
+
+it("only new messages from others count as new, even without a summary", () => {
+  const note = readPositions.noteMessageForReadPositions;
+  assert.equal(note(message(3, bob)), true);
+  assert.equal(note(message(3, bob, { body: "x" })), false);
+  assert.equal(note(message(4, ana)), false);
+  const edited_at = "2026-12-06T13:00:00Z";
+  assert.equal(note(message(5, bob, { edited_at })), false);
+
+  const text_channel_id = fixtures.textChannelId(fixtures.uuid(2));
+  assert.equal(note(message(5, bob, { text_channel_id })), true);
+  assert.equal(note(message(6, ana, { text_channel_id })), false);
+  assert.equal(note(message(5, bob, { text_channel_id, edited_at })), false);
+});

@@ -51,6 +51,7 @@ import {
   closeMessageEdit,
   updateReplyTarget,
 } from "@/lib/message-composer-store";
+import { playMessageSound } from "@/lib/message-sound";
 import {
   isDeletingMessage,
   messagesAtom,
@@ -377,8 +378,8 @@ export function removeChannelState(
 
 function handleMessageUpsert(message: Message): void {
   captureChannelNavigationUpdate(message);
-  noteMessageForReadPositions(message);
   const textChannelKey = resourceKey(textChannelRefOf(message));
+  if (noteMessageForReadPositions(message)) playMessageSound(textChannelKey);
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
   if (loadedMessages === undefined) return;
