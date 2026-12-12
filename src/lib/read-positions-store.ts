@@ -190,37 +190,42 @@ export function applyReadPositions(positions: readonly ReadPosition[]): void {
 }
 
 /**
- * Counts a new message from someone else as unread. Edits change nothing,
- * and a deleted unread message is counted again by fetching its channel's
- * summary.
+ * Counts a new message from someone else as unread, returning whether it is
+ * one. Edits change nothing, and a deleted unread message is counted again by
+ * fetching its channel's summary.
  */
-export function noteMessageForReadPositions(message: Message): void {
+export function noteMessageForReadPositions(message: Message): boolean {
   const state = getState(readPositionsAtom);
   const textChannelRef = textChannelRefOf(message);
   const summary = state.summaryByTextChannelKey[resourceKey(textChannelRef)];
+  const isOwn = sameUserRef(
+    authAtom.pipe(getState, getActiveAccount),
+    message.author
+  );
+  // Without a summary that has the message, such as in a DM that someone just
+  // started, an edit or deletion would otherwise look new
+  const isNew =
+    !isOwn && message.edited_at === null && message.deleted_at === null;
   if (summary === undefined || !state.isLoaded) {
     markStale(textChannelRef);
-    return;
+    return isNew;
   }
   if (message.deleted_at !== null) {
     if (isLaterPosition(message, summary.read_message)) {
       markStale(textChannelRef);
     }
-    return;
+    return false;
   }
-  if (!isLaterPosition(message, summary.latest_message)) return;
-  const isOwn = sameUserRef(
-    authAtom.pipe(getState, getActiveAccount),
-    message.author
-  );
+  if (!isLaterPosition(message, summary.latest_message)) return false;
+  const isUnread = !isOwn && isLaterPosition(message, summary.read_message);
   setSummary({
     ...summary,
     latest_message: { id: message.id, created_at: message.created_at },
-    unread_count:
-      isOwn || !isLaterPosition(message, summary.read_message)
-        ? summary.unread_count
-        : Math.min(summary.unread_count + 1, UNREAD_COUNT_LIMIT),
+    unread_count: isUnread
+      ? Math.min(summary.unread_count + 1, UNREAD_COUNT_LIMIT)
+      : summary.unread_count,
   });
+  return isUnread && isNew;
 }
 
 // Changes with each account, so work started for one stops there

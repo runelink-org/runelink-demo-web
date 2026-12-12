@@ -1,4 +1,4 @@
-import { Cog, MonitorSmartphone, Moon, Sun } from "lucide-react";
+import { Cog, MonitorSmartphone, Moon, Sun, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -8,16 +8,28 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAtomValue } from "@effect/atom-react";
+import { messageSoundsAtom, setMessageSounds } from "@/lib/message-sound";
 import {
   initializeThemeStore,
   resolveTheme,
   setSelectedTheme,
   themeAtom,
 } from "@/lib/theme";
+
+const MESSAGE_SOUNDS = [
+  { value: "all", label: "All Messages" },
+  { value: "dms", label: "DMs Only" },
+  { value: "off", label: "Off" },
+];
 
 export function ServerRailSettingsMenu() {
   const triggerRef = useRef<HTMLSpanElement | null>(null);
@@ -30,6 +42,7 @@ export function ServerRailSettingsMenu() {
   } | null>(null);
   const selectedTheme = useAtomValue(themeAtom, (state) => state.selectedTheme);
   const systemTheme = useAtomValue(themeAtom, (state) => state.systemTheme);
+  const messageSounds = useAtomValue(messageSoundsAtom);
 
   const effectiveTheme = resolveTheme(selectedTheme, systemTheme);
   const isFollowingSystem = selectedTheme === "system";
@@ -138,6 +151,29 @@ export function ServerRailSettingsMenu() {
               )}
               <span className="font-medium">Dark Mode</span>
             </DropdownMenuCheckboxItem>
+
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger className="cursor-pointer gap-3 rounded-xl px-3 py-2">
+                <Volume2 className="size-4" />
+                <span className="font-medium">Message Sounds</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-48 rounded-2xl p-2">
+                <DropdownMenuRadioGroup
+                  value={messageSounds}
+                  onValueChange={setMessageSounds}
+                >
+                  {MESSAGE_SOUNDS.map(({ value, label }) => (
+                    <DropdownMenuRadioItem
+                      key={value}
+                      value={value}
+                      className="cursor-pointer rounded-xl px-3 py-2 font-medium"
+                    >
+                      {label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>

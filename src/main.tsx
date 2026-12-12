@@ -7,10 +7,12 @@ import { App } from "./App.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HostTransportDialog } from "@/components/HostTransportDialog";
 import { AppAtomRegistryProvider } from "@/lib/atom-registry";
+import { initializeMessageSound } from "@/lib/message-sound";
 import { initializeThemeStore } from "@/lib/theme";
 import { trackVisualViewport } from "@/lib/visual-viewport";
 
 initializeThemeStore();
+initializeMessageSound();
 trackVisualViewport();
 
 const root = document.querySelector("#root");

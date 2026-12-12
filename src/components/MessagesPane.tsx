@@ -66,6 +66,7 @@ import {
   setScrollPosition,
 } from "@/lib/message-scroll-store";
 import type { MessageScrollPosition } from "@/lib/message-scroll-store";
+import { setOpenTextChannel } from "@/lib/message-sound";
 import {
   cancelJumpToMessage,
   jumpToMessage as moveWindowToMessage,
@@ -1118,6 +1119,13 @@ export function MessagesPane({
     selectedMessages,
     textChannelRef,
   ]);
+
+  useEffect(() => {
+    setOpenTextChannel(selectedChannelKey);
+    return () => {
+      setOpenTextChannel(null);
+    };
+  }, [selectedChannelKey]);
 
   // Marks the newest messages read while the reader follows them
   const markFollowedRead = useCallback(() => {
