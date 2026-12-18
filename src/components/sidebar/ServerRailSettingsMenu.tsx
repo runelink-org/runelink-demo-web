@@ -17,7 +17,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAtomValue } from "@effect/atom-react";
-import { messageSoundsAtom, setMessageSounds } from "@/lib/message-sound";
+import { Slider } from "@/components/ui/slider";
+import { cn } from "@/lib/utils";
+import {
+  messageSoundsAtom,
+  messageSoundVolumeAtom,
+  previewMessageSound,
+  setMessageSounds,
+  setMessageSoundVolume,
+} from "@/lib/message-sound";
 import {
   initializeThemeStore,
   resolveTheme,
@@ -43,6 +51,7 @@ export function ServerRailSettingsMenu() {
   const selectedTheme = useAtomValue(themeAtom, (state) => state.selectedTheme);
   const systemTheme = useAtomValue(themeAtom, (state) => state.systemTheme);
   const messageSounds = useAtomValue(messageSoundsAtom);
+  const messageSoundVolume = useAtomValue(messageSoundVolumeAtom);
 
   const effectiveTheme = resolveTheme(selectedTheme, systemTheme);
   const isFollowingSystem = selectedTheme === "system";
@@ -172,6 +181,33 @@ export function ServerRailSettingsMenu() {
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <div
+                  className={cn(
+                    "flex flex-col gap-3 px-3 py-2",
+                    messageSounds === "off" && "cursor-not-allowed"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "text-sm font-medium",
+                      messageSounds === "off" && "opacity-50"
+                    )}
+                  >
+                    Volume
+                  </span>
+                  <Slider
+                    aria-label="Volume"
+                    disabled={messageSounds === "off"}
+                    value={messageSoundVolume * 100}
+                    onValueChange={(value) => {
+                      if (typeof value === "number") {
+                        setMessageSoundVolume(value / 100);
+                      }
+                    }}
+                    onValueCommitted={previewMessageSound}
+                  />
+                </div>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           </DropdownMenuGroup>
