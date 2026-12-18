@@ -1,5 +1,5 @@
 import { Cog, MonitorSmartphone, Moon, Sun, Volume2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import {
@@ -52,6 +52,7 @@ export function ServerRailSettingsMenu() {
   const systemTheme = useAtomValue(themeAtom, (state) => state.systemTheme);
   const messageSounds = useAtomValue(messageSoundsAtom);
   const messageSoundVolume = useAtomValue(messageSoundVolumeAtom);
+  const volumeLabelId = useId();
 
   const effectiveTheme = resolveTheme(selectedTheme, systemTheme);
   const isFollowingSystem = selectedTheme === "system";
@@ -189,6 +190,7 @@ export function ServerRailSettingsMenu() {
                   )}
                 >
                   <span
+                    id={volumeLabelId}
                     className={cn(
                       "text-sm font-medium",
                       messageSounds === "off" && "opacity-50"
@@ -197,7 +199,7 @@ export function ServerRailSettingsMenu() {
                     Volume
                   </span>
                   <Slider
-                    aria-label="Volume"
+                    aria-labelledby={volumeLabelId}
                     disabled={messageSounds === "off"}
                     value={messageSoundVolume * 100}
                     onValueChange={(value) => {

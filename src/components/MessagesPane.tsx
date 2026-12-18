@@ -1120,12 +1120,18 @@ export function MessagesPane({
     textChannelRef,
   ]);
 
+  // Whether the pane shows the channel's messages, rather than an error or
+  // a loading screen
+  const isShowingMessages =
+    (messagesError == null || messagesError === "") &&
+    !(isMessagesLoading && selectedMessages.length === 0);
   useEffect(() => {
+    if (!isShowingMessages) return undefined;
     setOpenTextChannel(selectedChannelKey);
     return () => {
       setOpenTextChannel(null);
     };
-  }, [selectedChannelKey]);
+  }, [isShowingMessages, selectedChannelKey]);
 
   // Marks the newest messages read while the reader follows them
   const markFollowedRead = useCallback(() => {
