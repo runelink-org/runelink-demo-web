@@ -9,21 +9,37 @@ import { messageScrollAtom } from "@/lib/message-scroll-store";
 import { presenceAtom } from "@/lib/presence-store";
 
 const STORAGE_KEY = "runelink.demo.message-sounds";
+const VOLUME_STORAGE_KEY = "runelink.demo.message-sound-volume";
 // A burst of messages plays one sound
 const MIN_INTERVAL_MS = 2000;
 
 const MessageSoundsSchema = Schema.Literals(["all", "dms", "off"]);
 type MessageSounds = typeof MessageSoundsSchema.Type;
 const decodeMessageSounds = Schema.decodeUnknownOption(MessageSoundsSchema);
+const decodeVolume = Schema.decodeUnknownOption(
+  Schema.FiniteFromString.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
+);
 
 export const messageSoundsAtom = stateAtom<MessageSounds>("dms");
+/**
+ * From 0 (silent) to 1 (the file's level). The default of 0.5 is a typical
+ * level for chat apps' notification sounds.
+ */
+export const messageSoundVolumeAtom = stateAtom(0.5);
 
-function loadMessageSounds(): void {
+function loadSettings(): void {
   appAtomRegistry.set(
     messageSoundsAtom,
     Option.getOrElse(
       decodeMessageSounds(window.localStorage.getItem(STORAGE_KEY)),
       () => "dms" as const
+    )
+  );
+  appAtomRegistry.set(
+    messageSoundVolumeAtom,
+    Option.getOrElse(
+      decodeVolume(window.localStorage.getItem(VOLUME_STORAGE_KEY)),
+      () => 0.5
     )
   );
 }
@@ -33,14 +49,19 @@ export function setMessageSounds(messageSounds: MessageSounds): void {
   window.localStorage.setItem(STORAGE_KEY, messageSounds);
 }
 
+export function setMessageSoundVolume(volume: number): void {
+  appAtomRegistry.set(messageSoundVolumeAtom, volume);
+  window.localStorage.setItem(VOLUME_STORAGE_KEY, String(volume));
+}
+
 let audio: HTMLAudioElement | null = null;
 let openTextChannelKey: ResourceKey<TextChannelId> | null = null;
 let lastPlayedAt = -Infinity;
 
-/** Loads the sound and the setting, which other tabs can change. */
+/** Loads the sound and its settings, which other tabs can change. */
 export function initializeMessageSound(): void {
-  loadMessageSounds();
-  window.addEventListener("storage", loadMessageSounds);
+  loadSettings();
+  window.addEventListener("storage", loadSettings);
 
   audio = new Audio(messageReceivedUrl);
   // Safari only plays an element outside of a user's action once one has
@@ -98,8 +119,16 @@ export function playMessageSound(
   const now = performance.now();
   if (now - lastPlayedAt < MIN_INTERVAL_MS) return;
   lastPlayedAt = now;
+  previewMessageSound();
+}
+
+/** Plays the sound at the chosen volume, whatever the other settings. */
+export function previewMessageSound(): void {
+  if (audio === null) return;
   // Try again if the sound failed to download
-  if (audio?.error != null) audio.load();
+  if (audio.error != null) audio.load();
+  audio.volume = getState(messageSoundVolumeAtom);
+  audio.currentTime = 0;
   // Browsers block audio until the user interacts with the page
-  audio?.play().catch(() => undefined);
+  audio.play().catch(() => undefined);
 }
