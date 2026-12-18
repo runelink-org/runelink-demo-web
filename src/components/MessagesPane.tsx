@@ -1123,6 +1123,8 @@ export function MessagesPane({
   // Whether the pane shows the channel's messages, rather than an error or
   // a loading screen
   const isShowingMessages =
+    (sidebarError == null || sidebarError === "") &&
+    !isSidebarLoading &&
     (messagesError == null || messagesError === "") &&
     !(isMessagesLoading && selectedMessages.length === 0);
   useEffect(() => {

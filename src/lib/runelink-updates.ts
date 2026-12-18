@@ -165,15 +165,15 @@ export function removeServerState(serverRef: ServerRef): void {
 
 function handleDmChannelUpsert(dmChannel: DmChannel): void {
   const { memberships } = getState(dmChannelsAtom);
-  if (
-    memberships !== null &&
-    findDmMembership(memberships, dmChannel) === undefined
-  ) {
-    // A new DM channel's other members only receive the channel, so its
-    // membership is listed again
+  if (findDmMembership(memberships, dmChannel) === undefined) {
+    // Its messages may arrive before the DM is listed
     noteNewDmChannel(dmChannel);
-    markDmMembershipsStale();
-    return;
+    if (memberships !== null) {
+      // A new DM channel's other members only receive the channel, so its
+      // membership is listed again
+      markDmMembershipsStale();
+      return;
+    }
   }
   applyDmChannelUpsert(dmChannel);
 }

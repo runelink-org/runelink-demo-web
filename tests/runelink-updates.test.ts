@@ -5,6 +5,7 @@ import type * as ComposerStoreModule from "../src/lib/message-composer-store.ts"
 import type * as DmChannelsStoreModule from "../src/lib/dm-channels-store.ts";
 import type * as MembershipsStoreModule from "../src/lib/memberships-store.ts";
 import type * as MessagesStoreModule from "../src/lib/messages-store.ts";
+import type * as MessageSoundModule from "../src/lib/message-sound.ts";
 import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as ServersStoreModule from "../src/lib/servers-store.ts";
 import type * as TypingStoreModule from "../src/lib/typing-store.ts";
@@ -29,6 +30,7 @@ let channels: typeof ChannelStateModule;
 let composer: typeof ComposerStoreModule;
 let memberships: typeof MembershipsStoreModule;
 let messages: typeof MessagesStoreModule;
+let messageSound: typeof MessageSoundModule;
 let updates: typeof RunelinkUpdatesModule;
 let servers: typeof ServersStoreModule;
 let typing: typeof TypingStoreModule;
@@ -125,6 +127,9 @@ beforeAll(() =>
     ({ appAtomRegistry: registry } = yield* Effect.promise(
       () => import("../src/lib/atom-registry.ts")
     ));
+    messageSound = yield* Effect.promise(
+      () => import("../src/lib/message-sound.ts")
+    );
     authStore = yield* Effect.promise(() => import("../src/lib/auth-store.ts"));
     dms = yield* Effect.promise(
       () => import("../src/lib/dm-channels-store.ts")
@@ -327,6 +332,24 @@ it("an update about a DM the account's list misses lists it again", () => {
   const state = registry.get(dms.dmChannelsAtom);
   assert.deepEqual(state.memberships, []);
   assert.equal(state.areMembershipsStale, true);
+});
+
+it("a DM started before the account's list loads counts as a DM", () => {
+  const newDm = fixtures.dmChannel({
+    id: fixtures.uuid(8),
+    host: "a.example",
+    text_channel_id: fixtures.uuid(9),
+    created_at: at,
+    updated_at: at,
+    kind: "group",
+    title: null,
+  });
+  registry.set(dms.dmChannelsAtom, {
+    ...registry.get(dms.dmChannelsAtom),
+    memberships: null,
+  });
+  updates.handleRunelinkUpdate({ type: "dm_channel_upserted", data: newDm });
+  assert.equal(messageSound.isDm(resourceKey(textChannelRefOf(newDm))), true);
 });
 
 it("the account's own DM membership adds the DM with its role", () => {
