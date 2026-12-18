@@ -51,7 +51,7 @@ import {
   closeMessageEdit,
   updateReplyTarget,
 } from "@/lib/message-composer-store";
-import { playMessageSound } from "@/lib/message-sound";
+import { noteNewDmChannel, playMessageSound } from "@/lib/message-sound";
 import {
   isDeletingMessage,
   messagesAtom,
@@ -171,6 +171,7 @@ function handleDmChannelUpsert(dmChannel: DmChannel): void {
   ) {
     // A new DM channel's other members only receive the channel, so its
     // membership is listed again
+    noteNewDmChannel(dmChannel);
     markDmMembershipsStale();
     return;
   }

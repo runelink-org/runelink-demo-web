@@ -1,5 +1,5 @@
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
-import type { ResourceKey, TextChannelId } from "@runelink/sdk";
+import type { DmChannel, ResourceKey, TextChannelId } from "@runelink/sdk";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import messageReceivedUrl from "@/assets/message-received.wav";
@@ -57,6 +57,8 @@ export function setMessageSoundVolume(volume: number): void {
 let audio: HTMLAudioElement | null = null;
 let openTextChannelKey: ResourceKey<TextChannelId> | null = null;
 let lastPlayedAt = -Infinity;
+// DMs someone just started, which aren't listed yet
+const newDmTextChannelKeys = new Set<ResourceKey<TextChannelId>>();
 
 /** Loads the sound and its settings, which other tabs can change. */
 export function initializeMessageSound(): void {
@@ -66,10 +68,18 @@ export function initializeMessageSound(): void {
   audio = new Audio(messageReceivedUrl);
   // Safari only plays an element outside of a user's action once one has
   // loaded or played it
-  const unlock = () => audio?.load();
-  const options = { capture: true, once: true };
-  document.addEventListener("click", unlock, options);
-  document.addEventListener("keydown", unlock, options);
+  const unlock = () => {
+    audio?.load();
+    document.removeEventListener("click", unlock, true);
+    document.removeEventListener("keydown", unlock, true);
+  };
+  document.addEventListener("click", unlock, true);
+  document.addEventListener("keydown", unlock, true);
+}
+
+/** Notes a DM that someone just started, before it's listed. */
+export function noteNewDmChannel(dmChannel: DmChannel): void {
+  newDmTextChannelKeys.add(resourceKey(textChannelRefOf(dmChannel)));
 }
 
 /** Notes which text channel's messages are showing, if any. */
@@ -89,14 +99,10 @@ function isFollowing(textChannelKey: ResourceKey<TextChannelId>): boolean {
   );
 }
 
-// Whether a text channel is a DM's, or may be one that is still being listed,
-// such as one that someone just started
-function mayBeDm(textChannelKey: ResourceKey<TextChannelId>): boolean {
-  const { memberships, areMembershipsStale, membershipsError } =
-    getState(dmChannelsAtom);
+function isDm(textChannelKey: ResourceKey<TextChannelId>): boolean {
   return (
-    (areMembershipsStale && membershipsError === null) ||
-    memberships?.some(
+    newDmTextChannelKeys.has(textChannelKey) ||
+    getState(dmChannelsAtom).memberships?.some(
       ({ dm_channel: dmChannel }) =>
         resourceKey(textChannelRefOf(dmChannel)) === textChannelKey
     ) === true
@@ -108,10 +114,13 @@ export function playMessageSound(
   textChannelKey: ResourceKey<TextChannelId>
 ): void {
   const messageSounds = getState(messageSoundsAtom);
+  const { chosenStatus } = getState(presenceAtom);
   if (
     messageSounds === "off" ||
-    getState(presenceAtom).chosenStatus === "do_not_disturb" ||
-    (messageSounds === "dms" && !mayBeDm(textChannelKey)) ||
+    // Silent until the host says whether the user is in Do Not Disturb
+    chosenStatus === null ||
+    chosenStatus === "do_not_disturb" ||
+    (messageSounds === "dms" && !isDm(textChannelKey)) ||
     isFollowing(textChannelKey)
   ) {
     return;
