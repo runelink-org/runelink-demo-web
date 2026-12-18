@@ -7,6 +7,7 @@ import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { messageScrollAtom } from "@/lib/message-scroll-store";
 import { presenceAtom } from "@/lib/presence-store";
+import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
 const STORAGE_KEY = "runelink.demo.message-sounds";
 const VOLUME_STORAGE_KEY = "runelink.demo.message-sound-volume";
@@ -59,6 +60,9 @@ let openTextChannelKey: ResourceKey<TextChannelId> | null = null;
 let lastPlayedAt = -Infinity;
 // DMs someone just started, which aren't listed yet
 const newDmTextChannelKeys = new Set<ResourceKey<TextChannelId>>();
+bindStoreToActiveAccount(() => {
+  newDmTextChannelKeys.clear();
+});
 
 /** Loads the sound and its settings, which other tabs can change. */
 export function initializeMessageSound(): void {
@@ -99,7 +103,8 @@ function isFollowing(textChannelKey: ResourceKey<TextChannelId>): boolean {
   );
 }
 
-function isDm(textChannelKey: ResourceKey<TextChannelId>): boolean {
+/** Whether a text channel is a DM's, listed or just started. */
+export function isDm(textChannelKey: ResourceKey<TextChannelId>): boolean {
   return (
     newDmTextChannelKeys.has(textChannelKey) ||
     getState(dmChannelsAtom).memberships?.some(
