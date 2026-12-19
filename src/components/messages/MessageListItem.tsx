@@ -274,8 +274,15 @@ function MessageListItemContent({
             <div className="flex shrink-0 flex-col self-stretch">
               {authorAvatar}
               {started ? (
-                // Down to the middle of the card of the thread it started
-                <span aria-hidden="true" className="relative mb-[27px] flex-1">
+                // Down to the middle of the card of the thread it started,
+                // which has one line without a title
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "relative flex-1",
+                    started.thread?.title === null ? "mb-[17px]" : "mb-[27px]"
+                  )}
+                >
                   <span className="absolute top-1 bottom-0 left-5 w-8 rounded-bl-lg border-b-2 border-l-2 border-muted-foreground/35" />
                 </span>
               ) : null}
