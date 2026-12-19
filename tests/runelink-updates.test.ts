@@ -87,6 +87,7 @@ function message(host: Host, body = "hello"): ActiveMessage {
     author: null,
     reply_to: null,
     reply_preview: null,
+    thread_id: null,
     body,
     deleted_at: null,
     edited_at: null,

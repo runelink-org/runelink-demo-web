@@ -11,6 +11,8 @@ import {
   ServerIdSchema,
   ServerRefSchema,
   ServerSchema,
+  ServerThreadIdSchema,
+  ServerThreadSchema,
   TextChannelIdSchema,
   UserRefSchema,
 } from "@runelink/sdk";
@@ -23,6 +25,8 @@ export const serverId = Schema.decodeUnknownSync(ServerIdSchema);
 export const serverChannelId = Schema.decodeUnknownSync(ServerChannelIdSchema);
 export const textChannelId = Schema.decodeUnknownSync(TextChannelIdSchema);
 export const messageId = Schema.decodeUnknownSync(MessageIdSchema);
+export const threadId = Schema.decodeUnknownSync(ServerThreadIdSchema);
+export const thread = Schema.decodeUnknownSync(ServerThreadSchema);
 export const serverRef = Schema.decodeUnknownSync(ServerRefSchema);
 export const dmChannelRef = Schema.decodeUnknownSync(DmChannelRefSchema);
 export const dmChannel = Schema.decodeUnknownSync(DmChannelSchema);

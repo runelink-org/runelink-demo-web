@@ -2,6 +2,7 @@ import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   ActiveMessage,
   Message,
+  MessageIdempotencyKey,
   MessageRef,
   ResourceKey,
   TextChannelId,
@@ -21,12 +22,23 @@ type MessageEditState = {
   error: string | null;
 };
 
+// The message the draft replies to or starts a thread from. Starting one
+// keeps the key of its last attempt, so that a retry of the same body finds a
+// thread already created.
+export type ComposerTarget =
+  | { kind: "reply"; message: Message }
+  | {
+      kind: "thread";
+      message: Message;
+      attempt: { key: MessageIdempotencyKey; body: string } | null;
+    };
+
 export type ChannelComposerState = {
   focusedInput: "draft" | "edit";
   draft: string;
   selection: TextareaSelection | null;
   // Kept current by updates, since the window may move away from it
-  replyTo: Message | null;
+  target: ComposerTarget | null;
   editing: MessageEditState | null;
   sending: object | null;
   sendError: string | null;
@@ -36,7 +48,7 @@ export const EMPTY_COMPOSER: ChannelComposerState = {
   focusedInput: "draft",
   draft: "",
   selection: null,
-  replyTo: null,
+  target: null,
   editing: null,
   sending: null,
   sendError: null,
@@ -94,12 +106,13 @@ export function closeMessageEdit(messageRef: MessageRef): boolean {
   return false;
 }
 
-// Shows an edit or deletion of the message a reply is being written to.
+// Shows an edit or deletion of the message a reply or thread is being written
+// to.
 export function updateReplyTarget(message: Message): void {
   updateComposer(resourceKey(textChannelRefOf(message)), (state) =>
-    state.replyTo?.id === message.id &&
-    compareResourceVersions(state.replyTo, message) < 0
-      ? { ...state, replyTo: message }
+    state.target?.message.id === message.id &&
+    compareResourceVersions(state.target.message, message) < 0
+      ? { ...state, target: { ...state.target, message } }
       : state
   );
 }

@@ -1,11 +1,20 @@
-import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
-import type { DmChannel, TextChannelRef, UserRef } from "@runelink/sdk";
+import { serverRefOf, textChannelRefOf, threadTitle } from "@runelink/sdk";
+import type {
+  DmChannel,
+  ServerThread,
+  TextChannelRef,
+  UserRef,
+} from "@runelink/sdk";
 import type { ConversationRoute } from "@/lib/app-route";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 
-/** What the messages pane shows: a server text channel or a DM channel. */
+/**
+ * What the messages pane shows: a server text channel, a thread beneath one,
+ * or a DM channel.
+ */
 export type Conversation =
   | { kind: "channel"; channel: TextServerChannel }
+  | { kind: "thread"; thread: ServerThread; channel: TextServerChannel }
   | {
       kind: "dm";
       dmChannel: DmChannel;
@@ -17,28 +26,61 @@ export type Conversation =
 export function conversationTextChannelRef(
   conversation: Conversation
 ): TextChannelRef {
-  return textChannelRefOf(
-    conversation.kind === "channel"
-      ? conversation.channel
-      : conversation.dmChannel
-  );
+  switch (conversation.kind) {
+    case "channel": {
+      return textChannelRefOf(conversation.channel);
+    }
+    case "thread": {
+      return textChannelRefOf(conversation.thread);
+    }
+    case "dm": {
+      return textChannelRefOf(conversation.dmChannel);
+    }
+  }
 }
 
 export function conversationRoute(
   conversation: Conversation
 ): ConversationRoute {
-  return conversation.kind === "channel"
-    ? {
+  switch (conversation.kind) {
+    case "channel": {
+      return {
         screen: "channel",
         serverRef: serverRefOf(conversation.channel),
         channelId: conversation.channel.id,
-      }
-    : { screen: "dm", dmChannelRef: conversation.dmChannel };
+      };
+    }
+    case "thread": {
+      return threadRoute(conversation.thread);
+    }
+    case "dm": {
+      return { screen: "dm", dmChannelRef: conversation.dmChannel };
+    }
+  }
+}
+
+export function threadRoute(
+  thread: ServerThread
+): Extract<ConversationRoute, { screen: "thread" }> {
+  return {
+    screen: "thread",
+    serverRef: serverRefOf(thread),
+    channelId: thread.parent_channel_id,
+    threadId: thread.id,
+  };
 }
 
 /** The conversation's name as its header and input show it. */
 export function conversationTitle(conversation: Conversation): string {
-  return conversation.kind === "channel"
-    ? `#${conversation.channel.title}`
-    : conversation.name;
+  switch (conversation.kind) {
+    case "channel": {
+      return `#${conversation.channel.title}`;
+    }
+    case "thread": {
+      return threadTitle(conversation.thread);
+    }
+    case "dm": {
+      return conversation.name;
+    }
+  }
 }

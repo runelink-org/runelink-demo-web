@@ -25,6 +25,8 @@ import { handleRunelinkUpdate } from "@/lib/runelink-updates";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { requestFailureMessage } from "@/lib/request-failure";
+import { ChannelThreadsTable } from "@/components/threads/ChannelThreadsTable";
+import type { AppRoute } from "@/lib/app-route";
 
 type ChannelSettingsPageProps = {
   channel: ServerChannel | null;
@@ -33,6 +35,7 @@ type ChannelSettingsPageProps = {
   error: string | null;
   onDone: () => void;
   onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
+  onOpenRoute: (route: AppRoute) => void;
 };
 
 export function ChannelSettingsPage({
@@ -42,6 +45,7 @@ export function ChannelSettingsPage({
   error,
   onDone,
   onDeleteChannel,
+  onOpenRoute,
 }: ChannelSettingsPageProps) {
   if (channel) {
     return (
@@ -50,6 +54,7 @@ export function ChannelSettingsPage({
         canManage={canManage}
         onDone={onDone}
         onDeleteChannel={onDeleteChannel}
+        onOpenRoute={onOpenRoute}
       />
     );
   }
@@ -127,11 +132,13 @@ function ChannelSettingsForm({
   canManage,
   onDone,
   onDeleteChannel,
+  onOpenRoute,
 }: {
   channel: ServerChannel;
   canManage: boolean;
   onDone: () => void;
   onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
+  onOpenRoute: (route: AppRoute) => void;
 }) {
   const [baseline, setBaseline] = useState(channel);
   const [title, setTitle] = useState(channel.title);
@@ -302,6 +309,18 @@ function ChannelSettingsForm({
             </div>
           </form>
         </section>
+        {channel.kind === "text" ? (
+          <section>
+            <h2 className="text-base font-semibold text-foreground">Threads</h2>
+            <div className="mt-5">
+              <ChannelThreadsTable
+                channel={channel}
+                canManage={canManage}
+                onOpenRoute={onOpenRoute}
+              />
+            </div>
+          </section>
+        ) : null}
         {canManage ? (
           <section>
             <h2 className="text-base font-semibold text-destructive">

@@ -4,6 +4,7 @@ import type {
   ResourceRef,
   ServerChannelRef,
   ServerRef,
+  ServerThreadRef,
   TextChannelRef,
 } from "@runelink/sdk";
 
@@ -28,4 +29,8 @@ export function formatTextChannelCliPath(
 
 export function formatMessageCliPath(messageRef: MessageRef): string {
   return formatCliPath(messageRef, "message-id");
+}
+
+export function formatThreadCliPath(threadRef: ServerThreadRef): string {
+  return formatCliPath(threadRef, "thread-id");
 }

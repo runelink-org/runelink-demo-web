@@ -140,3 +140,18 @@ it("back buttons only go back to pages in the app other than the account screen"
     assert.equal(canGoBackInApp(state), false);
   }
 });
+
+it("thread links round-trip beneath their parent channel", () => {
+  const threadId = fixtures.threadId(fixtures.uuid(4));
+  const route = { screen: "thread" as const, serverRef, channelId, threadId };
+  const path = getAppRoutePath(route);
+  assert.equal(path, `${serverPath}/channels/${channelId}/threads/${threadId}`);
+  assert.deepEqual(parseAppRoute(path), route);
+  assert.deepEqual(parseAppRoute(path, `?message=${messageId}`), {
+    ...route,
+    messageId,
+  });
+  const settings = { ...route, screen: "thread-settings" as const };
+  assert.deepEqual(parseAppRoute(getAppRoutePath(settings)), settings);
+  assert.equal(parseAppRoute(`${path.slice(0, -1)}x`), null);
+});

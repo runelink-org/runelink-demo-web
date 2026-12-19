@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatTimestamp } from "@/lib/format-timestamp";
 
 type ServerMembersTableProps = {
   serverRef: ServerRef;
@@ -26,16 +27,6 @@ type ServerMembersTableProps = {
   activeAccount: { name: string; host: string } | null;
   canModerateMembers: boolean;
 };
-
-function formatServerTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
 
 function ServerMemberTableRow({
   serverRef,
@@ -93,7 +84,7 @@ function ServerMemberTableRow({
         </span>
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-        {formatServerTimestamp(member.joined_at)}
+        {formatTimestamp(member.joined_at)}
       </TableCell>
       <TableCell className="w-0 pr-3 text-right">
         <ServerMemberActionsMenu

@@ -1,14 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
+import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
 import type {
   ServerChannel,
   ServerChannelId,
   ServerChannelKind,
   ServerChannelMove,
+  ServerThread,
+  ServerThreadId,
   ServerWithChannels,
 } from "@runelink/sdk";
 import { FolderPlus, Hash, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { CategoryListItem } from "@/components/sidebar/CategoryListItem";
 import { ChannelListItem } from "@/components/sidebar/ChannelListItem";
+import { ThreadListItem } from "@/components/threads/ThreadListItem";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -23,14 +28,31 @@ import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { toastFailure } from "@/lib/toast-failure";
 import { runPromise } from "@/lib/runtime";
+import { sameUserRef } from "@/lib/account-storage";
+import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { hasReadPosition, readPositionsAtom } from "@/lib/read-positions-store";
+import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
+import type { TextServerChannel } from "@/lib/runelink-store-utils";
 
 const INDENT_PX = 14;
+// A channel's threads hang from a line beneath its icon, whose center is past
+// the row's border and padding, and curve into rows that start where their
+// titles line up with the channel's
+const THREAD_LINE_PX = 1 + 12 + 8;
+const THREAD_INDENT_PX = 30;
+// From the top of the first thread up to just beneath the channel's icon
+const THREAD_LINE_RISE_PX = 13;
+const THREAD_CURVE_PX = 8;
+const LINE_CLASS_NAME =
+  "pointer-events-none absolute border-sidebar-foreground/25";
 // How far a pressed pointer moves before a click becomes a drag
 const DRAG_THRESHOLD_PX = 5;
 
 type ChannelSectionProps = {
   selectedServer: ServerWithChannels | null;
   selectedChannelId: ServerChannelId | null;
+  // The open thread, beneath the selected channel
+  selectedThreadId: ServerThreadId | null;
   // Collapsed categories of the selected server
   collapsedIds: ReadonlySet<ServerChannelId>;
   onCollapsedIdsChange: (
@@ -53,7 +75,92 @@ type ChannelSectionProps = {
     channel: ServerChannel,
     channelMove: ServerChannelMove
   ) => RequestEffect<void>;
+  onSelectThread: (thread: ServerThread) => void;
+  onOpenThreadSettings: (thread: ServerThread) => void;
 };
+
+type ChannelThreadRowsProps = {
+  channel: TextServerChannel;
+  indentPx: number;
+  selectedThreadId: ServerThreadId | null;
+  canManageChannels: boolean;
+  onSelectThread: (thread: ServerThread) => void;
+  onOpenThreadSettings: (thread: ServerThread) => void;
+};
+
+// The threads beneath a channel that the user is in and that aren't
+// archived
+function ChannelThreadRows({
+  channel,
+  indentPx,
+  selectedThreadId,
+  canManageChannels,
+  onSelectThread,
+  onOpenThreadSettings,
+}: ChannelThreadRowsProps) {
+  const threads = useAtomValue(threadsAtom, (state) =>
+    threadsOfChannel(state, serverRefOf(channel), channel.id)
+  );
+  const readPositions = useAtomValue(readPositionsAtom);
+  const activeAccount = useAtomValue(authAtom, getActiveAccount);
+  const shown = threads.filter(
+    (thread) =>
+      thread.archived_at === null &&
+      hasReadPosition(readPositions, textChannelRefOf(thread))
+  );
+  if (shown.length === 0) return null;
+  return (
+    <div role="group">
+      {shown.map((thread, index) => (
+        <div
+          key={thread.id}
+          role="treeitem"
+          data-thread-row
+          className="relative rounded-2xl py-0.5"
+          style={{ paddingLeft: indentPx + THREAD_INDENT_PX }}
+        >
+          {/* Down from the channel or the thread above, and on to the next
+          thread, beside the curve, since overlapping it would darken it */}
+          <span
+            aria-hidden
+            className={cn(LINE_CLASS_NAME, "border-l-[1.5px]")}
+            style={{
+              top: index === 0 ? -THREAD_LINE_RISE_PX : 0,
+              bottom:
+                index === shown.length - 1
+                  ? `calc(50% + ${THREAD_CURVE_PX}px)`
+                  : 0,
+              left: indentPx + THREAD_LINE_PX,
+            }}
+          />
+          <span
+            aria-hidden
+            className={cn(
+              LINE_CLASS_NAME,
+              "bottom-1/2 border-b-[1.5px] border-l-[1.5px]"
+            )}
+            style={{
+              top: `calc(50% - ${THREAD_CURVE_PX}px)`,
+              left: indentPx + THREAD_LINE_PX,
+              width: THREAD_INDENT_PX - THREAD_LINE_PX,
+              borderBottomLeftRadius: THREAD_CURVE_PX,
+            }}
+          />
+          <ThreadListItem
+            thread={thread}
+            isSelected={thread.id === selectedThreadId}
+            indentPx={indentPx + THREAD_INDENT_PX}
+            canManage={
+              canManageChannels || sameUserRef(activeAccount, thread.creator)
+            }
+            onSelect={onSelectThread}
+            onOpenSettings={onOpenThreadSettings}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 type DragState = {
   channelId: ServerChannelId;
@@ -82,6 +189,8 @@ function dropTargetAt(
   clientY: number
 ): DropTarget | null {
   const element = document.elementFromPoint(clientX, clientY);
+  // Threads aren't in the tree, so channels don't move among them
+  if (element?.closest("[data-thread-row]")) return null;
   const row = element?.closest<HTMLElement>("[data-channel-row]");
   if (!row) {
     // Rows are contiguous, so the rest of the tree is the space below them
@@ -117,6 +226,7 @@ function dropTargetAt(
 export function ChannelSection({
   selectedServer,
   selectedChannelId,
+  selectedThreadId,
   collapsedIds,
   onCollapsedIdsChange: setCollapsedIds,
   isLoading,
@@ -128,6 +238,8 @@ export function ChannelSection({
   onDeleteChannel,
   onEditChannel,
   onMoveChannel,
+  onSelectThread,
+  onOpenThreadSettings,
 }: ChannelSectionProps) {
   const backgroundMenu = useContextActionsMenu();
 
@@ -317,74 +429,90 @@ export function ChannelSection({
                 : null;
 
             return (
-              <div
-                key={channel.id}
-                role="treeitem"
-                data-channel-row={channel.id}
-                className={cn(
-                  "relative rounded-2xl py-0.5",
-                  canManageChannels && "select-none",
-                  isDragged && "cursor-grabbing opacity-50",
-                  placement === "inside" &&
-                    "bg-primary/10 ring-2 ring-primary/40"
-                )}
-                style={{ paddingLeft: indentPx }}
-                onPointerDown={(event) => {
-                  handlePointerDown(event, channel);
-                }}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={() => {
-                  pressRef.current = null;
-                }}
-                onLostPointerCapture={() => {
-                  setDrag(null);
-                }}
-                onClickCapture={(event) => {
-                  if (suppressClickRef.current) {
-                    suppressClickRef.current = false;
-                    event.preventDefault();
-                    event.stopPropagation();
-                  }
-                }}
-              >
-                {placement === "before" || placement === "after" ? (
-                  <div
-                    aria-hidden
-                    className={cn(
-                      "pointer-events-none absolute right-1 z-10 h-0.5 rounded-full bg-primary",
-                      placement === "before" ? "-top-px" : "-bottom-px"
-                    )}
-                    style={{ left: indentPx }}
+              <Fragment key={channel.id}>
+                <div
+                  role="treeitem"
+                  data-channel-row={channel.id}
+                  className={cn(
+                    "relative rounded-2xl py-0.5",
+                    canManageChannels && "select-none",
+                    isDragged && "cursor-grabbing opacity-50",
+                    placement === "inside" &&
+                      "bg-primary/10 ring-2 ring-primary/40"
+                  )}
+                  style={{ paddingLeft: indentPx }}
+                  onPointerDown={(event) => {
+                    handlePointerDown(event, channel);
+                  }}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={() => {
+                    pressRef.current = null;
+                  }}
+                  onLostPointerCapture={() => {
+                    setDrag(null);
+                  }}
+                  onClickCapture={(event) => {
+                    if (suppressClickRef.current) {
+                      suppressClickRef.current = false;
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }
+                  }}
+                >
+                  {placement === "before" || placement === "after" ? (
+                    <div
+                      aria-hidden
+                      className={cn(
+                        "pointer-events-none absolute right-1 z-10 h-0.5 rounded-full bg-primary",
+                        placement === "before" ? "-top-px" : "-bottom-px"
+                      )}
+                      style={{ left: indentPx }}
+                    />
+                  ) : null}
+
+                  {channel.kind === "category" ? (
+                    <CategoryListItem
+                      channel={channel}
+                      isCollapsed={isCollapsed}
+                      canManageChannels={canManageChannels}
+                      onToggleCollapsed={() => {
+                        toggleCollapsed(channel, isCollapsed);
+                      }}
+                      onCreateChild={(kind) => {
+                        onOpenCreateChannel(kind, channel.id);
+                      }}
+                      onDeleteChannel={onDeleteChannel}
+                      onEditChannel={onEditChannel}
+                    />
+                  ) : (
+                    <ChannelListItem
+                      channel={channel}
+                      isSelected={
+                        channel.id === selectedChannelId &&
+                        selectedThreadId === null
+                      }
+                      indentPx={indentPx}
+                      canDeleteChannel={canManageChannels}
+                      onSelect={onSelectChannel}
+                      onDeleteChannel={onDeleteChannel}
+                      onEditChannel={onEditChannel}
+                    />
+                  )}
+                </div>
+                {channel.kind === "text" ? (
+                  <ChannelThreadRows
+                    channel={channel}
+                    indentPx={indentPx}
+                    selectedThreadId={
+                      channel.id === selectedChannelId ? selectedThreadId : null
+                    }
+                    canManageChannels={canManageChannels}
+                    onSelectThread={onSelectThread}
+                    onOpenThreadSettings={onOpenThreadSettings}
                   />
                 ) : null}
-
-                {channel.kind === "category" ? (
-                  <CategoryListItem
-                    channel={channel}
-                    isCollapsed={isCollapsed}
-                    canManageChannels={canManageChannels}
-                    onToggleCollapsed={() => {
-                      toggleCollapsed(channel, isCollapsed);
-                    }}
-                    onCreateChild={(kind) => {
-                      onOpenCreateChannel(kind, channel.id);
-                    }}
-                    onDeleteChannel={onDeleteChannel}
-                    onEditChannel={onEditChannel}
-                  />
-                ) : (
-                  <ChannelListItem
-                    channel={channel}
-                    isSelected={channel.id === selectedChannelId}
-                    indentPx={indentPx}
-                    canDeleteChannel={canManageChannels}
-                    onSelect={onSelectChannel}
-                    onDeleteChannel={onDeleteChannel}
-                    onEditChannel={onEditChannel}
-                  />
-                )}
-              </div>
+              </Fragment>
             );
           })}
           {drag?.target?.placement === "root-end" ? (

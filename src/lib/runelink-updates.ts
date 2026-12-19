@@ -72,8 +72,15 @@ import {
 import {
   applyReadPositions,
   noteMessageForReadPositions,
+  removeReadPositions,
 } from "@/lib/read-positions-store";
 import { debugRunelink } from "@/lib/runelink-debug";
+import {
+  applyThreadUpsert,
+  noteThreadMessage,
+  removeDeletedThread,
+  removeThreadsOf,
+} from "@/lib/threads-store";
 import { applyChannelTyping, applyMessageSent } from "@/lib/typing-store";
 import { serversAtom } from "@/lib/servers-store";
 import {
@@ -138,6 +145,7 @@ export function removeServerState(serverRef: ServerRef): void {
     ),
   }));
   removeTextChannelState(deletedTextChannelKeys);
+  removeThreadsOf(serverRef);
   setState(channelsAtom, (state) => ({
     channelsByServerKey: omitRecordKey(state.channelsByServerKey, serverKey),
     channelByKey: omitRecordKeys(
@@ -365,6 +373,7 @@ export function removeChannelState(
   if (textChannelRef) {
     removeTextChannelState([resourceKey(textChannelRef)]);
   }
+  removeThreadsOf(serverRef, channelId);
   removeChannelFromCaches(serverRef, channelId);
   setState(navigationAtom, (state) => ({
     selectedChannelIdByServerKey: {
@@ -381,6 +390,7 @@ function handleMessageUpsert(message: Message): void {
   captureChannelNavigationUpdate(message);
   const textChannelKey = resourceKey(textChannelRefOf(message));
   if (noteMessageForReadPositions(message)) playMessageSound(textChannelKey);
+  noteThreadMessage(message);
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
   if (loadedMessages === undefined) return;
@@ -494,6 +504,24 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "read_positions_updated": {
       applyReadPositions(update.data);
+      break;
+    }
+    case "read_positions_deleted": {
+      removeReadPositions(update.data.text_channel_refs);
+      break;
+    }
+    case "thread_upserted": {
+      if (isLoadedServer(serverRefOf(update.data))) {
+        applyThreadUpsert(update.data);
+      }
+      break;
+    }
+    case "thread_deleted": {
+      removeDeletedThread({
+        host: update.data.server_ref.host,
+        id: update.data.thread_id,
+        text_channel_id: update.data.text_channel_id,
+      });
       break;
     }
   }

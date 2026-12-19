@@ -43,6 +43,7 @@ import { deleteServer } from "@/lib/servers-store";
 import { usersAtom } from "@/lib/users-store";
 import * as Effect from "effect/Effect";
 import { requestFailureMessage } from "@/lib/request-failure";
+import { formatTimestamp } from "@/lib/format-timestamp";
 
 type ServerSettingsPageProps = {
   server: ServerWithChannels | null;
@@ -51,16 +52,6 @@ type ServerSettingsPageProps = {
   membersError: string | null;
   onDone: () => void;
 };
-
-function formatServerTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
 
 export function ServerSettingsPage(props: ServerSettingsPageProps) {
   const account = useAtomValue(authAtom, getActiveAccount);
@@ -386,7 +377,7 @@ function ServerSettingsContent({
                       </p>
                     </div>
                     <div className="min-w-0 text-sm text-foreground">
-                      {formatServerTimestamp(server.server.created_at)}
+                      {formatTimestamp(server.server.created_at)}
                     </div>
                   </div>
                 </div>
