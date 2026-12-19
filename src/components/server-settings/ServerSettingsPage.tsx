@@ -1,15 +1,5 @@
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,9 +21,11 @@ import type {
 import { ArrowLeft, LogOut, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { confirmLeaving, leaveWithoutAsking } from "@/lib/use-app-navigation";
 import { DeleteServerDialog } from "@/components/sidebar/DeleteServerDialog";
 import { LeaveDialog } from "@/components/LeaveDialog";
 import { Button } from "@/components/ui/button";
+import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { ServerMembersTable } from "@/components/server-settings/ServerMembersTable";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { memberNameOrder } from "@/lib/membership-utils";
@@ -94,7 +86,6 @@ function ServerSettingsContent({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [isDiscardOpen, setIsDiscardOpen] = useState(false);
   const mountedRef = useRef(false);
   const submittedTitle = title.trim();
   const submittedDescription = normalizeDescription(description);
@@ -199,11 +190,16 @@ function ServerSettingsContent({
     });
   }
 
+  // Unless the user left the page meanwhile, or it closed as the server's
+  // update came first. Its changes can't be saved now.
+  function leaveIfOpen() {
+    if (mountedRef.current) leaveWithoutAsking(onDone);
+  }
+
   const handleLeaveServer = withLeaveServerSpan(function* (leftServer: Server) {
     if (!activeAccount) return;
     yield* deleteMembership(leftServer, activeAccount);
     toast.success(`Left server: ${leftServer.title}`);
-    onDone();
   });
 
   const handleDeleteServer = withDeleteServerSpan(function* (
@@ -212,7 +208,6 @@ function ServerSettingsContent({
     yield* deleteServer(serverRef);
     // Now, since the update may come later
     removeServerState(serverRef);
-    onDone();
   });
 
   return (
@@ -225,11 +220,7 @@ function ServerSettingsContent({
             size="icon"
             className="-ml-2 size-9 shrink-0 rounded-full"
             onClick={() => {
-              if (dirty) {
-                setIsDiscardOpen(true);
-              } else {
-                onDone();
-              }
+              confirmLeaving(onDone);
             }}
             disabled={isSaving}
             aria-label="Back from server settings"
@@ -469,23 +460,7 @@ function ServerSettingsContent({
           </div>
         )}
 
-        <AlertDialog open={isDiscardOpen} onOpenChange={setIsDiscardOpen}>
-          <AlertDialogContent size="sm">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
-              <AlertDialogDescription>
-                You have unsaved changes to this server. Discard them and leave
-                settings?
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Go Back</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={onDone}>
-                Discard
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <UnsavedChangesDialog dirty={dirty} noun="server" />
 
         <LeaveDialog
           open={isLeaveDialogOpen && server !== null}
@@ -497,7 +472,11 @@ function ServerSettingsContent({
           confirmLabel="Leave Server"
           failureTitle="Couldn't leave server"
           onLeave={() =>
-            server ? handleLeaveServer(server.server) : Effect.void
+            server
+              ? handleLeaveServer(server.server).pipe(
+                  Effect.tap(() => Effect.sync(leaveIfOpen))
+                )
+              : Effect.void
           }
         />
 
@@ -506,7 +485,11 @@ function ServerSettingsContent({
           onOpenChange={(open) => {
             setIsDeleteDialogOpen(open);
           }}
-          onDeleteServer={handleDeleteServer}
+          onDeleteServer={(serverRef) =>
+            handleDeleteServer(serverRef).pipe(
+              Effect.tap(() => Effect.sync(leaveIfOpen))
+            )
+          }
         />
       </div>
     </section>

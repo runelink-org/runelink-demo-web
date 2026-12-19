@@ -17,6 +17,7 @@ import {
   canGoBackInApp,
   getAppRoutePath,
   getContentRoute,
+  historyIndex,
   isDmRoute,
   parseAppRoute,
   writeAppRoute,
@@ -65,6 +66,70 @@ export function getFallbackSelection(
   return { serverRef, channelId: nextChannel?.id ?? null };
 }
 
+// Asks before the user leaves the route, as a page with unsaved changes does,
+// calling `leave` if they agree
+type LeaveGuard = (leave: () => void) => void;
+let leaveGuard: LeaveGuard | null = null;
+// Lets the next navigation the guard would ask about leave without asking,
+// once the user agreed to
+let isLeaveAllowed = false;
+
+// The guard to ask before leaving the route, if any, using up an allowance
+function guardOfLeaving(): LeaveGuard | null {
+  if (!isLeaveAllowed) return leaveGuard;
+  isLeaveAllowed = false;
+  return null;
+}
+
+/**
+ * Asks with `guard`, while it is given, before the user goes to another
+ * route, and has the browser ask before they leave the app. Navigation that
+ * the app replaces the route with, such as when the page's server is gone,
+ * doesn't ask.
+ */
+export function useLeaveGuard(guard: LeaveGuard | null): void {
+  useEffect(() => {
+    if (guard === null) return undefined;
+    leaveGuard = guard;
+    // Not once the user agreed to leave, as when going back loads the page
+    const askBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (leaveGuard === guard && !isLeaveAllowed) event.preventDefault();
+    };
+    // Nor does it last into the page coming back from the back/forward cache
+    const endAllowance = () => {
+      if (leaveGuard === guard) isLeaveAllowed = false;
+    };
+    window.addEventListener("beforeunload", askBeforeUnload);
+    window.addEventListener("pagehide", endAllowance);
+    return () => {
+      window.removeEventListener("beforeunload", askBeforeUnload);
+      window.removeEventListener("pagehide", endAllowance);
+      if (leaveGuard === guard) {
+        leaveGuard = null;
+        // Ending one that a navigation without asking didn't use
+        isLeaveAllowed = false;
+      }
+    };
+  }, [guard]);
+}
+
+/** Navigates with `leave` without asking, as once the user agreed to. */
+export function leaveWithoutAsking(leave: () => void): void {
+  isLeaveAllowed = leaveGuard !== null;
+  leave();
+}
+
+/** Navigates with `leave`, once the user agrees to if the page asks. */
+export function confirmLeaving(leave: () => void): void {
+  if (leaveGuard === null) {
+    leave();
+  } else {
+    leaveGuard(() => {
+      leaveWithoutAsking(leave);
+    });
+  }
+}
+
 export function useAppNavigation() {
   const [initialLocation] = useState(() => {
     const parsedRoute = parseAppRoute(
@@ -79,6 +144,8 @@ export function useAppNavigation() {
   });
   const [route, setRoute] = useState<AppRoute>(initialLocation.route);
   const routeRef = useRef(route);
+  // The history position of the route, to undo a move away from it
+  const indexRef = useRef(historyIndex(window.history.state));
   const previousRouteRef = useRef(route);
 
   const navigate = useCallback(
@@ -89,9 +156,18 @@ export function useAppNavigation() {
         nextPath === window.location.pathname + window.location.search
           ? "replace"
           : mode;
-      writeAppRoute(nextRoute, nextMode);
-      routeRef.current = nextRoute;
-      setRoute(nextRoute);
+      const go = () => {
+        writeAppRoute(nextRoute, nextMode);
+        routeRef.current = nextRoute;
+        indexRef.current = historyIndex(window.history.state);
+        setRoute(nextRoute);
+      };
+      const guard = nextMode === "push" ? guardOfLeaving() : null;
+      if (guard === null) {
+        go();
+      } else {
+        guard(go);
+      }
     },
     []
   );
@@ -183,15 +259,34 @@ export function useAppNavigation() {
     }
 
     function handlePopState() {
+      const index = historyIndex(window.history.state);
       const parsedRoute = parseAppRoute(
         window.location.pathname,
         window.location.search
       );
       const nextRoute: AppRoute = parsedRoute ?? { screen: "home" };
+      const isSamePath =
+        getAppRoutePath(nextRoute) === getAppRoutePath(routeRef.current);
+      // Back where the route is, as after undoing a move away
+      if (index === indexRef.current && isSamePath) return;
+      const isLeaving = index !== indexRef.current && !isSamePath;
+      const guard = isLeaving ? guardOfLeaving() : null;
+      if (guard !== null) {
+        // Back where the user was, and then on again if they agree to leave
+        window.history.go(indexRef.current - index);
+        guard(() => {
+          leaveWithoutAsking(() => {
+            // From where the user is then, as they may have moved meanwhile
+            window.history.go(index - indexRef.current);
+          });
+        });
+        return;
+      }
       if (!parsedRoute) {
         writeAppRoute(nextRoute, "replace");
       }
       routeRef.current = nextRoute;
+      indexRef.current = index;
       setRoute(nextRoute);
     }
 

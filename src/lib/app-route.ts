@@ -92,6 +92,8 @@ export function getContentRoute(
 const AppHistoryStateSchema = Schema.Struct({
   previousPath: Schema.String,
   originPath: Schema.optional(Schema.String),
+  // One more than that of the entry it was pushed over
+  index: Schema.optional(Schema.Int),
 });
 type AppHistoryState = typeof AppHistoryStateSchema.Type;
 const isAppHistoryState = Schema.is(AppHistoryStateSchema);
@@ -310,6 +312,15 @@ export function canGoBackInApp(state: unknown): boolean {
   return previousRoute !== null && previousRoute.screen !== "auth";
 }
 
+/**
+ * Where an entry is among those the app pushed. Only differences between
+ * entries the page moves between without loading again are used, so an entry
+ * without one, such as one the page first loaded on, counts as 0.
+ */
+export function historyIndex(state: unknown): number {
+  return (isAppHistoryState(state) ? state.index : undefined) ?? 0;
+}
+
 /** The history state of an entry for `nextPath` pushed over the current one. */
 export function pushedHistoryState(
   currentState: unknown,
@@ -321,9 +332,11 @@ export function pushedHistoryState(
     isSamePage && isAppHistoryState(currentState)
       ? (currentState.originPath ?? currentState.previousPath)
       : undefined;
-  return originPath === undefined
-    ? { previousPath: currentPathname }
-    : { previousPath: currentPathname, originPath };
+  return {
+    previousPath: currentPathname,
+    ...(originPath !== undefined && { originPath }),
+    index: historyIndex(currentState) + 1,
+  };
 }
 
 /**

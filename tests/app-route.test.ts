@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import {
   canGoBackInApp,
+  historyIndex,
   pushedHistoryState,
   threadBackRoute,
   getAppRoutePath,
@@ -201,4 +202,13 @@ it("thread links round-trip beneath their parent channel", () => {
   const settings = { ...route, screen: "thread-settings" as const };
   assert.deepEqual(parseAppRoute(getAppRoutePath(settings)), settings);
   assert.equal(parseAppRoute(`${path.slice(0, -1)}x`), null);
+});
+
+it("pushed entries count their position from the one the page loaded on", () => {
+  const first = pushedHistoryState(null, serverPath, "/dms");
+  assert.equal(historyIndex(null), 0);
+  assert.equal(historyIndex(first), 1);
+  assert.equal(historyIndex(pushedHistoryState(first, "/dms", serverPath)), 2);
+  // As on an entry from before entries had positions
+  assert.equal(historyIndex(pushedOver(serverPath)), 0);
 });
