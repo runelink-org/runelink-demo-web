@@ -70,7 +70,7 @@ export function threadRoute(
   };
 }
 
-/** The conversation's name as its header and input show it. */
+/** The conversation's name as its header shows it. */
 export function conversationTitle(conversation: Conversation): string {
   switch (conversation.kind) {
     case "channel": {
@@ -83,4 +83,15 @@ export function conversationTitle(conversation: Conversation): string {
       return conversation.name;
     }
   }
+}
+
+/**
+ * The input's placeholder, which names an untitled thread generically since
+ * its title is the starter message's first line.
+ */
+export function composerPlaceholder(conversation: Conversation): string {
+  if (conversation.kind === "thread" && conversation.thread.title == null) {
+    return "Message thread";
+  }
+  return `Message ${conversationTitle(conversation)}`;
 }
