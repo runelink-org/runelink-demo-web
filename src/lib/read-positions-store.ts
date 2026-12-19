@@ -30,6 +30,7 @@ import { compareTimestamps } from "@/lib/resource-version";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
 import { request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import { findThreadOfTextChannel, threadsAtom } from "@/lib/thread-state";
 
 type ReadPositionsState = {
   // Whether the summaries loaded since the account last connected. Until
@@ -132,6 +133,30 @@ export function sortByLatestMessage(
   );
 }
 
+/** Whether the user is in a thread: has, or is about to have, a position. */
+export function hasReadPosition(
+  state: ReadPositionsState,
+  textChannelRef: TextChannelRef
+): boolean {
+  const key = resourceKey(textChannelRef);
+  return (
+    key in state.summaryByTextChannelKey || key in state.staleByTextChannelKey
+  );
+}
+
+// Only a thread's members have positions in it, so its messages are read by
+// no one else. Reloading keeps the positions from before, so they still tell
+// meanwhile.
+function isOutsideThread(
+  state: ReadPositionsState,
+  textChannelRef: TextChannelRef
+): boolean {
+  return (
+    !hasReadPosition(state, textChannelRef) &&
+    findThreadOfTextChannel(getState(threadsAtom), textChannelRef) !== undefined
+  );
+}
+
 function markStale(textChannelRef: TextChannelRef): void {
   const key = resourceKey(textChannelRef);
   if (key in getState(readPositionsAtom).staleByTextChannelKey) return;
@@ -197,6 +222,7 @@ export function applyReadPositions(positions: readonly ReadPosition[]): void {
 export function noteMessageForReadPositions(message: Message): boolean {
   const state = getState(readPositionsAtom);
   const textChannelRef = textChannelRefOf(message);
+  if (isOutsideThread(state, textChannelRef)) return false;
   const summary = state.summaryByTextChannelKey[resourceKey(textChannelRef)];
   const isOwn = sameUserRef(
     authAtom.pipe(getState, getActiveAccount),
@@ -238,6 +264,14 @@ let failedMarkKeys = new Set<ResourceKey<TextChannelId>>();
 // The last position each text channel was marked read to, so marking it again
 // sends nothing, as when it has no summary to check
 let markedByKey = new Map<ResourceKey<TextChannelId>, MessagePosition>();
+// When each text channel's position was last removed, as on leaving a
+// thread, by a count of removals, so that replies from before don't restore it
+let removals = 0;
+let removedAtByKey = new Map<ResourceKey<TextChannelId>, number>();
+
+function isRemovedSince(key: ResourceKey<TextChannelId>, since: number) {
+  return (removedAtByKey.get(key) ?? 0) > since;
+}
 
 /**
  * Loads every summary, as when the account connects, replacing those it had,
@@ -246,6 +280,7 @@ let markedByKey = new Map<ResourceKey<TextChannelId>, MessagePosition>();
  */
 export const loadReadPositions = Effect.fn("ReadPositions.load")(function* () {
   const started = generation;
+  const removedBefore = removals;
   setState(readPositionsAtom, { isLoaded: false, staleByTextChannelKey: {} });
   const reply = yield* request({ type: "read_positions_get_all" }).pipe(
     Effect.catch((error) =>
@@ -264,10 +299,10 @@ export const loadReadPositions = Effect.fn("ReadPositions.load")(function* () {
   setState(readPositionsAtom, {
     isLoaded: true,
     summaryByTextChannelKey: Object.fromEntries(
-      reply.data.map((summary) => [
-        resourceKey(summary.text_channel_ref),
-        summary,
-      ])
+      reply.data.flatMap((summary) => {
+        const key = resourceKey(summary.text_channel_ref);
+        return isRemovedSince(key, removedBefore) ? [] : [[key, summary]];
+      })
     ),
   });
 });
@@ -288,11 +323,12 @@ const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
     setState(readPositionsAtom, (state) => ({
       staleByTextChannelKey: omitRecordKeys(state.staleByTextChannelKey, [key]),
     }));
+    const removedBefore = removals;
     const reply = yield* request({
       type: "read_positions_get_by_text_channel",
       data: { text_channel_ref: textChannelRef },
     });
-    if (generation !== started) return;
+    if (generation !== started || isRemovedSince(key, removedBefore)) return;
     const current = getState(readPositionsAtom).summaryByTextChannelKey[key];
     setSummary(reply.data);
     // Keep a position that moved while this one loaded, without fetching
@@ -343,15 +379,40 @@ export const refreshStaleReadPositions = Effect.fn("ReadPositions.refresh")(
   }
 );
 
+/** Loads the read position of a thread just joined, unless it is loaded. */
+export const loadJoinedReadPosition = Effect.fn("ReadPositions.loadJoined")(
+  function* (textChannelRef: TextChannelRef) {
+    const started = generation;
+    const removedBefore = removals;
+    const key = resourceKey(textChannelRef);
+    if (key in getState(readPositionsAtom).summaryByTextChannelKey) return;
+    const reply = yield* request({
+      type: "read_positions_get_by_text_channel",
+      data: { text_channel_ref: textChannelRef },
+    });
+    if (
+      generation !== started ||
+      isRemovedSince(key, removedBefore) ||
+      key in getState(readPositionsAtom).summaryByTextChannelKey
+    ) {
+      return;
+    }
+    setSummary(reply.data);
+  }
+);
+
 /** Marks a text channel read up to a message, unless it already is. */
 export const markRead = Effect.fn("ReadPositions.markRead")(function* (
   textChannelRef: TextChannelRef,
   message: MessagePosition
 ) {
   const started = generation;
+  const removedBefore = removals;
   const key = resourceKey(textChannelRef);
-  const summary = getState(readPositionsAtom).summaryByTextChannelKey[key];
+  const state = getState(readPositionsAtom);
+  const summary = state.summaryByTextChannelKey[key];
   if (
+    isOutsideThread(state, textChannelRef) ||
     !isLaterPosition(message, markedByKey.get(key) ?? null) ||
     (summary !== undefined && !isLaterPosition(message, summary.read_message))
   ) {
@@ -368,7 +429,7 @@ export const markRead = Effect.fn("ReadPositions.markRead")(function* (
     Effect.catch((error) =>
       Effect.sync(() => {
         // Go back to the host's position, so the messages can be marked again
-        if (generation === started) {
+        if (generation === started && !isRemovedSince(key, removedBefore)) {
           failedMarkKeys.add(key);
           markStale(textChannelRef);
           if (markedByKey.get(key) === message) markedByKey.delete(key);
@@ -378,16 +439,44 @@ export const markRead = Effect.fn("ReadPositions.markRead")(function* (
       })
     )
   );
-  if (reply === null || generation !== started) return;
+  // Nor restore a position left meanwhile
+  if (
+    reply === null ||
+    generation !== started ||
+    isRemovedSince(key, removedBefore)
+  ) {
+    return;
+  }
   applyReadPositions([reply.data]);
   if (isCountUnknown) markStale(textChannelRef);
 });
+
+/** Drops positions the user no longer has, as in threads they left. */
+export function removeReadPositions(
+  textChannelRefs: readonly TextChannelRef[]
+): void {
+  const keys = textChannelRefs.map((ref) => resourceKey(ref));
+  removals += 1;
+  for (const key of keys) {
+    failedMarkKeys.delete(key);
+    markedByKey.delete(key);
+    removedAtByKey.set(key, removals);
+  }
+  setState(readPositionsAtom, (state) => ({
+    summaryByTextChannelKey: omitRecordKeys(
+      state.summaryByTextChannelKey,
+      keys
+    ),
+    staleByTextChannelKey: omitRecordKeys(state.staleByTextChannelKey, keys),
+  }));
+}
 
 bindStoreToActiveAccount(() => {
   generation += 1;
   refreshingKeys = new Set();
   failedMarkKeys = new Set();
   markedByKey = new Map();
+  removedAtByKey = new Map();
   setState(readPositionsAtom, initialState);
   setNewMessages(null);
   showFirstUnread(null);

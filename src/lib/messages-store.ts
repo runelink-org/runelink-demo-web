@@ -11,6 +11,7 @@ import type {
   MessageRef,
   NewMessage,
   ResourceKey,
+  ServerThread,
   TextChannelId,
   TextChannelRef,
 } from "@runelink/sdk";
@@ -18,6 +19,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import {
   appAtomRegistry,
   getState,
@@ -726,6 +728,34 @@ export const deleteMessage = Effect.fn("Messages.delete")(function* (
 
   storeMessages(resourceKey(textChannelRefOf(message)), [reply.data]);
 });
+
+/**
+ * Forgets a deleted thread on the message it started, which hosts don't send
+ * again.
+ */
+export function forgetStartedThread(
+  thread: Pick<ServerThread, "host" | "id">
+): void {
+  const updates: Record<ResourceKey<TextChannelId>, readonly Message[]> = {};
+  for (const [key, messages] of Rec.toEntries(
+    getState(messagesAtom).messagesByTextChannelKey
+  )) {
+    const index = messages.findIndex(
+      (message) =>
+        message.host === thread.host && message.thread_id === thread.id
+    );
+    const starter = messages[index];
+    if (starter === undefined) continue;
+    const next = [...messages];
+    next[index] = { ...starter, thread_id: null };
+    updates[key] = next;
+  }
+  // Nothing to notify of, as for a starter that isn't loaded
+  if (Object.keys(updates).length === 0) return;
+  setState(messagesAtom, (state) => ({
+    messagesByTextChannelKey: { ...state.messagesByTextChannelKey, ...updates },
+  }));
+}
 
 /** Removes everything loaded for text channels that are gone. */
 export function removeTextChannelState(

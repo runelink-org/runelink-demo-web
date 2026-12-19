@@ -20,6 +20,9 @@ import {
   conversationTextChannelRef,
 } from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
+import type { AppRoute } from "@/lib/app-route";
+import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
+import { useStartedThread } from "@/lib/use-started-thread";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { hasSeveralAdmins } from "@/lib/dm-display";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
@@ -42,9 +45,12 @@ type MessageListItemProps = {
   editing: ActiveMessage | null;
   onEdit: (message: ActiveMessage | null) => void;
   onCancelEdit: () => void;
-  onReply: (message: ActiveMessage) => void;
+  onReply?: (message: ActiveMessage) => void;
   onJumpToMessage: (id: MessageId) => void;
   onDeleteMessage: (message: ActiveMessage) => void;
+  // Starts writing a thread's first message, in channels
+  onStartThread: (message: ActiveMessage) => void;
+  onOpenRoute: (route: AppRoute) => void;
 };
 
 type AuthorActionsMenuProps = {
@@ -103,10 +109,10 @@ function AuthorActionsMenu({
   conversation,
   ...props
 }: AuthorActionsMenuProps & { conversation: Conversation }) {
-  return conversation.kind === "channel" ? (
-    <ServerAuthorActionsMenu {...props} channel={conversation.channel} />
-  ) : (
+  return conversation.kind === "dm" ? (
     <DmAuthorActionsMenu {...props} dmChannel={conversation.dmChannel} />
+  ) : (
+    <ServerAuthorActionsMenu {...props} channel={conversation.channel} />
   );
 }
 
@@ -129,7 +135,11 @@ function MessageListItemContent({
   onReply,
   onJumpToMessage,
   onDeleteMessage,
+  onStartThread,
+  onOpenRoute,
 }: MessageListItemProps) {
+  const channel = conversation.kind === "channel" ? conversation.channel : null;
+  const started = useStartedThread(channel, message);
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
   const isOneLine = !message.body.includes("\n");
@@ -260,7 +270,17 @@ function MessageListItemContent({
               {compactTimestamp}
             </div>
           ) : null}
-          {isCompact ? null : authorAvatar}
+          {isCompact ? null : (
+            <div className="flex shrink-0 flex-col self-stretch">
+              {authorAvatar}
+              {started ? (
+                // Down to the middle of the card of the thread it started
+                <span aria-hidden="true" className="relative mb-[27px] flex-1">
+                  <span className="absolute top-1 bottom-0 left-5 w-8 rounded-bl-lg border-b-2 border-l-2 border-muted-foreground/35" />
+                </span>
+              ) : null}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             {isCompact ? null : (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -315,6 +335,13 @@ function MessageListItemContent({
                 ) : null}
               </p>
             )}
+            {channel ? (
+              <ThreadStarterCard
+                channel={channel}
+                message={message}
+                onOpenRoute={onOpenRoute}
+              />
+            ) : null}
           </div>
         </div>
       </article>
@@ -328,6 +355,15 @@ function MessageListItemContent({
           onDeleteMessage={onDeleteMessage}
           onReply={onReply}
           onEdit={onEdit}
+          // A message starts one thread, or opens the one it started
+          onStartThread={channel && !started ? onStartThread : undefined}
+          onOpenThread={
+            started
+              ? () => {
+                  onOpenRoute(started.route);
+                }
+              : undefined
+          }
         />
       ) : null}
       {!isCompact && authorContextMenu.hasOpenedMenu && message.author ? (

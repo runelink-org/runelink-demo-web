@@ -3,14 +3,22 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { restoreTextareaSelection } from "@/lib/textarea-selection";
 import { formatMessagePreview } from "@/lib/message-preview";
-import { MessageIdSchema, resourceKey } from "@runelink/sdk";
+import {
+  MessageIdempotencyKeySchema,
+  MessageIdSchema,
+  resourceKey,
+  serverRefOf,
+  threadTitle,
+} from "@runelink/sdk";
 import type {
   ActiveMessage,
   Message,
   MessageId,
+  MessageIdempotencyKey,
   MessagePosition,
   ResourceKey,
   ServerChannel,
+  ServerThread,
   TextChannelId,
   TextChannelRef,
   UserRef,
@@ -29,8 +37,10 @@ import type { SubmitEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import {
   ArrowDown,
   ArrowLeft,
+  ChevronRight,
   Hash,
   LoaderCircle,
+  MessagesSquare,
   PanelRight,
   ServerCrash,
   Users,
@@ -60,7 +70,10 @@ import {
   messageComposerAtom,
   updateComposer as updateChannel,
 } from "@/lib/message-composer-store";
-import type { ChannelComposerState } from "@/lib/message-composer-store";
+import type {
+  ChannelComposerState,
+  ComposerTarget,
+} from "@/lib/message-composer-store";
 import {
   messageScrollAtom,
   setScrollPosition,
@@ -91,6 +104,7 @@ import { reportRunelinkFailure } from "@/lib/runelink-debug";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { runPromise } from "@/lib/runtime";
 import {
+  hasReadPosition,
   isLaterPosition,
   markRead,
   firstUnreadRequestAtom,
@@ -100,6 +114,15 @@ import {
   readPositionsAtom,
 } from "@/lib/read-positions-store";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
+import { NavigationLink } from "@/components/NavigationLink";
+import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
+import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
+import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
+import type { AppRoute } from "@/lib/app-route";
+import { joinThread, updateThread } from "@/lib/threads-store";
+import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
+import { ThreadStarterMessage } from "@/components/threads/ThreadStarterMessage";
+import { runOrToast } from "@/lib/toast-failure";
 
 type MessagesPaneProps = {
   conversation: Conversation | null;
@@ -129,6 +152,17 @@ type MessagesPaneProps = {
     body: string,
     replyTo: MessageId | null
   ) => RequestEffect<void>;
+  // Creates a thread from a message in the open channel, with its first
+  // message, and opens it
+  onStartThread: (
+    starter: Message,
+    body: string,
+    key: MessageIdempotencyKey
+  ) => RequestEffect<void>;
+  // Whether the user started the open thread or can edit its parent channel
+  canManageThread: boolean;
+  onOpenThreadSettings: (thread: ServerThread) => void;
+  onOpenRoute: (route: AppRoute) => void;
   onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
   onEditChannel: (channel: ServerChannel) => void;
   onDeleteMessage: (message: Message) => RequestEffect<void>;
@@ -341,6 +375,24 @@ function messageRows(scroller: HTMLElement): HTMLElement[] {
 }
 
 const decodeMessageId = Schema.decodeUnknownOption(MessageIdSchema);
+const decodeIdempotencyKey = Schema.decodeSync(MessageIdempotencyKeySchema);
+
+function newIdempotencyKey(): MessageIdempotencyKey {
+  // Made in an event handler, outside any Effect
+  // @effect-diagnostics-next-line cryptoRandomUUID:off
+  return decodeIdempotencyKey(crypto.randomUUID());
+}
+
+// A retry keeps its attempt's key only for the same body, since the host
+// returns what that key sent
+function threadAttempt(
+  previous: { key: MessageIdempotencyKey; body: string } | null,
+  body: string
+): { key: MessageIdempotencyKey; body: string } {
+  return previous?.body === body
+    ? previous
+    : { key: newIdempotencyKey(), body };
+}
 
 // Notes the messages around the view, to unload the rest after a while
 function noteViewForUnloading(
@@ -492,6 +544,11 @@ function NewMessagesDivider() {
   );
 }
 
+// A deleted message that started a thread stays, to link to it
+function isShownMessage(message: Message): boolean {
+  return message.deleted_at === null || message.thread_id !== null;
+}
+
 function MessageList({
   conversation,
   messages,
@@ -515,6 +572,8 @@ function MessageList({
   onCancelEdit,
   onDeleteMessage,
   onReply,
+  onStartThread,
+  onOpenRoute,
   newMessagesAfter,
 }: {
   conversation: Conversation;
@@ -540,7 +599,9 @@ function MessageList({
   onEditMessage: (message: ActiveMessage | null) => void;
   onCancelEdit: () => void;
   onDeleteMessage: (message: Message) => RequestEffect<void>;
-  onReply: (message: ActiveMessage) => void;
+  onReply?: (message: ActiveMessage) => void;
+  onStartThread: (message: ActiveMessage) => void;
+  onOpenRoute: (route: AppRoute) => void;
   // The read position the new messages divider follows, if it is shown
   newMessagesAfter: MessagePosition | null | undefined;
 }) {
@@ -562,6 +623,25 @@ function MessageList({
   const activeMessages = messages.filter(
     (message): message is ActiveMessage => message.deleted_at === null
   );
+  const channel = conversation.kind === "channel" ? conversation.channel : null;
+  const shownMessages = messages.filter(isShownMessage);
+  // Messages that started threads, which head a group of their own, so that
+  // their thread's line comes from their author
+  const threads = useAtomValue(threadsAtom);
+  const starterIds = useMemo(
+    () =>
+      new Set(
+        channel === null
+          ? []
+          : threadsOfChannel(threads, serverRefOf(channel), channel.id).map(
+              (thread) => thread.starter_message_id
+            )
+      ),
+    [threads, channel]
+  );
+  const isStarter = (message: Message) =>
+    channel !== null &&
+    (message.thread_id !== null || starterIds.has(message.id));
   const firstNewId =
     newMessagesAfter === undefined
       ? undefined
@@ -591,12 +671,39 @@ function MessageList({
             className="pb-3"
             onRetry={onRetryOlderMessages}
           />
-          {activeMessages.map((message, index) => {
+          {conversation.kind === "thread" &&
+          messageWindow !== undefined &&
+          messageWindow.before == null ? (
+            <ThreadStarterMessage
+              thread={conversation.thread}
+              channel={conversation.channel}
+              onOpenRoute={onOpenRoute}
+            />
+          ) : null}
+          {shownMessages.map((message, index) => {
+            if (message.deleted_at !== null) {
+              return channel === null ? null : (
+                <div key={message.id} className="mt-3 px-3 py-1.5 pl-[64px]">
+                  <p className="text-sm italic text-muted-foreground">
+                    Original message was deleted
+                  </p>
+                  <ThreadStarterCard
+                    channel={channel}
+                    message={message}
+                    onOpenRoute={onOpenRoute}
+                  />
+                </div>
+              );
+            }
             const authorName = message.author?.name ?? DELETED_USER_NAME;
-            const previous = activeMessages[index - 1];
+            const shownBefore = shownMessages[index - 1];
+            const previous =
+              shownBefore?.deleted_at === null ? shownBefore : undefined;
             const isFirstNew = message.id === firstNewId;
             const isCompact =
               !isFirstNew &&
+              !isStarter(message) &&
+              (previous === undefined || !isStarter(previous)) &&
               shouldCompactMessage(message, previous, isOneToOne);
             // The divider spaces the first new message itself
             const leadingMessageOffset = !isCompact && index > 0 && !isFirstNew;
@@ -627,6 +734,8 @@ function MessageList({
                   onEdit={onEditMessage}
                   onCancelEdit={onCancelEdit}
                   onDeleteMessage={setMessagePendingDelete}
+                  onStartThread={onStartThread}
+                  onOpenRoute={onOpenRoute}
                 />
               </Fragment>
             );
@@ -674,6 +783,8 @@ function MessageList({
 // Keyed by its conversation, so an open menu never carries over to another
 // conversation
 function ConversationHeader({
+  parent,
+  actions,
   icon,
   title,
   onTitleClick,
@@ -684,6 +795,10 @@ function ConversationHeader({
   onOpenMembers,
   onToggleMembersPane,
 }: {
+  // Shown before the title, such as a thread's parent channel
+  parent?: ReactNode;
+  // Shown beside the title, such as to join a thread
+  actions?: ReactNode;
   icon: ReactNode;
   title: string;
   onTitleClick?: () => void;
@@ -708,6 +823,7 @@ function ConversationHeader({
         >
           <ArrowLeft className="size-4" />
         </Button>
+        {parent}
         {icon}
         <h1
           {...channelMenu.targetProps}
@@ -728,6 +844,7 @@ function ConversationHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        {actions}
         {hasMembersPane || onOpenMembers === undefined ? null : (
           <Button
             type="button"
@@ -786,6 +903,10 @@ export function MessagesPane({
   canDeleteChannel,
   onDeselectChannel,
   onSendMessage,
+  onStartThread,
+  canManageThread,
+  onOpenThreadSettings,
+  onOpenRoute,
   onDeleteChannel,
   onEditChannel,
   onDeleteMessage,
@@ -820,9 +941,15 @@ export function MessagesPane({
     selectedChannelKey,
     (state) => state.focusedInput
   );
-  const replyTo = useComposerValue(
+  const composerTarget = useComposerValue(
     selectedChannelKey,
-    (state) => state.replyTo
+    (state) => state.target
+  );
+  const openThread =
+    conversation?.kind === "thread" ? conversation.thread : null;
+  const isThreadArchived = openThread?.archived_at != null;
+  const isInThread = useAtomValue(readPositionsAtom, (state) =>
+    textChannelRef === null ? false : hasReadPosition(state, textChannelRef)
   );
   const isSending = useComposerValue(
     selectedChannelKey,
@@ -833,11 +960,13 @@ export function MessagesPane({
     (state) => state.sendError
   );
   // As loaded, so that it shows edits and deletion
-  const replyTarget =
-    replyTo === null
+  const targetMessage =
+    composerTarget === null
       ? undefined
-      : (selectedMessages.find((message) => message.id === replyTo.id) ??
-        replyTo);
+      : (selectedMessages.find(
+          (message) => message.id === composerTarget.message.id
+        ) ?? composerTarget.message);
+  const isStartingThread = composerTarget?.kind === "thread";
 
   // Stable callbacks for the memoized message rows
   const setEditing = useCallback(
@@ -862,13 +991,10 @@ export function MessagesPane({
     [selectedChannelKey]
   );
 
-  const setReplyTo = useCallback(
-    (message: ActiveMessage | null) => {
+  const setComposerTarget = useCallback(
+    (target: ComposerTarget | null) => {
       if (selectedChannelKey !== null) {
-        updateChannel(selectedChannelKey, (state) => ({
-          ...state,
-          replyTo: message,
-        }));
+        updateChannel(selectedChannelKey, (state) => ({ ...state, target }));
       }
     },
     [selectedChannelKey]
@@ -890,10 +1016,17 @@ export function MessagesPane({
   }, []);
   const replyToMessage = useCallback(
     (message: ActiveMessage) => {
-      setReplyTo(message);
+      setComposerTarget({ kind: "reply", message });
       textareaRef.current?.focus();
     },
-    [setReplyTo]
+    [setComposerTarget]
+  );
+  const startThreadFrom = useCallback(
+    (message: ActiveMessage) => {
+      setComposerTarget({ kind: "thread", message, attempt: null });
+      textareaRef.current?.focus();
+    },
+    [setComposerTarget]
   );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomOnEditRef = useRef(false);
@@ -916,7 +1049,10 @@ export function MessagesPane({
     hasTarget && messageJump?.target === targetMessageId;
 
   const isReplyDeleted =
-    replyTarget !== undefined && replyTarget.deleted_at !== null;
+    targetMessage !== undefined && targetMessage.deleted_at !== null;
+  const deletedTargetHint = isStartingThread
+    ? "Original message was deleted. Cancel to send without starting a thread."
+    : "Original message was deleted. Cancel to send without replying.";
 
   // The message list is reversed, so its scroll position is 0 at the bottom
   // and negative above it.
@@ -1353,15 +1489,21 @@ export function MessagesPane({
     const nextBody = getComposer(selectedChannelKey).draft.trim();
     if (!nextBody) return;
 
-    if (replyTarget && replyTarget.deleted_at !== null) {
-      setSendError(
-        "The original message was deleted. Cancel the reply or choose another message."
-      );
+    if (isReplyDeleted) {
+      setSendError(deletedTargetHint);
       return;
     }
     const sending = {};
+    const attempt =
+      composerTarget?.kind === "thread"
+        ? threadAttempt(composerTarget.attempt, nextBody)
+        : null;
     updateChannel(selectedChannelKey, (state) => ({
       ...state,
+      target:
+        attempt && state.target?.kind === "thread"
+          ? { ...state.target, attempt }
+          : state.target,
       sending,
       sendError: null,
     }));
@@ -1376,7 +1518,10 @@ export function MessagesPane({
       );
     }
     await runPromise(
-      onSendMessage(nextBody, replyTarget?.id ?? null).pipe(
+      (attempt && targetMessage
+        ? onStartThread(targetMessage, nextBody, attempt.key)
+        : onSendMessage(nextBody, targetMessage?.id ?? null)
+      ).pipe(
         Effect.match({
           onSuccess: () => {
             if (textChannelRef !== null) {
@@ -1397,7 +1542,7 @@ export function MessagesPane({
                     ...state,
                     draft: "",
                     selection: null,
-                    replyTo: null,
+                    target: null,
                     sending: null,
                   }
                 : state
@@ -1447,7 +1592,7 @@ export function MessagesPane({
       return;
     }
     if (event.key === "Escape") {
-      setReplyTo(null);
+      setComposerTarget(null);
       return;
     }
     if (
@@ -1547,6 +1692,58 @@ export function MessagesPane({
         ),
       };
     }
+    if (openConversation.kind === "thread") {
+      const { thread, channel } = openConversation;
+      const parentRoute = getContentRoute(serverRefOf(channel), channel.id);
+      return {
+        parent: (
+          <>
+            <NavigationLink
+              href={getAppRoutePath(parentRoute)}
+              onNavigate={() => {
+                onOpenRoute(parentRoute);
+              }}
+              className="hidden max-w-40 shrink-0 truncate rounded-sm text-xl font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:block"
+            >
+              #{channel.title}
+            </NavigationLink>
+            <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
+          </>
+        ),
+        // Not until positions load, which tell whether the user is in it
+        actions:
+          isInThread ||
+          !isReadPositionsLoaded ||
+          thread.latest_message === null ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                runOrToast("Couldn't join the thread", joinThread(thread));
+              }}
+            >
+              Join Thread
+            </Button>
+          ),
+        icon: <MessagesSquare className={HEADER_ICON} />,
+        title: threadTitle(thread),
+        onTitleClick: canManageThread
+          ? () => {
+              onOpenThreadSettings(thread);
+            }
+          : undefined,
+        renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => (
+          <ThreadActionsMenu
+            contextMenu={menu}
+            thread={thread}
+            canManage={canManageThread}
+            forceVisible
+            onOpenSettings={onOpenThreadSettings}
+          />
+        ),
+      };
+    }
     const { channel } = openConversation;
     return {
       icon: <Hash className={HEADER_ICON} />,
@@ -1636,9 +1833,12 @@ export function MessagesPane({
       );
     }
     if (
-      selectedMessages.some((message) => message.deleted_at === null) ||
+      selectedMessages.some(isShownMessage) ||
       messageWindow?.before != null ||
-      messageWindow?.after != null
+      messageWindow?.after != null ||
+      // Shown at the start of a thread, even one without replies
+      (conversation.kind === "thread" &&
+        conversation.thread.starter_preview !== null)
     ) {
       if (shownMessagesKey !== selectedChannelKey) {
         return <div className="flex-1" />;
@@ -1676,7 +1876,9 @@ export function MessagesPane({
               )
             )
           }
-          onReply={replyToMessage}
+          onReply={canCompose && !isThreadArchived ? replyToMessage : undefined}
+          onStartThread={startThreadFrom}
+          onOpenRoute={onOpenRoute}
           newMessagesAfter={newMessagesAfter}
         />
       );
@@ -1686,7 +1888,8 @@ export function MessagesPane({
         <div className="max-w-md rounded-3xl border border-border/70 bg-background/80 p-6 text-center shadow-sm backdrop-blur">
           <h2 className="text-lg font-semibold">No messages yet</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            This {conversation.kind === "dm" ? "conversation" : "channel"} is
+            This{" "}
+            {conversation.kind === "dm" ? "conversation" : conversation.kind} is
             quiet right now. Once someone posts, messages will appear here.
           </p>
         </div>
@@ -1731,7 +1934,27 @@ export function MessagesPane({
         >
           {renderConversation()}
 
-          {canCompose && textChannelRef !== null ? (
+          {canCompose && isThreadArchived ? (
+            <div className="flex items-center justify-between gap-3 border-t border-border/70 bg-background px-4 py-3 text-sm text-muted-foreground sm:px-6">
+              <span>This thread is archived.</span>
+              {canManageThread ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    runOrToast(
+                      "Couldn't reopen the thread",
+                      updateThread(openThread, { archived: false })
+                    );
+                  }}
+                >
+                  Reopen Thread
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {canCompose && !isThreadArchived && textChannelRef !== null ? (
             <div className="relative border-t border-border/70 bg-background px-4 py-2 sm:px-6">
               <TypingIndicator
                 textChannelRef={textChannelRef}
@@ -1745,33 +1968,42 @@ export function MessagesPane({
               >
                 <span className="h-1.5 w-10 rounded-full bg-border/80 transition-colors group-hover:bg-muted-foreground/50" />
               </button>
-              {replyTarget ? (
+              {targetMessage ? (
                 <div className="mb-2 flex min-w-0 items-center gap-2 rounded-xl bg-muted/55 px-4 py-2 text-xs text-muted-foreground">
-                  <span className="shrink-0">
-                    Replying to{" "}
-                    {replyTarget.author ? (
-                      <span className="font-medium text-foreground">
-                        {replyTarget.author.name}
-                      </span>
-                    ) : (
-                      <span className="font-medium italic">
-                        {DELETED_USER_NAME}
-                      </span>
-                    )}
-                  </span>
+                  {isStartingThread ? (
+                    <>
+                      <MessagesSquare className="size-3.5 shrink-0" />
+                      <span className="shrink-0">Starting a thread from</span>
+                    </>
+                  ) : (
+                    <span className="shrink-0">
+                      Replying to{" "}
+                      {targetMessage.author ? (
+                        <span className="font-medium text-foreground">
+                          {targetMessage.author.name}
+                        </span>
+                      ) : (
+                        <span className="font-medium italic">
+                          {DELETED_USER_NAME}
+                        </span>
+                      )}
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1 truncate">
-                    {replyTarget.deleted_at === null
-                      ? formatMessagePreview(replyTarget.body)
-                      : "Original message was deleted. Cancel to send without replying."}
+                    {targetMessage.deleted_at === null
+                      ? formatMessagePreview(targetMessage.body)
+                      : deletedTargetHint}
                   </span>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     className="size-6 shrink-0"
-                    aria-label="Cancel reply"
+                    aria-label={
+                      isStartingThread ? "Cancel thread" : "Cancel reply"
+                    }
                     onClick={() => {
-                      setReplyTo(null);
+                      setComposerTarget(null);
                     }}
                   >
                     <X className="size-3.5" />
@@ -1779,7 +2011,11 @@ export function MessagesPane({
                 </div>
               ) : null}
               <MessageComposerForm
-                placeholder={`Message ${conversationTitle(conversation)}`}
+                placeholder={
+                  isStartingThread
+                    ? "Message the new thread"
+                    : `Message ${conversationTitle(conversation)}`
+                }
                 textChannelRef={textChannelRef}
                 textareaRef={textareaRef}
                 height={composerHeight}

@@ -3,12 +3,14 @@ import {
   MessageIdSchema,
   ServerChannelIdSchema,
   ServerRefSchema,
+  ServerThreadIdSchema,
 } from "@runelink/sdk";
 import type {
   DmChannelRef,
   MessageId,
   ServerChannelId,
   ServerRef,
+  ServerThreadId,
 } from "@runelink/sdk";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -17,8 +19,9 @@ const decodeServerRef = Schema.decodeUnknownOption(ServerRefSchema);
 const decodeDmChannelRef = Schema.decodeUnknownOption(DmChannelRefSchema);
 const decodeChannelId = Schema.decodeUnknownOption(ServerChannelIdSchema);
 const decodeMessageId = Schema.decodeUnknownOption(MessageIdSchema);
+const decodeThreadId = Schema.decodeUnknownOption(ServerThreadIdSchema);
 
-// Channels and messages are on the server's host.
+// Channels, threads, and messages are on the server's host.
 export type AppRoute =
   | { screen: "home" }
   | { screen: "auth" }
@@ -39,13 +42,29 @@ export type AppRoute =
       serverRef: ServerRef;
       channelId: ServerChannelId;
     }
+  | {
+      screen: "thread";
+      serverRef: ServerRef;
+      channelId: ServerChannelId;
+      threadId: ServerThreadId;
+      messageId?: MessageId;
+    }
+  | {
+      screen: "thread-settings";
+      serverRef: ServerRef;
+      channelId: ServerChannelId;
+      threadId: ServerThreadId;
+    }
   | { screen: "server-settings"; serverRef: ServerRef }
   | { screen: "dms" }
   | { screen: "dm"; dmChannelRef: DmChannelRef; messageId?: MessageId }
   | { screen: "dm-members"; dmChannelRef: DmChannelRef };
 
 /** A route that opens a conversation, which can link to its messages. */
-export type ConversationRoute = Extract<AppRoute, { screen: "channel" | "dm" }>;
+export type ConversationRoute = Extract<
+  AppRoute,
+  { screen: "channel" | "thread" | "dm" }
+>;
 
 export function isDmRoute(route: AppRoute): boolean {
   return (
@@ -77,6 +96,13 @@ const decodePathSegment = Option.liftThrowable(decodeURIComponent);
 function parseChannelId(value: string): ServerChannelId | null {
   return decodePathSegment(value).pipe(
     Option.flatMap(decodeChannelId),
+    Option.getOrNull
+  );
+}
+
+function parseThreadId(value: string): ServerThreadId | null {
+  return decodePathSegment(value).pipe(
+    Option.flatMap(decodeThreadId),
     Option.getOrNull
   );
 }
@@ -127,6 +153,35 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
 
   if (pathname === "/auth" || pathname === "/auth/") {
     return { screen: "auth" };
+  }
+
+  const threadMatch =
+    /^\/servers\/([^/]+)\/([^/]+)\/channels\/([^/]+)\/threads\/([^/]+)(\/settings)?\/?$/u.exec(
+      pathname
+    );
+  if (threadMatch) {
+    const serverRef = parseServerRef(
+      threadMatch[1] ?? "",
+      threadMatch[2] ?? ""
+    );
+    const channelId = parseChannelId(threadMatch[3] ?? "");
+    const threadId = parseThreadId(threadMatch[4] ?? "");
+    if (serverRef === null || channelId === null || threadId === null) {
+      return null;
+    }
+    if (threadMatch[5] !== undefined) {
+      return { screen: "thread-settings", serverRef, channelId, threadId };
+    }
+    const messageId = parseMessageId(search);
+    return Option.isSome(messageId)
+      ? {
+          screen: "thread",
+          serverRef,
+          channelId,
+          threadId,
+          messageId: messageId.value,
+        }
+      : { screen: "thread", serverRef, channelId, threadId };
   }
 
   const channelMatch =
@@ -212,6 +267,15 @@ export function getAppRoutePath(
     }
     case "channel-members": {
       return `${serverPath(route.serverRef)}/channels/${route.channelId}/members`;
+    }
+    case "thread": {
+      return withMessage(
+        `${serverPath(route.serverRef)}/channels/${route.channelId}/threads/${route.threadId}`,
+        messageId ?? route.messageId
+      );
+    }
+    case "thread-settings": {
+      return `${serverPath(route.serverRef)}/channels/${route.channelId}/threads/${route.threadId}/settings`;
     }
     case "server-settings": {
       return `${serverPath(route.serverRef)}/settings`;

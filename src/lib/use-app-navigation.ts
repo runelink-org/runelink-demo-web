@@ -148,8 +148,11 @@ export function useAppNavigation() {
               sameResource(server, currentRoute.serverRef) &&
               channels.some((channel) => channel.id === currentRoute.channelId)
           ));
-      const isValidMembersRoute =
-        currentRoute.screen === "channel-members" &&
+      // Threads are checked as they open
+      const isValidChannelSubroute =
+        (currentRoute.screen === "channel-members" ||
+          currentRoute.screen === "thread" ||
+          currentRoute.screen === "thread-settings") &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
         currentRoute.channelId === nextSelection.channelId;
       // The app opens on the DMs
@@ -163,7 +166,7 @@ export function useAppNavigation() {
         !isDmRoute(currentRoute) &&
         !isValidChannelRoute &&
         !isValidSettingsRoute &&
-        !isValidMembersRoute
+        !isValidChannelSubroute
       ) {
         navigate(
           getContentRoute(nextSelection.serverRef, nextSelection.channelId),
@@ -211,7 +214,9 @@ export function useAppNavigation() {
         break;
       }
       case "channel":
-      case "channel-members": {
+      case "channel-members":
+      case "thread":
+      case "thread-settings": {
         selectChannel(route.serverRef, route.channelId);
         break;
       }

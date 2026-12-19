@@ -18,10 +18,11 @@ type SidebarRowProps = Omit<
   unreadCount: number;
   menu: ReactNode;
 } &
-  // A channel's small icon, or a DM channel's avatar
+  // A channel's small icon, a DM channel's avatar, or neither, as for a
+  // thread, which its line shows
   (
     | { icon: ComponentType<{ className?: string }>; avatar?: never }
-    | { avatar: ReactNode; icon?: never }
+    | { avatar?: ReactNode; icon?: never }
   );
 
 /** A channel-like item of the sidebar, which links to it and has a menu. */

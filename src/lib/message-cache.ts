@@ -76,7 +76,7 @@ export function mergeMessages(
   return Arr.sort(byId.values(), creationOrder);
 }
 
-function replyPreview(original: Message): MessageReplyPreview {
+export function replyPreview(original: Message): MessageReplyPreview {
   return original.deleted_at === null
     ? { author: original.author, body: original.body, deleted_at: null }
     : { author: original.author, body: null, deleted_at: original.deleted_at };

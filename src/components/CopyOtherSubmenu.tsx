@@ -14,12 +14,18 @@ export type CopyOption = {
 };
 
 // Less common copy actions, kept out of the top level of a menu
-export function CopyOtherSubmenu({ options }: { options: CopyOption[] }) {
+export function CopyOtherSubmenu({
+  label = "Copy Other",
+  options,
+}: {
+  label?: string;
+  options: CopyOption[];
+}) {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger className="cursor-pointer gap-3 rounded-xl px-3 py-2">
         <Copy className="size-4" />
-        <span className="font-medium">Copy Other</span>
+        <span className="font-medium">{label}</span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-max min-w-56">
         {options.map((option) => (

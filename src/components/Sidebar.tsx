@@ -11,6 +11,8 @@ import type {
   ServerChannelMove,
   ServerId,
   ServerRef,
+  ServerThread,
+  ServerThreadId,
   ServerWithChannels,
   TextChannelRef,
 } from "@runelink/sdk";
@@ -36,6 +38,7 @@ import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { readPositionsAtom } from "@/lib/read-positions-store";
+import { isThreadOf, threadsAtom } from "@/lib/thread-state";
 import { sameResource } from "@/lib/runelink-store-utils";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
@@ -44,6 +47,7 @@ type SidebarProps = {
   servers: readonly ServerWithChannels[];
   selectedServerKey: ResourceKey<ServerId> | null;
   selectedChannelId: ServerChannelId | null;
+  selectedThreadId: ServerThreadId | null;
   selectedChannelIdByServerKey: Record<
     ResourceKey<ServerId>,
     ServerChannelId | null
@@ -86,6 +90,8 @@ type SidebarProps = {
     channel: ServerChannel,
     channelMove: ServerChannelMove
   ) => RequestEffect<void>;
+  onSelectThread: (thread: ServerThread) => void;
+  onOpenThreadSettings: (thread: ServerThread) => void;
 };
 
 const NO_COLLAPSED_IDS: ReadonlySet<ServerChannelId> = new Set();
@@ -127,6 +133,7 @@ export function Sidebar({
   servers,
   selectedServerKey,
   selectedChannelId,
+  selectedThreadId,
   selectedChannelIdByServerKey,
   isLoading,
   error,
@@ -153,6 +160,8 @@ export function Sidebar({
   onDeleteChannel,
   onEditChannel,
   onMoveChannel,
+  onSelectThread,
+  onOpenThreadSettings,
 }: SidebarProps) {
   const serverMenu = useContextActionsMenu();
   const addServerMenu = useContextActionsMenu();
@@ -196,6 +205,7 @@ export function Sidebar({
     dmChannelsAtom,
     (state) => state.memberships
   );
+  const threadByKey = useAtomValue(threadsAtom, (state) => state.threadByKey);
   const effectiveSelectedServerKey =
     pendingSelection?.serverKey ?? selectedServerKey;
   // A pending selection of no channel is kept, rather than showing the
@@ -350,10 +360,18 @@ export function Sidebar({
     return servers.map(({ server, channels }) => {
       const serverKey = resourceKey(server);
       const isSelected = serverKey === effectiveSelectedServerKey;
-      const hasUnread = channels.some(
-        (channel) =>
-          channel.kind === "text" && isUnread(textChannelRefOf(channel))
-      );
+      const hasUnread =
+        channels.some(
+          (channel) =>
+            channel.kind === "text" && isUnread(textChannelRefOf(channel))
+        ) ||
+        // Archived threads aren't shown
+        Object.values(threadByKey).some(
+          (thread) =>
+            isThreadOf(thread, server) &&
+            thread.archived_at === null &&
+            isUnread(textChannelRefOf(thread))
+        );
 
       return (
         <ServerRailButton
@@ -514,6 +532,9 @@ export function Sidebar({
                 key={shownServerKey ?? "none"}
                 selectedServer={selectedServer}
                 selectedChannelId={effectiveSelectedChannelId}
+                selectedThreadId={pendingSelection ? null : selectedThreadId}
+                onSelectThread={onSelectThread}
+                onOpenThreadSettings={onOpenThreadSettings}
                 collapsedIds={
                   (shownServerKey === null
                     ? undefined

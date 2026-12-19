@@ -5,11 +5,13 @@ import {
   startChannelNavigationPrefetch,
 } from "@/lib/channel-navigation-hints";
 import { ChannelSettingsPage } from "@/components/channel-settings/ChannelSettingsPage";
-import { serverRefOf, resourceKey } from "@runelink/sdk";
+import { ThreadSettingsPage } from "@/components/threads/ThreadSettingsPage";
+import { serverRefOf, resourceKey, threadTitle } from "@runelink/sdk";
 import type {
   DmChannel,
   Host,
   Message,
+  MessageIdempotencyKey,
   MessageId,
   NewDmChannel,
   ResourceKey,
@@ -20,6 +22,7 @@ import type {
   ServerChannelMove,
   ServerId,
   ServerRef,
+  ServerThread,
   ServerWithChannels,
   TextChannelRef,
   UserRef,
@@ -55,6 +58,7 @@ import {
 import {
   conversationRoute,
   conversationTextChannelRef,
+  threadRoute,
 } from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
 import {
@@ -79,6 +83,7 @@ import {
 import {
   cancelPendingAuthentication as cancelPendingAuthenticationEffect,
   connectionAtom,
+  NotConnectedError,
   SessionChangedError,
 } from "@/lib/runelink-session";
 import type { RequestEffect } from "@/lib/runelink-session";
@@ -113,6 +118,10 @@ import {
 } from "@/lib/servers-store";
 import { removeChannelState } from "@/lib/runelink-updates";
 import { useAppNavigation } from "@/lib/use-app-navigation";
+import { useOpenThread } from "@/lib/use-open-thread";
+import { isThreadOf } from "@/lib/thread-state";
+import { createThread, loadServerThreads } from "@/lib/threads-store";
+import { sameUserRef } from "@/lib/account-storage";
 import { useIsWideLayout } from "@/lib/use-wide-layout";
 import {
   fetchUserByRef,
@@ -130,8 +139,8 @@ function getTargetHost(serverHost: Host, activeHost: Host): Host | null {
   return serverHost === activeHost ? null : serverHost;
 }
 
-// Loads a server's channels. A failure, such as on an unreachable peer host,
-// is recorded for the channel list rather than returned.
+// Loads a server's channels and threads. A failure, such as on an unreachable
+// peer host, is recorded for the channel list rather than returned.
 function loadServerDetails(
   serverRef: ServerRef,
   setServerErrorByKey: Dispatch<
@@ -139,6 +148,13 @@ function loadServerDetails(
   >
 ) {
   return fetchServerWithChannels(serverRef).pipe(
+    Effect.andThen(() =>
+      loadServerThreads(serverRef).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Failed to load threads", error)
+        )
+      )
+    ),
     Effect.catch((error) =>
       Effect.logWarning("Failed to load server", error).pipe(
         Effect.andThen(
@@ -660,6 +676,56 @@ export function App() {
     (channel): channel is TextServerChannel =>
       channel.id === selectedChannelId && channel.kind === "text"
   );
+  const threadRouteOpen =
+    route.screen === "thread" || route.screen === "thread-settings"
+      ? route
+      : null;
+  const openThread = useOpenThread(
+    threadRouteOpen && {
+      host: threadRouteOpen.serverRef.host,
+      id: threadRouteOpen.threadId,
+    },
+    connectionStatus === "connected",
+    () => {
+      const current = getCurrentRoute();
+      if (current.screen === "thread" || current.screen === "thread-settings") {
+        navigate(
+          getContentRoute(current.serverRef, current.channelId),
+          "replace"
+        );
+      }
+    }
+  );
+  // Once it is known to be beneath the route's channel
+  const selectedThread =
+    openThread !== undefined &&
+    threadRouteOpen !== null &&
+    isThreadOf(openThread, threadRouteOpen.serverRef, threadRouteOpen.channelId)
+      ? openThread
+      : undefined;
+  const canManageSelectedThread =
+    selectedThread !== undefined &&
+    (canDeleteSelectedServer ||
+      sameUserRef(activeAccount, selectedThread.creator));
+  // A link to a thread under another channel, such as one with a mistyped
+  // path, goes to the thread's own
+  useEffect(() => {
+    if (
+      openThread === undefined ||
+      threadRouteOpen === null ||
+      selectedThread !== undefined
+    ) {
+      return;
+    }
+    navigate(
+      {
+        ...threadRouteOpen,
+        serverRef: serverRefOf(openThread),
+        channelId: openThread.parent_channel_id,
+      },
+      "replace"
+    );
+  }, [navigate, openThread, selectedThread, threadRouteOpen]);
   const openDmChannelRef =
     route.screen === "dm" || route.screen === "dm-members"
       ? route.dmChannelRef
@@ -674,6 +740,7 @@ export function App() {
   const hasMembers = openDmChannel?.kind !== "one_to_one";
   const isOpenDmAdmin =
     openDmChannel?.kind === "group" && openDmMembership?.role === "admin";
+  const isThreadOpen = route.screen === "thread";
   const conversation: Conversation | null = useMemo(() => {
     if (isDmView) {
       return openDmChannel
@@ -688,15 +755,22 @@ export function App() {
           }
         : null;
     }
+    if (isThreadOpen) {
+      return selectedThread && selectedChannel
+        ? { kind: "thread", thread: selectedThread, channel: selectedChannel }
+        : null;
+    }
     return selectedChannel
       ? { kind: "channel", channel: selectedChannel }
       : null;
   }, [
     activeAccount,
     isDmView,
+    isThreadOpen,
     openDmChannel,
     openDmMembers.members,
     selectedChannel,
+    selectedThread,
   ]);
   const serverSettingsServer =
     serverSettingsServerKey == null
@@ -707,7 +781,8 @@ export function App() {
       ? []
       : (membersByServerKey[serverSettingsServerKey] ?? []);
   const isServerSettingsOpen = serverSettingsServerKey != null;
-  const isChannelSettingsOpen = route.screen === "channel-settings";
+  const isChannelSettingsOpen =
+    route.screen === "channel-settings" || route.screen === "thread-settings";
   const channelSettingsServer =
     route.screen === "channel-settings"
       ? (hydratedServerByKey[resourceKey(route.serverRef)] ?? null)
@@ -778,6 +853,13 @@ export function App() {
       return;
     }
 
+    if (route.screen === "thread-settings") {
+      document.title = selectedThread
+        ? `${threadTitle(selectedThread)} Settings | RuneLink`
+        : "Thread Settings | RuneLink";
+      return;
+    }
+
     if (isChannelSettingsOpen && channelSettingsChannel) {
       document.title = `${channelSettingsChannel.title} Settings | RuneLink`;
       return;
@@ -818,6 +900,11 @@ export function App() {
       return;
     }
 
+    if (conversation?.kind === "thread") {
+      document.title = `${threadTitle(conversation.thread)} | ${selectedServer.server.title}`;
+      return;
+    }
+
     document.title = `#${selectedChannel.title} | ${selectedServer.server.title}`;
   }, [
     conversation,
@@ -829,6 +916,7 @@ export function App() {
     route.screen,
     selectedChannel,
     selectedServer,
+    selectedThread,
     serverSettingsServer,
   ]);
 
@@ -1158,6 +1246,16 @@ export function App() {
       navigate({ screen: "dms" }, "push");
       return;
     }
+    if (conversation?.kind === "thread") {
+      navigate(
+        getContentRoute(
+          serverRefOf(conversation.channel),
+          conversation.channel.id
+        ),
+        "push"
+      );
+      return;
+    }
     if (!selectedServer) {
       return;
     }
@@ -1256,6 +1354,53 @@ export function App() {
     setManageOriginAccountKey(null);
     setShouldPrefillAccount(true);
     backOrReplace(dmsRoute);
+  }
+
+  // Stable, for the memoized message rows
+  const handleOpenRoute = useCallback(
+    (nextRoute: AppRoute) => {
+      navigate(nextRoute, "push");
+    },
+    [navigate]
+  );
+
+  function handleSelectThread(thread: ServerThread) {
+    navigate(threadRoute(thread), "push");
+  }
+
+  function handleOpenThreadSettings(thread: ServerThread) {
+    navigate({ ...threadRoute(thread), screen: "thread-settings" }, "push");
+  }
+
+  function handleStartThread(
+    starter: Message,
+    body: string,
+    key: MessageIdempotencyKey
+  ) {
+    // Fails so that the draft is kept
+    if (!activeAccount || conversation?.kind !== "channel") {
+      return Effect.fail(new NotConnectedError());
+    }
+    const { channel } = conversation;
+    return createThread(channel, {
+      starter_message_id: starter.id,
+      first_message: { author: activeAccount, body, idempotency_key: key },
+    }).pipe(
+      Effect.tap(({ thread }) =>
+        Effect.sync(() => {
+          // Unless the reader moved on while it was created
+          const current = getCurrentRoute();
+          if (
+            current.screen === "channel" &&
+            sameResource(current.serverRef, serverRefOf(channel)) &&
+            current.channelId === channel.id
+          ) {
+            navigate(threadRoute(thread), "push");
+          }
+        })
+      ),
+      Effect.asVoid
+    );
   }
 
   function handleSendMessage(
@@ -1405,6 +1550,25 @@ export function App() {
         />
       );
     }
+    if (route.screen === "thread-settings") {
+      return (
+        <ThreadSettingsPage
+          key={`${activeAccountKey}:${route.serverRef.host}:${route.threadId}`}
+          thread={selectedThread}
+          canManage={canManageSelectedThread}
+          canDelete={canDeleteSelectedServer}
+          onDone={() => {
+            backOrReplace({ ...route, screen: "thread" });
+          }}
+          onDeleted={() => {
+            navigate(
+              getContentRoute(route.serverRef, route.channelId),
+              "replace"
+            );
+          }}
+        />
+      );
+    }
     if (route.screen === "channel-settings") {
       return (
         <ChannelSettingsPage
@@ -1432,6 +1596,7 @@ export function App() {
             );
           }}
           onDeleteChannel={handleDeleteChannel}
+          onOpenRoute={handleOpenRoute}
         />
       );
     }
@@ -1484,6 +1649,10 @@ export function App() {
         canDeleteChannel={canDeleteSelectedServer}
         onDeselectChannel={handleDeselectChannel}
         onSendMessage={handleSendMessage}
+        onStartThread={handleStartThread}
+        canManageThread={canManageSelectedThread}
+        onOpenThreadSettings={handleOpenThreadSettings}
+        onOpenRoute={handleOpenRoute}
         onDeleteChannel={handleDeleteChannel}
         onEditChannel={handleOpenChannelSettings}
         onDeleteMessage={deleteMessage}
@@ -1497,6 +1666,9 @@ export function App() {
     if (route.screen === "dm") {
       return conversation?.kind === "dm" ? (route.messageId ?? null) : null;
     }
+    if (route.screen === "thread") {
+      return conversation?.kind === "thread" ? (route.messageId ?? null) : null;
+    }
     return route.screen === "channel" &&
       resourceKey(route.serverRef) === selectedServerKey &&
       route.channelId === selectedChannel?.id
@@ -1505,6 +1677,9 @@ export function App() {
   }
 
   function getEmptyState() {
+    if (isThreadOpen) {
+      return { header: "Thread", title: "Loading thread..." };
+    }
     if (isDmView) {
       if (dmMemberships !== null) {
         return { header: "Direct Messages", title: "No DM selected" };
@@ -1547,6 +1722,9 @@ export function App() {
             servers={hydratedServers}
             selectedServerKey={selectedServerKey}
             selectedChannelId={selectedChannelId}
+            selectedThreadId={
+              isThreadOpen ? (selectedThread?.id ?? null) : null
+            }
             selectedChannelIdByServerKey={selectedChannelIdByServerKey}
             isLoading={isServersLoading}
             error={serversError ?? selectedServerError}
@@ -1594,6 +1772,8 @@ export function App() {
             onDeleteChannel={handleDeleteChannel}
             onEditChannel={handleOpenChannelSettings}
             onMoveChannel={handleMoveChannel}
+            onSelectThread={handleSelectThread}
+            onOpenThreadSettings={handleOpenThreadSettings}
           />
         </div>
 

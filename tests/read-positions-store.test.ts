@@ -44,6 +44,7 @@ function message(
     },
     reply_to: null,
     reply_preview: null,
+    thread_id: null,
     body: "hi",
     deleted_at: null,
     edited_at: null,

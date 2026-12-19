@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import type { ActiveMessage } from "@runelink/sdk";
 import { useRef } from "react";
-import { Copy, Pencil, Reply, Trash2 } from "lucide-react";
+import { Copy, MessagesSquare, Pencil, Reply, Trash2 } from "lucide-react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import {
   DropdownMenu,
@@ -20,9 +20,13 @@ type MessageActionsMenuProps = {
   conversationRoute: ConversationRoute;
   message: ActiveMessage;
   canDeleteMessage: boolean;
-  onReply: (message: ActiveMessage) => void;
+  // Not where nothing can be sent, as in an archived thread
+  onReply?: (message: ActiveMessage) => void;
   onEdit: (message: ActiveMessage) => void;
   onDeleteMessage: (message: ActiveMessage) => void;
+  // In channels, a message starts a thread or opens the one it started
+  onStartThread?: (message: ActiveMessage) => void;
+  onOpenThread?: () => void;
 };
 
 export function MessageActionsMenu({
@@ -33,13 +37,17 @@ export function MessageActionsMenu({
   onReply,
   onEdit,
   onDeleteMessage,
+  onStartThread,
+  onOpenThread,
 }: MessageActionsMenuProps) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const canEdit =
     message.author !== null &&
     message.author.name === activeAccount?.name &&
     message.author.host === activeAccount?.host;
-  const actionOnCloseRef = useRef<"reply" | "edit" | "delete" | null>(null);
+  const actionOnCloseRef = useRef<
+    "reply" | "edit" | "delete" | "thread" | null
+  >(null);
 
   return (
     <DropdownMenu {...menuProps}>
@@ -56,7 +64,9 @@ export function MessageActionsMenu({
           if (action === "edit") {
             onEdit(message);
           } else if (action === "reply") {
-            onReply(message);
+            onReply?.(message);
+          } else if (action === "thread") {
+            onStartThread?.(message);
           } else if (action === "delete") onDeleteMessage(message);
           return action === null;
         }}
@@ -72,15 +82,37 @@ export function MessageActionsMenu({
             <span className="font-medium">Edit Message</span>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          onClick={() => {
-            actionOnCloseRef.current = "reply";
-          }}
-        >
-          <Reply className="size-4" />
-          <span className="font-medium">Reply</span>
-        </DropdownMenuItem>
+        {onReply ? (
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              actionOnCloseRef.current = "reply";
+            }}
+          >
+            <Reply className="size-4" />
+            <span className="font-medium">Reply</span>
+          </DropdownMenuItem>
+        ) : null}
+        {onOpenThread ? (
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={onOpenThread}
+          >
+            <MessagesSquare className="size-4" />
+            <span className="font-medium">Open Thread</span>
+          </DropdownMenuItem>
+        ) : null}
+        {onStartThread ? (
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              actionOnCloseRef.current = "thread";
+            }}
+          >
+            <MessagesSquare className="size-4" />
+            <span className="font-medium">Create Thread</span>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"
           onClick={() => {
