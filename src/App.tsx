@@ -48,7 +48,12 @@ import {
   getActiveAccountAuth,
   setAuthError,
 } from "@/lib/auth-store";
-import { getAppRoutePath, getContentRoute, isDmRoute } from "@/lib/app-route";
+import {
+  getAppRoutePath,
+  getContentRoute,
+  isDmRoute,
+  threadBackRoute,
+} from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import {
   createChannel,
@@ -1247,11 +1252,9 @@ export function App() {
       return;
     }
     if (conversation?.kind === "thread") {
+      const { channel } = conversation;
       navigate(
-        getContentRoute(
-          serverRefOf(conversation.channel),
-          conversation.channel.id
-        ),
+        threadBackRoute(serverRefOf(channel), channel.id, window.history.state),
         "push"
       );
       return;
