@@ -196,6 +196,9 @@ it("removing a thread drops its read position, for good", () => {
     summaryByTextChannelKey: {
       [resourceKey(textChannelRef)]: {
         text_channel_ref: textChannelRef,
+        channel_id: removed.parent_channel_id,
+        thread_id: removed.id,
+        read_marks: [],
         read_message: removed.latest_message,
         latest_message: removed.latest_message,
         unread_count: 0,
@@ -296,7 +299,10 @@ it.effect(
         ...archived,
         starter_preview: { author: null, body: "Edited", deleted_at: null },
       };
-      requests[1].resolve({ type: "threads_get_by_channel", data: [current] });
+      requests[1].resolve({
+        type: "threads_get_by_channel",
+        data: { threads: [current], next: null },
+      });
       yield* Fiber.join(loading);
       assert.equal(stored()?.starter_preview?.body, "Edited");
       assert.equal(requests.length, 2);
@@ -366,7 +372,10 @@ it.effect(
       yield* Effect.yieldNow;
       assert.equal(requests.length, 5);
       for (const pending of requests.slice(1)) {
-        pending.resolve({ type: "threads_get_by_channel", data: [] });
+        pending.resolve({
+          type: "threads_get_by_channel",
+          data: { threads: [], next: null },
+        });
       }
       yield* Fiber.join(loading);
       assert.equal(requests.length, 5);

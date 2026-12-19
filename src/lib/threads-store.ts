@@ -8,14 +8,17 @@ import type {
   ServerRef,
   ServerThread,
   ServerThreadId,
+  ServerThreadPage,
+  ServerThreadPageCursor,
   ServerThreadRef,
   ServerThreadUpdate,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { getState, setState } from "@/lib/atom-registry";
+import { appAtomRegistry, getState, setState } from "@/lib/atom-registry";
 import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { replyPreview } from "@/lib/message-cache";
+import { storePostStarter } from "@/lib/post-starters-store";
 import { omitRecordKey } from "@/lib/record";
 import {
   forgetStartedThread,
@@ -25,6 +28,7 @@ import {
   applyReadPositions,
   isLaterPosition,
   loadJoinedReadPosition,
+  noteThreadArchival,
   removeReadPositions,
 } from "@/lib/read-positions-store";
 import { compareResourceVersions } from "@/lib/resource-version";
@@ -32,14 +36,16 @@ import { request, SessionChangedError } from "@/lib/runelink-session";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { serversAtom } from "@/lib/servers-store";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
-import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import type { ParentServerChannel } from "@/lib/runelink-store-utils";
 import {
   findThreadOfStarter,
   findThreadOfTextChannel,
   initialThreadsState,
   isThreadOf,
   threadsAtom,
+  unloadedThreadActivityAtom,
 } from "@/lib/thread-state";
+import { cacheThreadUsers } from "@/lib/users-store";
 
 // Changes with each account, so loads started for one are dropped
 let accountGeneration = 0;
@@ -72,7 +78,9 @@ function newestThread(
     : { ...newest, starter_preview: current.starter_preview };
 }
 
-function storeThreads(threads: readonly ServerThread[]): void {
+/** Stores listed threads, keeping the newer copy of each. */
+export function storeThreads(threads: readonly ServerThread[]): void {
+  cacheThreadUsers(threads);
   setState(threadsAtom, (state) => {
     const threadByKey = { ...state.threadByKey };
     for (const thread of threads) {
@@ -96,29 +104,72 @@ function isLoaded(serverRef: ServerRef, channelId?: ServerChannelId): boolean {
   );
 }
 
+/** Whether a thread is in a forum, going by its loaded server. */
+export function isPost(thread: ServerThread): boolean {
+  return (
+    getState(serversAtom).serverWithChannelsByKey[
+      resourceKey(serverRefOf(thread))
+    ]?.channels.some(
+      (channel) =>
+        channel.id === thread.parent_channel_id && channel.kind === "forum"
+    ) ?? false
+  );
+}
+
 export function applyThreadUpsert(thread: ServerThread): void {
   changes += 1;
+  const key = resourceKey(thread);
+  const known = getState(threadsAtom).threadByKey[key];
   storeThreads([thread]);
+  const stored = getState(threadsAtom).threadByKey[key];
+  if (stored === undefined) return;
+  // One not loaded before may have been archived or reopened, unless it's new
+  const isArchivalChanged =
+    known === undefined
+      ? stored.updated_at !== stored.created_at
+      : (known.archived_at === null) !== (stored.archived_at === null);
+  if (isArchivalChanged) noteThreadArchival(stored);
 }
+
+// The most threads a page lists, which is the host's maximum
+const THREAD_PAGE_LIMIT = 100;
 
 /** Loads every thread beneath a channel, archived ones included. */
 export const loadChannelThreads = Effect.fn("Threads.loadChannel")(function* (
   channel: Pick<ServerChannel, "host" | "id" | "server_id">
 ) {
   const started = accountGeneration;
+  // Each page after the one before it, until the last, oldest first so that
+  // activity meanwhile doesn't move threads between pages
+  const listAll = Effect.gen(function* () {
+    const listed: ServerThread[] = [];
+    let cursor: ServerThreadPageCursor | undefined;
+    for (;;) {
+      const page: ServerThreadPage = (yield* request({
+        type: "threads_get_by_channel",
+        data: {
+          channel_ref: { host: channel.host, id: channel.id },
+          sort: "created",
+          direction: "ascending",
+          limit: THREAD_PAGE_LIMIT,
+          ...cursor,
+        },
+      })).data;
+      listed.push(...page.threads);
+      if (page.next === null) return listed;
+      cursor = page.next;
+    }
+  });
   yield* fetchUntilCurrent(
     () => changes,
     () =>
       accountGeneration !== started ||
       !isLoaded(serverRefOf(channel), channel.id),
-    request({
-      type: "threads_get_by_channel",
-      data: { channel_ref: { host: channel.host, id: channel.id } },
-    }),
-    ({ data }, isCurrent) => {
+    listAll,
+    (listed, isCurrent) => {
       // A list that may predate a thread can't show that one was deleted
       if (isCurrent) {
-        const listedKeys = new Set(data.map((thread) => resourceKey(thread)));
+        const listedKeys = new Set(listed.map((thread) => resourceKey(thread)));
         for (const thread of Object.values(getState(threadsAtom).threadByKey)) {
           if (
             isThreadOf(thread, serverRefOf(channel), channel.id) &&
@@ -128,16 +179,17 @@ export const loadChannelThreads = Effect.fn("Threads.loadChannel")(function* (
           }
         }
       }
-      storeThreads(data);
+      storeThreads(listed);
     }
   );
 });
 
 /**
- * Loads a server's threads that aren't archived. Since those are all it
- * lists, the channels of threads loaded before that it misses, such as those
- * archived or deleted while disconnected, are listed again, and the threads
- * of channels that are gone are dropped.
+ * Loads a server's threads that aren't archived, leaving out those in
+ * forums, which their lists load. Since those are all it lists, the text
+ * channels of threads loaded before that it misses, such as those archived or
+ * deleted while disconnected, are listed again, and the threads of channels
+ * that are gone are dropped.
  */
 export const loadServerThreads = Effect.fn("Threads.loadServer")(function* (
   serverRef: ServerRef
@@ -159,7 +211,9 @@ export const loadServerThreads = Effect.fn("Threads.loadServer")(function* (
     Object.values(getState(threadsAtom).threadByKey)
       .filter(
         (thread) =>
-          isThreadOf(thread, serverRef) && !listedKeys.has(resourceKey(thread))
+          isThreadOf(thread, serverRef) &&
+          !isPost(thread) &&
+          !listedKeys.has(resourceKey(thread))
       )
       .map((thread) => thread.parent_channel_id)
   );
@@ -213,8 +267,35 @@ export const fetchThread = Effect.fn("Threads.fetch")(function* (
   );
 });
 
+/**
+ * Fetches threads that a list was expected to have and didn't, removing those
+ * that were deleted. Others are kept current, as when one is now filtered out.
+ */
+export const checkMissingThreads = Effect.fn("Threads.checkMissing")(function* (
+  threads: readonly ServerThread[]
+) {
+  const started = accountGeneration;
+  yield* Effect.forEach(
+    threads,
+    (thread) =>
+      fetchThread(thread).pipe(
+        Effect.catchTags({
+          RunelinkNotFoundError: () =>
+            Effect.sync(() => {
+              // Not from another account's store
+              if (accountGeneration === started) removeDeletedThread(thread);
+            }),
+        }),
+        Effect.catch((error) =>
+          Effect.logWarning("Failed to check a thread", error)
+        )
+      ),
+    { concurrency: 4, discard: true }
+  );
+});
+
 export const createThread = Effect.fn("Threads.create")(function* (
-  channel: TextServerChannel,
+  channel: ParentServerChannel,
   newThread: NewServerThread
 ) {
   const reply = yield* request({
@@ -225,16 +306,15 @@ export const createThread = Effect.fn("Threads.create")(function* (
     },
   });
   applyThreadUpsert(reply.data.thread);
-  const firstMessage = reply.data.first_message;
-  // Sending it joined the thread, which the host may say after the reply
-  if (firstMessage !== null) {
-    applyReadPositions([
-      {
-        text_channel_ref: textChannelRefOf(firstMessage),
-        message: firstMessage,
-      },
-    ]);
-  }
+  // Its creator joined it, which the host may say after the reply, at the
+  // first message if one was sent
+  applyReadPositions([
+    {
+      text_channel_ref: textChannelRefOf(reply.data.thread),
+      message: reply.data.first_message,
+      marks: [],
+    },
+  ]);
   return reply.data;
 });
 
@@ -350,6 +430,9 @@ export function noteThreadMessage(
   ) {
     changes += 1;
   }
+  if (thread === undefined && !isServerOrDm) {
+    appAtomRegistry.update(unloadedThreadActivityAtom, (count) => count + 1);
+  }
   const updated: ServerThread[] = [];
   if (thread !== undefined) {
     if (message.deleted_at !== null) {
@@ -366,6 +449,7 @@ export function noteThreadMessage(
     }
   }
   if (started !== undefined) {
+    if (isPost(started)) storePostStarter(message);
     updated.push({ ...started, starter_preview: replyPreview(message) });
   }
   if (updated.length === 0) return;

@@ -22,17 +22,22 @@ type DeleteThreadsDialogProps = {
   threads: readonly ServerThread[] | null;
   onOpenChange: (open: boolean) => void;
   onDeleted?: (threads: readonly ServerThread[]) => void;
+  // Whether they're posts
+  isPost?: boolean;
 };
 
 export function DeleteThreadsDialog({
   threads,
   onOpenChange,
   onDeleted,
+  isPost = false,
 }: DeleteThreadsDialogProps) {
+  const noun = isPost ? "Post" : "Thread";
+  const [one, many] = [noun.toLowerCase(), `${noun.toLowerCase()}s`];
   const [error, setError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const count = threads?.length ?? 0;
-  const label = count === 1 ? "Delete Thread" : `Delete Threads (${count})`;
+  const label = count === 1 ? `Delete ${noun}` : `Delete ${noun}s (${count})`;
 
   async function handleConfirm() {
     if (threads === null) return;
@@ -43,7 +48,7 @@ export function DeleteThreadsDialog({
       forEachThread(threads, deleteThread).pipe(
         Effect.tap((failures) =>
           Effect.sync(() => {
-            const reason = toastThreadFailures("delete", failures, count);
+            const reason = toastThreadFailures("delete", one, failures, count);
             if (reason !== null) {
               setError(reason);
               return;
@@ -51,8 +56,8 @@ export function DeleteThreadsDialog({
             const [only] = threads;
             toast.success(
               count === 1 && only !== undefined
-                ? `Deleted thread: ${threadTitle(only)}`
-                : `Deleted ${count} threads.`
+                ? `Deleted ${one}: ${threadTitle(only)}`
+                : `Deleted ${count} ${many}.`
             );
             onOpenChange(false);
             onDeleted?.(threads);
@@ -79,8 +84,8 @@ export function DeleteThreadsDialog({
           <AlertDialogTitle>{label}?</AlertDialogTitle>
           <AlertDialogDescription>
             {count === 1
-              ? "This will delete the thread and its messages."
-              : `This will delete ${count} threads and their messages.`}
+              ? `This will delete the ${one} and its messages.`
+              : `This will delete ${count} ${many} and their messages.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error != null && error !== "" ? (

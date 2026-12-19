@@ -30,7 +30,8 @@ type ChannelActionsMenuProps = {
 function getCopyOptions(channel: ServerChannel): CopyOption[] {
   const path = formatChannelCliPath(channel);
   switch (channel.kind) {
-    case "text": {
+    case "text":
+    case "forum": {
       return [
         {
           label: "Channel Link",

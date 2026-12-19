@@ -16,13 +16,17 @@ import { compareTimestamps } from "@/lib/resource-version";
 
 // The threads this client knows of: the active ones of each server, and those
 // loaded since, such as a channel's archived ones
-type ThreadsState = {
+export type ThreadsState = {
   threadByKey: Record<ResourceKey<ServerThreadId>, ServerThread>;
 };
 
 export const initialThreadsState: ThreadsState = { threadByKey: {} };
 
 export const threadsAtom = stateAtom(initialThreadsState);
+
+// Counts messages in threads this client hasn't loaded, which may have moved in
+// post lists that are showing
+export const unloadedThreadActivityAtom = stateAtom(0);
 
 export function findThreadOfTextChannel(
   state: ThreadsState,

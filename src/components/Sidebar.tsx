@@ -201,6 +201,20 @@ export function Sidebar({
   );
   const isUnread = (textChannelRef: TextChannelRef) =>
     unreadKeys.has(resourceKey(textChannelRef));
+  // The channels that own unread text channels, or whose threads do
+  const unreadChannelKeyList = useAtomValue(readPositionsAtom, (state) =>
+    Object.values(state.summaryByTextChannelKey)
+      .flatMap(({ unread_count, channel_id, text_channel_ref }) =>
+        unread_count > 0 && channel_id !== null
+          ? [resourceKey({ host: text_channel_ref.host, id: channel_id })]
+          : []
+      )
+      .join(" ")
+  );
+  const unreadChannelKeys = useMemo(
+    () => new Set(unreadChannelKeyList.split(" ")),
+    [unreadChannelKeyList]
+  );
   const dmMemberships = useAtomValue(
     dmChannelsAtom,
     (state) => state.memberships
@@ -361,10 +375,13 @@ export function Sidebar({
       const serverKey = resourceKey(server);
       const isSelected = serverKey === effectiveSelectedServerKey;
       const hasUnread =
-        channels.some(
-          (channel) =>
-            channel.kind === "text" && isUnread(textChannelRefOf(channel))
-        ) ||
+        channels.some((channel) => {
+          // With the posts the user is in, which it rolls up
+          if (channel.kind === "forum") {
+            return unreadChannelKeys.has(resourceKey(channel));
+          }
+          return channel.kind === "text" && isUnread(textChannelRefOf(channel));
+        }) ||
         // Archived threads aren't shown
         Object.values(threadByKey).some(
           (thread) =>

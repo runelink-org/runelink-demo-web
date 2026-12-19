@@ -25,7 +25,7 @@ import {
 import type { AppRoute } from "@/lib/app-route";
 import { firstTextChannel } from "@/lib/channel-tree";
 import { getState } from "@/lib/atom-registry";
-import { sameResource } from "@/lib/runelink-store-utils";
+import { isParentChannel, sameResource } from "@/lib/runelink-store-utils";
 import {
   navigationAtom,
   selectChannel,
@@ -60,7 +60,7 @@ export function getFallbackSelection(
   }
 
   const selectedChannel = nextServer.channels.find(
-    (channel) => channel.id === channelId && channel.kind === "text"
+    (channel) => channel.id === channelId && isParentChannel(channel)
   );
   const nextChannel = selectedChannel ?? firstTextChannel(nextServer.channels);
   return { serverRef, channelId: nextChannel?.id ?? null };
@@ -227,6 +227,7 @@ export function useAppNavigation() {
       // Threads are checked as they open
       const isValidChannelSubroute =
         (currentRoute.screen === "channel-members" ||
+          currentRoute.screen === "new-post" ||
           currentRoute.screen === "thread" ||
           currentRoute.screen === "thread-settings") &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
@@ -310,6 +311,7 @@ export function useAppNavigation() {
       }
       case "channel":
       case "channel-members":
+      case "new-post":
       case "thread":
       case "thread-settings": {
         selectChannel(route.serverRef, route.channelId);

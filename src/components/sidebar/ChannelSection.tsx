@@ -488,9 +488,10 @@ export function ChannelSection({
                   ) : (
                     <ChannelListItem
                       channel={channel}
+                      // Posts aren't listed, so their forum stays selected
                       isSelected={
                         channel.id === selectedChannelId &&
-                        selectedThreadId === null
+                        (selectedThreadId === null || channel.kind === "forum")
                       }
                       indentPx={indentPx}
                       canDeleteChannel={canManageChannels}

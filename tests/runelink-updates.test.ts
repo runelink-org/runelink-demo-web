@@ -296,6 +296,31 @@ it("deleting a message closes only its own host's edit", () => {
   assert.notEqual(composer.getComposer(textChannelKey(b)).editing, null);
 });
 
+it("deleting a post's starter closes its edit in the post", () => {
+  // A forum's messages, which the starter is among, aren't loaded
+  const starter = {
+    ...message(a),
+    text_channel_id: fixtures.textChannelId(fixtures.uuid(9)),
+  };
+  composer.updateComposer(textChannelKey(a), (current) => ({
+    ...current,
+    focusedInput: "edit",
+    editing: {
+      session: {},
+      message: starter,
+      body: "draft",
+      selection: null,
+      isSaving: false,
+      error: null,
+    },
+  }));
+  updates.handleRunelinkUpdate({
+    type: "message_upserted",
+    data: { ...starter, body: null, deleted_at: at },
+  });
+  assert.equal(composer.getComposer(textChannelKey(a)).editing, null);
+});
+
 it("only a new message hides its author's typing", () => {
   const textChannelRef = { host: a, id: textChannelId };
   const author = { name: bob.name, host: bob.host };

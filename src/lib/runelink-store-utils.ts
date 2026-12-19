@@ -22,6 +22,16 @@ import { connectionAtom } from "@/lib/runelink-session";
 export type TargetHost = Host | null;
 
 export type TextServerChannel = Extract<ServerChannel, { kind: "text" }>;
+export type ForumServerChannel = Extract<ServerChannel, { kind: "forum" }>;
+/** A channel that threads are started beneath. */
+export type ParentServerChannel = TextServerChannel | ForumServerChannel;
+
+/** Whether a channel opens, as text channels and forums do. */
+export function isParentChannel(
+  channel: ServerChannel
+): channel is ParentServerChannel {
+  return channel.kind === "text" || channel.kind === "forum";
+}
 
 export function userRefKey(userRef: UserRef): string {
   return accountStorageKey(userRef);
@@ -51,11 +61,14 @@ export function sameResource<Id extends ResourceId>(
   return a.host === b.host && a.id === b.id;
 }
 
-/** The text channel a channel owns, if it is a text channel. */
+/**
+ * The text channel a channel owns, if it is a text channel, or a forum,
+ * whose text channel holds its posts' starter messages.
+ */
 export function ownedTextChannelRefOf(
   channel: ServerChannel
 ): TextChannelRef | null {
-  return channel.kind === "text" ? textChannelRefOf(channel) : null;
+  return isParentChannel(channel) ? textChannelRefOf(channel) : null;
 }
 
 export function bindStoreToActiveAccount(reset: () => void): () => void {

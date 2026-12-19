@@ -50,7 +50,7 @@ import { hasReadPosition, readPositionsAtom } from "@/lib/read-positions-store";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { connectionAtom } from "@/lib/runelink-session";
 import type { RequestEffect } from "@/lib/runelink-session";
-import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import type { ParentServerChannel } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import {
@@ -64,7 +64,7 @@ import { toastThreadFailures } from "@/lib/toast-failure";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type ChannelThreadsTableProps = {
-  channel: TextServerChannel;
+  channel: ParentServerChannel;
   // Whether the user can edit the channel, and so manage all of its threads
   canManage: boolean;
   onOpenRoute: (route: AppRoute) => void;
@@ -78,10 +78,22 @@ type BulkAction = {
   run: (thread: ServerThread) => RequestEffect<void>;
 };
 
-function emptyMessage(isLoading: boolean, showAll: boolean): string {
-  if (isLoading) return "Loading threads...";
-  return showAll
-    ? "This channel has no threads."
+function archivedLabel(thread: ServerThread, isPost: boolean): string {
+  if (thread.archived_at === null) return isPost ? "Open" : "Active";
+  return isPost ? "Closed" : "Archived";
+}
+
+function emptyMessage(
+  isLoading: boolean,
+  showAll: boolean,
+  isPost: boolean
+): string {
+  if (isLoading) return isPost ? "Loading posts..." : "Loading threads...";
+  if (showAll) {
+    return isPost ? "This forum has no posts." : "This channel has no threads.";
+  }
+  return isPost
+    ? "You aren't in any of this forum's open posts."
     : "You aren't in any of this channel's active threads.";
 }
 
@@ -97,6 +109,7 @@ function ChannelThreadsTableRow({
   onOpenRoute,
   onDelete,
   bulkMenuItems,
+  isPost,
 }: {
   thread: ServerThread;
   isSelected: boolean;
@@ -107,6 +120,8 @@ function ChannelThreadsTableRow({
   onOpenRoute: (route: AppRoute) => void;
   onDelete: (() => void) | undefined;
   bulkMenuItems: ReactNode;
+  // Whether it's a post, which closes rather than archives
+  isPost: boolean;
 }) {
   const contextMenu = useContextActionsMenu();
   const route = threadRoute(thread);
@@ -141,10 +156,7 @@ function ChannelThreadsTableRow({
           : "None"}
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-        {[
-          thread.archived_at === null ? "Active" : "Archived",
-          isJoined ? "Joined" : null,
-        ]
+        {[archivedLabel(thread, isPost), isJoined ? "Joined" : null]
           .filter((part) => part !== null)
           .join(" · ")}
       </TableCell>
@@ -152,7 +164,7 @@ function ChannelThreadsTableRow({
         {isSelected && bulkMenuItems !== null ? (
           <SidebarActionsMenu
             contextMenu={contextMenu}
-            label="selected threads"
+            label={isPost ? "selected posts" : "selected threads"}
             contentClassName="w-64"
             forceVisible
             className={MENU_BUTTON_CLASS_NAME}
@@ -164,6 +176,7 @@ function ChannelThreadsTableRow({
             contextMenu={contextMenu}
             thread={thread}
             canManage={canManage}
+            isPost={isPost}
             forceVisible
             className={MENU_BUTTON_CLASS_NAME}
             onOpenSettings={() => {
@@ -188,6 +201,9 @@ export function ChannelThreadsTable({
   );
   const readPositions = useAtomValue(readPositionsAtom);
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
+  const isPost = channel.kind === "forum";
+  const singularNoun = isPost ? "Post" : "Thread";
+  const pluralNoun = `${singularNoun}s`;
   const [showAll, setShowAll] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<ServerThreadId>>(
     new Set()
@@ -241,9 +257,7 @@ export function ChannelThreadsTable({
         (thread) => thread.archived_at === null && isJoined(thread)
       );
   const selected = shown.filter((thread) => selectedIds.has(thread.id));
-  const toJoin = selected.filter(
-    (thread) => !isJoined(thread) && thread.latest_message !== null
-  );
+  const toJoin = selected.filter((thread) => !isJoined(thread));
   const toLeave = selected.filter(isJoined);
   const toArchive = selected.filter(
     (thread) => thread.archived_at === null && canManageThread(thread)
@@ -281,8 +295,8 @@ export function ChannelThreadsTable({
       run: leaveThread,
     },
     {
-      label: "Archive",
-      verb: "archive",
+      label: isPost ? "Close" : "Archive",
+      verb: isPost ? "close" : "archive",
       Icon: Archive,
       targets: toArchive,
       run: (thread: ServerThread) => updateThread(thread, { archived: true }),
@@ -302,7 +316,12 @@ export function ChannelThreadsTable({
       forEachThread(targets, run).pipe(
         Effect.tap((failures) =>
           Effect.sync(() => {
-            toastThreadFailures(verb, failures, targets.length);
+            toastThreadFailures(
+              verb,
+              singularNoun.toLowerCase(),
+              failures,
+              targets.length
+            );
           })
         ),
         Effect.ensuring(
@@ -316,7 +335,7 @@ export function ChannelThreadsTable({
 
   const copyOptions: CopyOption[] = [
     {
-      label: "Thread Links",
+      label: `${singularNoun} Links`,
       value: selected
         .map(
           (thread) =>
@@ -326,12 +345,12 @@ export function ChannelThreadsTable({
             ).href
         )
         .join("\n"),
-      successLabel: "Copied thread links.",
+      successLabel: `Copied ${singularNoun.toLowerCase()} links.`,
     },
     {
-      label: "Thread IDs",
+      label: `${singularNoun} IDs`,
       value: selected.map((thread) => thread.id).join("\n"),
-      successLabel: "Copied thread IDs.",
+      successLabel: `Copied ${singularNoun.toLowerCase()} IDs.`,
     },
   ];
 
@@ -351,7 +370,7 @@ export function ChannelThreadsTable({
           >
             <action.Icon className="size-4" />
             <span className="font-medium">
-              {action.label} Threads ({action.targets.length})
+              {action.label} {pluralNoun} ({action.targets.length})
             </span>
           </DropdownMenuItem>
         ))}
@@ -370,7 +389,7 @@ export function ChannelThreadsTable({
           >
             <Trash2 className="size-4" />
             <span className="font-medium">
-              Delete Threads ({selected.length})
+              Delete {pluralNoun} ({selected.length})
             </span>
           </DropdownMenuItem>
         ) : null}
@@ -394,7 +413,9 @@ export function ChannelThreadsTable({
             checked={showAll}
             onCheckedChange={setShowAll}
           />
-          <Label htmlFor="show-all-threads">Show all threads</Label>
+          <Label htmlFor="show-all-threads">
+            Show all {pluralNoun.toLowerCase()}
+          </Label>
         </div>
         {selected.length === 0 ? null : (
           <>
@@ -409,7 +430,7 @@ export function ChannelThreadsTable({
                   runAction(action);
                 }}
               >
-                {action.label} Threads ({action.targets.length})
+                {action.label} {pluralNoun} ({action.targets.length})
               </Button>
             ))}
             <DropdownMenu>
@@ -460,7 +481,7 @@ export function ChannelThreadsTable({
                   setPendingDelete(selected);
                 }}
               >
-                Delete Threads ({selected.length})
+                Delete {pluralNoun} ({selected.length})
               </Button>
             ) : null}
           </>
@@ -474,7 +495,7 @@ export function ChannelThreadsTable({
       )}
       {shown.length === 0 ? (
         <div className="rounded-2xl border border-border/70 bg-muted/30 px-4 py-10 text-center text-sm text-muted-foreground">
-          {emptyMessage(isLoading, showAll)}
+          {emptyMessage(isLoading, showAll, isPost)}
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border/70 bg-background/80">
@@ -483,7 +504,7 @@ export function ChannelThreadsTable({
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-0 pl-4">
                   <Checkbox
-                    aria-label="Select all threads"
+                    aria-label={`Select all ${pluralNoun.toLowerCase()}`}
                     checked={isAllSelected}
                     indeterminate={selected.length > 0 && !isAllSelected}
                     onCheckedChange={(checked) => {
@@ -495,7 +516,7 @@ export function ChannelThreadsTable({
                     }}
                   />
                 </TableHead>
-                <TableHead>Thread</TableHead>
+                <TableHead>{singularNoun}</TableHead>
                 <TableHead>Messages</TableHead>
                 <TableHead>Last Message</TableHead>
                 <TableHead>Status</TableHead>
@@ -522,6 +543,7 @@ export function ChannelThreadsTable({
                       : undefined
                   }
                   bulkMenuItems={bulkMenuItems}
+                  isPost={isPost}
                 />
               ))}
             </TableBody>
@@ -530,6 +552,7 @@ export function ChannelThreadsTable({
       )}
       <DeleteThreadsDialog
         threads={pendingDelete}
+        isPost={isPost}
         onOpenChange={(open) => {
           if (!open) setPendingDelete(null);
         }}

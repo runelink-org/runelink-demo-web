@@ -18,17 +18,21 @@ type ThreadSettingsPageProps = {
   // Whether the user started it or can edit its parent channel
   canManage: boolean;
   canDelete: boolean;
+  // Whether it's a post, whose title can't be cleared
+  isPost: boolean;
   onDone: () => void;
   onDeleted: () => void;
 };
 
 function ThreadSettingsLayout({
   title,
+  noun,
   onBack,
   children,
 }: {
   // None while it loads
   title?: string;
+  noun: string;
   onBack: () => void;
   children: ReactNode;
 }) {
@@ -42,13 +46,13 @@ function ThreadSettingsLayout({
             size="icon"
             className="-ml-2 size-9 shrink-0 rounded-full"
             onClick={onBack}
-            aria-label="Back from thread settings"
+            aria-label={`Back from ${noun.toLowerCase()} settings`}
           >
             <ArrowLeft className="size-4" />
           </Button>
           <h1 className="min-w-0 truncate text-xl font-semibold text-foreground">
             <span className="font-medium text-muted-foreground">
-              Thread Settings
+              {noun} Settings
             </span>
             {title === undefined ? null : (
               <>
@@ -70,15 +74,17 @@ export function ThreadSettingsPage({
   thread,
   canManage,
   canDelete,
+  isPost,
   onDone,
   onDeleted,
 }: ThreadSettingsPageProps) {
   if (!thread) {
+    const noun = isPost ? "Post" : "Thread";
     return (
-      <ThreadSettingsLayout onBack={onDone}>
+      <ThreadSettingsLayout noun={noun} onBack={onDone}>
         <div className="flex h-full items-center justify-center">
           <p className="text-sm text-muted-foreground">
-            Loading thread settings...
+            Loading {noun.toLowerCase()} settings...
           </p>
         </div>
       </ThreadSettingsLayout>
@@ -91,6 +97,7 @@ export function ThreadSettingsPage({
       thread={thread}
       canManage={canManage}
       canDelete={canDelete}
+      isPost={isPost}
       onDone={onDone}
       onDeleted={onDeleted}
     />
@@ -101,9 +108,11 @@ function ThreadSettingsForm({
   thread,
   canManage,
   canDelete,
+  isPost,
   onDone,
   onDeleted,
 }: ThreadSettingsPageProps & { thread: ServerThread }) {
+  const noun = isPost ? "Post" : "Thread";
   const [title, setTitle] = useState(thread.title ?? "");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -111,6 +120,8 @@ function ThreadSettingsForm({
   const isMounted = useIsMounted();
   const submittedTitle = title.trim() || null;
   const dirty = submittedTitle !== thread.title;
+  // Posts keep a title
+  const canSave = dirty && (!isPost || submittedTitle !== null);
   const isArchived = thread.archived_at !== null;
 
   async function save(
@@ -133,18 +144,22 @@ function ThreadSettingsForm({
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage || isSaving || !dirty) return;
+    if (!canManage || isSaving || !canSave) return;
     void save({ title: submittedTitle });
   }
 
   return (
-    <ThreadSettingsLayout title={threadTitle(thread)} onBack={onDone}>
+    <ThreadSettingsLayout
+      title={threadTitle(thread)}
+      noun={noun}
+      onBack={onDone}
+    >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <section>
           <h2 className="text-base font-semibold text-foreground">Overview</h2>
           <form className="mt-5 space-y-6" onSubmit={handleSubmit}>
             <div className="space-y-2">
-              <Label htmlFor="thread-title">Thread Title</Label>
+              <Label htmlFor="thread-title">{noun} Title</Label>
               <Input
                 id="thread-title"
                 value={title}
@@ -158,7 +173,8 @@ function ThreadSettingsForm({
             </div>
             {canManage ? null : (
               <p className="text-sm text-muted-foreground">
-                Only its creator and server admins can edit this thread.
+                Only its creator and server admins can edit this{" "}
+                {noun.toLowerCase()}.
               </p>
             )}
             {saveError != null && saveError !== "" ? (
@@ -167,7 +183,10 @@ function ThreadSettingsForm({
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={!canManage || isSaving || !dirty}>
+              <Button
+                type="submit"
+                disabled={!canManage || isSaving || !canSave}
+              >
                 {isSaving ? "Saving..." : "Save Changes"}
               </Button>
               {canManage ? (
@@ -184,7 +203,9 @@ function ThreadSettingsForm({
                   ) : (
                     <Archive className="size-4" />
                   )}
-                  {isArchived ? "Reopen Thread" : "Archive Thread"}
+                  {isArchived
+                    ? `Reopen ${noun}`
+                    : `${isPost ? "Close" : "Archive"} ${noun}`}
                 </Button>
               ) : null}
             </div>
@@ -198,7 +219,7 @@ function ThreadSettingsForm({
             <div className="mt-5 overflow-hidden rounded-2xl border border-destructive/20 bg-destructive/5">
               <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
                 <p className="text-sm font-medium text-destructive">
-                  Delete Thread
+                  Delete {noun}
                 </p>
                 <Button
                   type="button"
@@ -210,7 +231,7 @@ function ThreadSettingsForm({
                   }}
                 >
                   <Trash2 className="size-4" />
-                  Delete Thread
+                  Delete {noun}
                 </Button>
               </div>
             </div>
@@ -218,6 +239,7 @@ function ThreadSettingsForm({
         ) : null}
         <DeleteThreadsDialog
           threads={isDeleteOpen ? [thread] : null}
+          isPost={isPost}
           onOpenChange={setIsDeleteOpen}
           onDeleted={onDeleted}
         />
