@@ -119,7 +119,7 @@ import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
-import { joinThread, updateThread } from "@/lib/threads-store";
+import { joinThread } from "@/lib/threads-store";
 import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import { ThreadStarterMessage } from "@/components/threads/ThreadStarterMessage";
 import { runOrToast } from "@/lib/toast-failure";
@@ -945,9 +945,6 @@ export function MessagesPane({
     selectedChannelKey,
     (state) => state.target
   );
-  const openThread =
-    conversation?.kind === "thread" ? conversation.thread : null;
-  const isThreadArchived = openThread?.archived_at != null;
   const isInThread = useAtomValue(readPositionsAtom, (state) =>
     textChannelRef === null ? false : hasReadPosition(state, textChannelRef)
   );
@@ -1876,7 +1873,7 @@ export function MessagesPane({
               )
             )
           }
-          onReply={canCompose && !isThreadArchived ? replyToMessage : undefined}
+          onReply={canCompose ? replyToMessage : undefined}
           onStartThread={startThreadFrom}
           onOpenRoute={onOpenRoute}
           newMessagesAfter={newMessagesAfter}
@@ -1934,27 +1931,7 @@ export function MessagesPane({
         >
           {renderConversation()}
 
-          {canCompose && isThreadArchived ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border/70 bg-background px-4 py-3 text-sm text-muted-foreground sm:px-6">
-              <span>This thread is archived.</span>
-              {canManageThread ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    runOrToast(
-                      "Couldn't reopen the thread",
-                      updateThread(openThread, { archived: false })
-                    );
-                  }}
-                >
-                  Reopen Thread
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {canCompose && !isThreadArchived && textChannelRef !== null ? (
+          {canCompose && textChannelRef !== null ? (
             <div className="relative border-t border-border/70 bg-background px-4 py-2 sm:px-6">
               <TypingIndicator
                 textChannelRef={textChannelRef}
