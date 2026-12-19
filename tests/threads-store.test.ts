@@ -149,7 +149,8 @@ it("messages in threads the user isn't in aren't unread", () => {
     });
     assert.equal(
       readPositions.noteMessageForReadPositions(
-        message(2, thread.text_channel_id)
+        message(2, thread.text_channel_id),
+        false
       ),
       false
     );

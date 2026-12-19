@@ -13,6 +13,7 @@ import type {
   ServerId,
   ServerRef,
   TextChannelId,
+  TextChannelRef,
   Server,
   ServerChannel,
   UserRef,
@@ -51,7 +52,7 @@ import {
   closeMessageEdit,
   updateReplyTarget,
 } from "@/lib/message-composer-store";
-import { noteNewDmChannel, playMessageSound } from "@/lib/message-sound";
+import { isDm, noteNewDmChannel, playMessageSound } from "@/lib/message-sound";
 import {
   isDeletingMessage,
   messagesAtom,
@@ -386,10 +387,27 @@ export function removeChannelState(
   }));
 }
 
+function isServerOrDmTextChannel(textChannelRef: TextChannelRef): boolean {
+  if (isDm(resourceKey(textChannelRef))) return true;
+  const isThisChannel = (channel: ServerChannel | undefined) =>
+    channel !== undefined &&
+    sameResource(ownedTextChannelRefOf(channel), textChannelRef);
+  return (
+    Object.values(getState(channelsAtom).channelByKey).some(isThisChannel) ||
+    Object.values(getState(serversAtom).serverWithChannelsByKey).some(
+      ({ channels }) => channels.some(isThisChannel)
+    )
+  );
+}
+
 function handleMessageUpsert(message: Message): void {
   captureChannelNavigationUpdate(message);
-  const textChannelKey = resourceKey(textChannelRefOf(message));
-  if (noteMessageForReadPositions(message)) playMessageSound(textChannelKey);
+  const textChannelRef = textChannelRefOf(message);
+  const textChannelKey = resourceKey(textChannelRef);
+  const isServerOrDm = isServerOrDmTextChannel(textChannelRef);
+  if (noteMessageForReadPositions(message, isServerOrDm)) {
+    playMessageSound(textChannelKey);
+  }
   noteThreadMessage(message);
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
@@ -405,7 +423,7 @@ function handleMessageUpsert(message: Message): void {
     message.deleted_at === null &&
     (latest === undefined || creationOrder(latest, message) < 0)
   ) {
-    applyMessageSent(textChannelRefOf(message), message.author);
+    applyMessageSent(textChannelRef, message.author);
   }
 
   updateReplyTarget(message);
