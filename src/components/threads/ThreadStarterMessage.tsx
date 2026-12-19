@@ -43,7 +43,7 @@ export function ThreadStarterMessage({
   );
   if (isDeleted) {
     return (
-      <div className="mx-px mb-3 flex items-center gap-2 border-b border-border/70 px-3 py-1.5 pb-3 pl-[64px] text-sm">
+      <div className="mx-px mb-3 flex items-center gap-2 px-3 py-1.5 pl-[64px] text-sm">
         <span className="italic text-muted-foreground">
           Original message was deleted
         </span>
@@ -53,7 +53,7 @@ export function ThreadStarterMessage({
   }
   const authorName = starter.author?.name ?? DELETED_USER_NAME;
   return (
-    <div className="mx-px mb-3 flex items-start gap-3 border-b border-border/70 px-3 py-1.5 pb-3">
+    <div className="mx-px mb-3 flex items-start gap-3 px-3 py-1.5">
       {starter.author ? (
         <span
           aria-hidden="true"
