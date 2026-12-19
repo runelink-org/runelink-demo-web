@@ -44,9 +44,12 @@ export function ThreadStarterCard({
     >
       <MessagesSquare className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0">
-        <span className="block truncate font-medium text-foreground">
-          {thread ? threadTitle(thread) : "Thread"}
-        </span>
+        {/* Without a title, it would only repeat the message above */}
+        {thread?.title === null ? null : (
+          <span className="block truncate font-medium text-foreground">
+            {thread ? threadTitle(thread) : "Thread"}
+          </span>
+        )}
         <span className="block truncate text-xs text-muted-foreground">
           {thread ? threadSummary(thread) : "Open thread"}
         </span>
