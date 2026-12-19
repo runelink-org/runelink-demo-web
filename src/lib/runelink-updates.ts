@@ -408,7 +408,7 @@ function handleMessageUpsert(message: Message): void {
   if (noteMessageForReadPositions(message, isServerOrDm)) {
     playMessageSound(textChannelKey);
   }
-  noteThreadMessage(message);
+  noteThreadMessage(message, isServerOrDm);
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
   if (loadedMessages === undefined) return;
