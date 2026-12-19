@@ -59,6 +59,7 @@ import { sameUserRef } from "@/lib/account-storage";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
 import { DmAvatar } from "@/components/dms/DmAvatar";
 import {
+  composerPlaceholder,
   conversationTextChannelRef,
   conversationTitle,
 } from "@/lib/conversation";
@@ -1991,7 +1992,7 @@ export function MessagesPane({
                 placeholder={
                   isStartingThread
                     ? "Message the new thread"
-                    : `Message ${conversationTitle(conversation)}`
+                    : composerPlaceholder(conversation)
                 }
                 textChannelRef={textChannelRef}
                 textareaRef={textareaRef}
