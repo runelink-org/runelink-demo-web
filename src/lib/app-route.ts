@@ -85,11 +85,16 @@ export function getContentRoute(
   return { screen: "channel", serverRef, channelId };
 }
 
-// Pushed entries record the path of the entry before them. Replacing an entry
-// keeps it, since the entry before is the same.
-const isAppHistoryState = Schema.is(
-  Schema.Struct({ previousPath: Schema.String })
-);
+// Pushed entries record the path of the entry before them, and of the page
+// before theirs if another entry of their page is between, such as for a jump
+// to a message. Replacing an entry keeps them, since the entries before are
+// the same.
+const AppHistoryStateSchema = Schema.Struct({
+  previousPath: Schema.String,
+  originPath: Schema.optional(Schema.String),
+});
+type AppHistoryState = typeof AppHistoryStateSchema.Type;
+const isAppHistoryState = Schema.is(AppHistoryStateSchema);
 
 const decodePathSegment = Option.liftThrowable(decodeURIComponent);
 
@@ -305,11 +310,47 @@ export function canGoBackInApp(state: unknown): boolean {
   return previousRoute !== null && previousRoute.screen !== "auth";
 }
 
+/** The history state of an entry for `nextPath` pushed over the current one. */
+export function pushedHistoryState(
+  currentState: unknown,
+  currentPathname: string,
+  nextPath: string
+): AppHistoryState {
+  const isSamePage = nextPath.split("?")[0] === currentPathname;
+  const originPath =
+    isSamePage && isAppHistoryState(currentState)
+      ? (currentState.originPath ?? currentState.previousPath)
+      : undefined;
+  return originPath === undefined
+    ? { previousPath: currentPathname }
+    : { previousPath: currentPathname, originPath };
+}
+
+/**
+ * Where a thread's back button on narrow layouts goes: to its parent channel
+ * if the thread was opened from it, or else to its server's channel list.
+ */
+export function threadBackRoute(
+  serverRef: ServerRef,
+  channelId: ServerChannelId,
+  state: unknown
+): AppRoute {
+  const originRoute = isAppHistoryState(state)
+    ? parseAppRoute(state.originPath ?? state.previousPath)
+    : null;
+  const isFromParent =
+    originRoute?.screen === "channel" &&
+    originRoute.serverRef.host === serverRef.host &&
+    originRoute.serverRef.id === serverRef.id &&
+    originRoute.channelId === channelId;
+  return getContentRoute(serverRef, isFromParent ? channelId : null);
+}
+
 export function writeAppRoute(route: AppRoute, mode: "push" | "replace"): void {
   const path = getAppRoutePath(route);
   if (mode === "push") {
     window.history.pushState(
-      { previousPath: window.location.pathname },
+      pushedHistoryState(window.history.state, window.location.pathname, path),
       "",
       path
     );

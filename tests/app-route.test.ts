@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import {
   canGoBackInApp,
+  pushedHistoryState,
+  threadBackRoute,
   getAppRoutePath,
   parseAppRoute,
 } from "../src/lib/app-route.ts";
@@ -138,6 +140,51 @@ it("back buttons only go back to pages in the app other than the account screen"
     null,
   ]) {
     assert.equal(canGoBackInApp(state), false);
+  }
+});
+
+it("a thread's back button goes to its parent channel only if it was opened from it", () => {
+  const channelPath = `${serverPath}/channels/${channelId}`;
+  const threadPath = `${channelPath}/threads/${fixtures.uuid(9)}`;
+  const serverRoute = { screen: "server" as const, serverRef };
+  const channelRoute = { screen: "channel" as const, serverRef, channelId };
+  const fromParent = pushedHistoryState(null, channelPath, threadPath);
+  assert.deepEqual(
+    threadBackRoute(serverRef, channelId, fromParent),
+    channelRoute
+  );
+  // Jumping to a message in the thread keeps where it was opened from
+  const afterJump = pushedHistoryState(
+    fromParent,
+    threadPath,
+    `${threadPath}?message=${fixtures.uuid(10)}`
+  );
+  assert.equal(afterJump.previousPath, threadPath);
+  assert.deepEqual(
+    threadBackRoute(serverRef, channelId, afterJump),
+    channelRoute
+  );
+  const otherChannelId = fixtures.serverChannelId(fixtures.uuid(11));
+  for (const state of [
+    pushedHistoryState(null, serverPath, threadPath),
+    pushedHistoryState(
+      null,
+      `${serverPath}/channels/${otherChannelId}`,
+      threadPath
+    ),
+    pushedHistoryState(
+      null,
+      `/servers/elsewhere.test/${serverRef.id}/channels/${channelId}`,
+      threadPath
+    ),
+    pushedHistoryState(
+      null,
+      threadPath,
+      `${threadPath}?message=${fixtures.uuid(10)}`
+    ),
+    null,
+  ]) {
+    assert.deepEqual(threadBackRoute(serverRef, channelId, state), serverRoute);
   }
 });
 
