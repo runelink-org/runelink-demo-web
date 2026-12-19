@@ -4,7 +4,11 @@ import type * as ReadPositionsStoreModule from "../src/lib/read-positions-store.
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
-import { UNREAD_COUNT_LIMIT, resourceKey } from "@runelink/sdk";
+import {
+  RunelinkNotFoundError,
+  UNREAD_COUNT_LIMIT,
+  resourceKey,
+} from "@runelink/sdk";
 import type { Message, UserRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -55,6 +59,11 @@ function message(
 }
 
 const position = ({ id, created_at }: Message) => ({ id, created_at });
+
+// Notes a message in a text channel that, if it has no summary, is a DM's or
+// a server channel's
+const note = (noted: Message, isServerOrDm = true) =>
+  readPositions.noteMessageForReadPositions(noted, isServerOrDm);
 
 beforeAll(() =>
   Effect.gen(function* () {
@@ -110,27 +119,23 @@ const isStale = () =>
   registry.get(readPositions.readPositionsAtom).staleByTextChannelKey;
 
 it("new messages from others count as unread, up to the limit", () => {
-  readPositions.noteMessageForReadPositions(message(3, bob));
+  note(message(3, bob));
   assert.equal(summary()?.unread_count, 2);
-  readPositions.noteMessageForReadPositions(message(4, ana));
+  note(message(4, ana));
   assert.equal(summary()?.unread_count, 2);
   assert.deepEqual(summary()?.latest_message, position(message(4, ana)));
-  readPositions.noteMessageForReadPositions(message(4, ana, { body: "x" }));
+  note(message(4, ana, { body: "x" }));
   assert.equal(summary()?.unread_count, 2);
   for (let n = 5; n < 5 + UNREAD_COUNT_LIMIT; n++) {
-    readPositions.noteMessageForReadPositions(message(n, bob));
+    note(message(n, bob));
   }
   assert.equal(summary()?.unread_count, UNREAD_COUNT_LIMIT);
 });
 
 it("deleting an unread message fetches the summary again", () => {
-  readPositions.noteMessageForReadPositions(
-    message(1, bob, { body: null, deleted_at: "2026-12-06T13:00:00Z" })
-  );
+  note(message(1, bob, { body: null, deleted_at: "2026-12-06T13:00:00Z" }));
   assert.equal(isStale(), false);
-  readPositions.noteMessageForReadPositions(
-    message(2, bob, { body: null, deleted_at: "2026-12-06T13:00:00Z" })
-  );
+  note(message(2, bob, { body: null, deleted_at: "2026-12-06T13:00:00Z" }));
   assert.equal(isStale(), true);
 });
 
@@ -148,7 +153,7 @@ it("read positions only move forward and clear the count when caught up", () => 
 });
 
 it("a position short of the latest message fetches the summary again", () => {
-  readPositions.noteMessageForReadPositions(message(3, bob));
+  note(message(3, bob));
   readPositions.applyReadPositions([
     { text_channel_ref: general, message: position(message(2, bob)) },
   ]);
@@ -162,7 +167,7 @@ it("updates while the summaries load fetch their channels again after", () => {
     ...registry.get(readPositions.readPositionsAtom),
     isLoaded: false,
   });
-  readPositions.noteMessageForReadPositions(message(3, bob));
+  note(message(3, bob));
   assert.equal(summary()?.unread_count, 1);
   assert.equal(isStale(), true);
 });
@@ -211,7 +216,7 @@ it.effect("a refresh keeps a later position and fetches newer messages", () =>
     readPositions.applyReadPositions([
       { text_channel_ref: general, message: position(message(2, bob)) },
     ]);
-    readPositions.noteMessageForReadPositions(message(3, bob));
+    note(message(3, bob));
     requests[0].resolve({
       type: "read_positions_get_by_text_channel",
       data: {
@@ -241,7 +246,7 @@ it.effect("a refresh keeps a later position and fetches newer messages", () =>
 
 it.effect("a mark short of the latest message fetches the count after", () =>
   Effect.gen(function* () {
-    readPositions.noteMessageForReadPositions(message(3, bob));
+    note(message(3, bob));
     const marking = yield* Effect.forkScoped(
       readPositions.markRead(general, position(message(2, bob))),
       { startImmediately: true }
@@ -268,7 +273,6 @@ it.effect("marking a channel without a summary again sends nothing", () =>
 );
 
 it("only new messages from others count as new, even without a summary", () => {
-  const note = readPositions.noteMessageForReadPositions;
   assert.equal(note(message(3, bob)), true);
   assert.equal(note(message(3, bob, { body: "x" })), false);
   assert.equal(note(message(4, ana)), false);
@@ -280,3 +284,43 @@ it("only new messages from others count as new, even without a summary", () => {
   assert.equal(note(message(6, ana, { text_channel_id })), false);
   assert.equal(note(message(5, bob, { text_channel_id, edited_at })), false);
 });
+
+it("messages in unknown text channels, as in threads the user isn't in, aren't new", () => {
+  // As before the server's threads load
+  const text_channel_id = fixtures.textChannelId(fixtures.uuid(4));
+  assert.equal(note(message(3, bob, { text_channel_id }), false), false);
+});
+
+it.effect(
+  "a refresh without a summary fetches again if marked stale meanwhile",
+  () =>
+    Effect.gen(function* () {
+      const thread = { host, id: fixtures.textChannelId(fixtures.uuid(4)) };
+      const isStaleThread = () =>
+        resourceKey(thread) in
+        registry.get(readPositions.readPositionsAtom).staleByTextChannelKey;
+      registry.set(readPositions.readPositionsAtom, {
+        ...registry.get(readPositions.readPositionsAtom),
+        staleByTextChannelKey: { [resourceKey(thread)]: thread },
+      });
+      const refreshing = yield* Effect.forkScoped(
+        readPositions.refreshStaleReadPositions(),
+        { startImmediately: true }
+      );
+      // Marked stale again while it loads
+      registry.set(readPositions.readPositionsAtom, {
+        ...registry.get(readPositions.readPositionsAtom),
+        staleByTextChannelKey: { [resourceKey(thread)]: thread },
+      });
+      requests[0].reject(
+        new RunelinkNotFoundError({ hostMessage: "Not found", details: null })
+      );
+      yield* Effect.yieldNow;
+      assert.equal(requests.length, 2);
+      requests[1].reject(
+        new RunelinkNotFoundError({ hostMessage: "Not found", details: null })
+      );
+      yield* Fiber.join(refreshing);
+      assert.equal(isStaleThread(), false);
+    }).pipe(Effect.provideService(sessionTag, session))
+);

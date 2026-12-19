@@ -217,9 +217,13 @@ export function applyReadPositions(positions: readonly ReadPosition[]): void {
 /**
  * Counts a new message from someone else as unread, returning whether it is
  * one. Edits change nothing, and a deleted unread message is counted again by
- * fetching its channel's summary.
+ * fetching its channel's summary. `isServerOrDm` tells whether its text
+ * channel is a DM's or a loaded server channel's.
  */
-export function noteMessageForReadPositions(message: Message): boolean {
+export function noteMessageForReadPositions(
+  message: Message,
+  isServerOrDm: boolean
+): boolean {
   const state = getState(readPositionsAtom);
   const textChannelRef = textChannelRefOf(message);
   if (isOutsideThread(state, textChannelRef)) return false;
@@ -234,7 +238,11 @@ export function noteMessageForReadPositions(message: Message): boolean {
     !isOwn && message.edited_at === null && message.deleted_at === null;
   if (summary === undefined || !state.isLoaded) {
     markStale(textChannelRef);
-    return isNew;
+    // A text channel without a summary that isn't a DM's or a server
+    // channel's is most likely a thread the user isn't in, whose server's
+    // threads haven't loaded. Its summary is still fetched, since summaries
+    // from unreachable hosts may be missing.
+    return isNew && (summary !== undefined || isServerOrDm);
   }
   if (message.deleted_at !== null) {
     if (isLaterPosition(message, summary.read_message)) {
@@ -327,8 +335,17 @@ const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
     const reply = yield* request({
       type: "read_positions_get_by_text_channel",
       data: { text_channel_ref: textChannelRef },
-    });
+    }).pipe(
+      // None, as in a thread the user isn't in
+      Effect.catchTags({ RunelinkNotFoundError: () => Effect.succeed(null) })
+    );
     if (generation !== started || isRemovedSince(key, removedBefore)) return;
+    if (reply === null) {
+      // Marking messages read there failed, as the user isn't in it
+      failedMarkKeys.delete(key);
+      // Fetched again if marked stale meanwhile
+      continue;
+    }
     const current = getState(readPositionsAtom).summaryByTextChannelKey[key];
     setSummary(reply.data);
     // Keep a position that moved while this one loaded, without fetching
