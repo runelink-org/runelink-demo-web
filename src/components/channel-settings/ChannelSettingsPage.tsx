@@ -1,19 +1,10 @@
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import type { ServerChannel } from "@runelink/sdk";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 import { Button } from "@/components/ui/button";
+import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,6 +18,7 @@ import * as Effect from "effect/Effect";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { ChannelThreadsTable } from "@/components/threads/ChannelThreadsTable";
 import type { AppRoute } from "@/lib/app-route";
+import { confirmLeaving } from "@/lib/use-app-navigation";
 
 type ChannelSettingsPageProps = {
   channel: ServerChannel | null;
@@ -147,7 +139,6 @@ function ChannelSettingsForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [isDiscardOpen, setIsDiscardOpen] = useState(false);
   const [account] = useState(() => authAtom.pipe(getState, getActiveAccount));
   const mountedRef = useRef(false);
   const noun = channel.kind === "category" ? "category" : "channel";
@@ -230,11 +221,7 @@ function ChannelSettingsForm({
       channel={channel}
       backDisabled={isSaving}
       onBack={() => {
-        if (dirty) {
-          setIsDiscardOpen(true);
-        } else {
-          onDone();
-        }
+        confirmLeaving(onDone);
       }}
     >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -352,23 +339,7 @@ function ChannelSettingsForm({
           onOpenChange={setIsDeleteOpen}
           onDeleteChannel={onDeleteChannel}
         />
-        <AlertDialog open={isDiscardOpen} onOpenChange={setIsDiscardOpen}>
-          <AlertDialogContent size="sm">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
-              <AlertDialogDescription>
-                You have unsaved changes to this {noun}. Discard them and leave
-                settings?
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Go Back</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={onDone}>
-                Discard
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <UnsavedChangesDialog dirty={dirty} noun={noun} />
       </div>
     </ChannelSettingsLayout>
   );

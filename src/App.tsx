@@ -1564,10 +1564,18 @@ export function App() {
             backOrReplace({ ...route, screen: "thread" });
           }}
           onDeleted={() => {
-            navigate(
-              getContentRoute(route.serverRef, route.channelId),
-              "replace"
-            );
+            // Unless the user left the page meanwhile
+            const current = getCurrentRoute();
+            if (
+              current.screen === "thread-settings" &&
+              sameResource(current.serverRef, route.serverRef) &&
+              current.threadId === route.threadId
+            ) {
+              navigate(
+                getContentRoute(route.serverRef, route.channelId),
+                "replace"
+              );
+            }
           }}
         />
       );
