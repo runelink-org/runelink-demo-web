@@ -31,19 +31,21 @@ type ThreadActionsMenuProps = {
   onOpenSettings: (thread: ServerThread) => void;
   // Passed where the user can delete it
   onDelete?: (thread: ServerThread) => void;
+  // Whether it's a post, which closes rather than archives
+  isPost?: boolean;
   className?: string;
   forceVisible?: boolean;
 };
 
-function threadCopyOptions(thread: ServerThread) {
+function threadCopyOptions(thread: ServerThread, noun: string) {
   return [
     {
-      label: "Thread Link",
+      label: `${noun} Link`,
       value: new URL(
         getAppRoutePath(threadRoute(thread)),
         window.location.origin
       ).href,
-      successLabel: "Copied thread link.",
+      successLabel: `Copied ${noun.toLowerCase()} link.`,
     },
     {
       label: "Raw Text Channel ID",
@@ -64,9 +66,12 @@ export function ThreadActionsMenu({
   canManage,
   onOpenSettings,
   onDelete,
+  isPost = false,
   className,
   forceVisible = false,
 }: ThreadActionsMenuProps) {
+  const noun = isPost ? "Post" : "Thread";
+  const closeLabel = isPost ? "Close" : "Archive";
   const settingsOnCloseRef = useRef(false);
   const isJoined = useAtomValue(readPositionsAtom, (state) =>
     hasReadPosition(state, textChannelRefOf(thread))
@@ -94,7 +99,7 @@ export function ThreadActionsMenu({
           }}
         >
           <Settings className="size-4" />
-          <span className="font-medium">Thread Settings</span>
+          <span className="font-medium">{noun} Settings</span>
         </DropdownMenuItem>
       ) : null}
       {canManage ? (
@@ -102,9 +107,7 @@ export function ThreadActionsMenu({
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"
           onClick={() => {
             runOrToast(
-              isArchived
-                ? "Couldn't reopen the thread"
-                : "Couldn't archive the thread",
+              `Couldn't ${isArchived ? "reopen" : closeLabel.toLowerCase()} the ${noun.toLowerCase()}`,
               updateThread(thread, { archived: !isArchived })
             );
           }}
@@ -115,7 +118,7 @@ export function ThreadActionsMenu({
             <Archive className="size-4" />
           )}
           <span className="font-medium">
-            {isArchived ? "Reopen Thread" : "Archive Thread"}
+            {isArchived ? `Reopen ${noun}` : `${closeLabel} ${noun}`}
           </span>
         </DropdownMenuItem>
       ) : null}
@@ -123,36 +126,42 @@ export function ThreadActionsMenu({
         <DropdownMenuItem
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"
           onClick={() => {
-            runOrToast("Couldn't leave the thread", leaveThread(thread));
+            runOrToast(
+              `Couldn't leave the ${noun.toLowerCase()}`,
+              leaveThread(thread)
+            );
           }}
         >
           <LogOut className="size-4" />
-          <span className="font-medium">Leave Thread</span>
+          <span className="font-medium">Leave {noun}</span>
         </DropdownMenuItem>
       ) : (
-        // Threads without messages can't be joined yet
-        thread.latest_message !== null && (
-          <DropdownMenuItem
-            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-            onClick={() => {
-              runOrToast("Couldn't join the thread", joinThread(thread));
-            }}
-          >
-            <LogIn className="size-4" />
-            <span className="font-medium">Join Thread</span>
-          </DropdownMenuItem>
-        )
+        <DropdownMenuItem
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={() => {
+            runOrToast(
+              `Couldn't join the ${noun.toLowerCase()}`,
+              joinThread(thread)
+            );
+          }}
+        >
+          <LogIn className="size-4" />
+          <span className="font-medium">Join {noun}</span>
+        </DropdownMenuItem>
       )}
       <DropdownMenuItem
         className="cursor-pointer gap-3 rounded-xl px-3 py-2"
         onClick={() => {
-          void copyToClipboard(thread.id, `Copied thread ID: ${thread.id}`);
+          void copyToClipboard(
+            thread.id,
+            `Copied ${noun.toLowerCase()} ID: ${thread.id}`
+          );
         }}
       >
         <IdIcon className="size-4" />
-        <span className="font-medium">Copy Thread ID</span>
+        <span className="font-medium">Copy {noun} ID</span>
       </DropdownMenuItem>
-      <CopyOtherSubmenu options={threadCopyOptions(thread)} />
+      <CopyOtherSubmenu options={threadCopyOptions(thread, noun)} />
       {onDelete ? (
         <DropdownMenuItem
           variant="destructive"
@@ -162,7 +171,7 @@ export function ThreadActionsMenu({
           }}
         >
           <Trash2 className="size-4" />
-          <span className="font-medium">Delete Thread</span>
+          <span className="font-medium">Delete {noun}</span>
         </DropdownMenuItem>
       ) : null}
     </SidebarActionsMenu>

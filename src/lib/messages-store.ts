@@ -31,6 +31,7 @@ import {
   messageScrollAtom,
   setScrollPosition,
 } from "@/lib/message-scroll-store";
+import { storePostStarter } from "@/lib/post-starters-store";
 import { omitRecordKeys } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { request } from "@/lib/runelink-session";
@@ -760,7 +761,7 @@ export const createMessage = Effect.fn("Messages.create")(function* (
   storeMessages(resourceKey(textChannelRef), [reply.data]);
   // The host moves the position too, which may come after the reply.
   applyReadPositions([
-    { text_channel_ref: textChannelRef, message: reply.data },
+    { text_channel_ref: textChannelRef, message: reply.data, marks: [] },
   ]);
   return reply.data;
 });
@@ -783,7 +784,13 @@ export const deleteMessage = Effect.fn("Messages.delete")(function* (
     data: { message_ref: { host: message.host, id: message.id } },
   }).pipe(Effect.ensuring(Effect.sync(() => deletingMessages.delete(key))));
 
-  storeMessages(resourceKey(textChannelRefOf(message)), [reply.data]);
+  const textChannelKey = resourceKey(textChannelRefOf(reply.data));
+  if (textChannelKey in getState(messagesAtom).messagesByTextChannelKey) {
+    storeMessages(textChannelKey, [reply.data]);
+  } else {
+    // In a forum, whose messages start its posts
+    storePostStarter(reply.data);
+  }
 });
 
 /**

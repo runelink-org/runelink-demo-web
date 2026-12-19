@@ -16,6 +16,8 @@ type SidebarRowProps = Omit<
   // How far the row is indented in its list, such as inside a category
   indentPx?: number;
   unreadCount: number;
+  // Whether opening it reads it, unlike a forum's list
+  readsWhenSelected?: boolean;
   menu: ReactNode;
 } &
   // A channel's small icon, a DM channel's avatar, or neither, as for a
@@ -35,11 +37,12 @@ export function SidebarRow({
   isSelected,
   indentPx = 0,
   unreadCount,
+  readsWhenSelected = true,
   menu,
   ...linkProps
 }: SidebarRowProps) {
   // The open channel is read as it's followed, so it shows none
-  const isUnread = unreadCount > 0 && !isSelected;
+  const isUnread = unreadCount > 0 && !(isSelected && readsWhenSelected);
   return (
     <div
       {...menuTarget.targetProps}

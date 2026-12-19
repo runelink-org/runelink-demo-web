@@ -59,6 +59,8 @@ function message(
 }
 
 const position = ({ id, created_at }: Message) => ({ id, created_at });
+// The position of message n from bob
+const at = (n: number) => position(message(n, bob));
 
 // Notes a message in a text channel that, if it has no summary, is a DM's or
 // a server channel's
@@ -101,6 +103,9 @@ beforeEach(() => {
     summaryByTextChannelKey: {
       [resourceKey(general)]: {
         text_channel_ref: general,
+        channel_id: null,
+        thread_id: null,
+        read_marks: [],
         read_message: position(message(1, bob)),
         latest_message: position(message(2, bob)),
         unread_count: 1,
@@ -141,21 +146,109 @@ it("deleting an unread message fetches the summary again", () => {
 
 it("read positions only move forward and clear the count when caught up", () => {
   readPositions.applyReadPositions([
-    { text_channel_ref: general, message: position(message(0, bob)) },
+    {
+      text_channel_ref: general,
+      message: position(message(0, bob)),
+      marks: [],
+    },
   ]);
   assert.deepEqual(summary()?.read_message, position(message(1, bob)));
   readPositions.applyReadPositions([
-    { text_channel_ref: general, message: position(message(2, bob)) },
+    {
+      text_channel_ref: general,
+      message: position(message(2, bob)),
+      marks: [],
+    },
   ]);
   assert.deepEqual(summary()?.read_message, position(message(2, bob)));
   assert.equal(summary()?.unread_count, 0);
   assert.equal(isStale(), false);
 });
 
+it("read positions merge to the later floor and the marks after it, in any order", () => {
+  const older = { message: at(2), marks: [at(5), at(3)] };
+  const newer = { message: at(4), marks: [at(6)] };
+  const merged = { message: at(4), marks: [at(5), at(6)] };
+  assert.deepEqual(readPositions.mergeReadPositions(older, newer), merged);
+  assert.deepEqual(readPositions.mergeReadPositions(newer, older), merged);
+  assert.deepEqual(
+    readPositions.mergeReadPositions(
+      { message: null, marks: [at(3)] },
+      { message: null, marks: [at(1)] }
+    ),
+    { message: null, marks: [at(1), at(3)] }
+  );
+  assert.deepEqual(
+    readPositions.mergeReadPositions(
+      { message: at(4), marks: [at(4)] },
+      { message: null, marks: [] }
+    ),
+    { message: at(4), marks: [] }
+  );
+  const read = { message: at(2), marks: [at(5)] };
+  assert.equal(readPositions.isReadAt(read, at(2)), true);
+  assert.equal(readPositions.isReadAt(read, at(3)), false);
+  assert.equal(readPositions.isReadAt(read, at(5)), true);
+});
+
+it("an older position adds its marks, and a later floor drops those it passes", () => {
+  readPositions.applyReadPositions([
+    {
+      text_channel_ref: general,
+      message: position(message(0, bob)),
+      marks: [position(message(2, bob))],
+    },
+  ]);
+  assert.deepEqual(summary()?.read_message, position(message(1, bob)));
+  assert.deepEqual(summary()?.read_marks, [position(message(2, bob))]);
+  readPositions.applyReadPositions([
+    {
+      text_channel_ref: general,
+      message: position(message(2, bob)),
+      marks: [],
+    },
+  ]);
+  assert.deepEqual(summary()?.read_marks, []);
+});
+
+it.effect(
+  "marking one message read keeps the floor and fetches the count after",
+  () =>
+    Effect.gen(function* () {
+      const marked = position(message(2, bob));
+      const marking = yield* Effect.forkScoped(
+        readPositions.markMessageRead(general, marked),
+        { startImmediately: true }
+      );
+      assert.deepEqual(summary()?.read_marks, [marked]);
+      assert.deepEqual(summary()?.read_message, position(message(1, bob)));
+      assert.deepEqual(requests[0].request, {
+        type: "read_positions_mark",
+        data: { message_ref: { host, id: marked.id } },
+      });
+      requests[0].resolve({
+        type: "read_positions_mark",
+        data: {
+          text_channel_ref: general,
+          message: position(message(1, bob)),
+          marks: [marked],
+        },
+      });
+      yield* Fiber.join(marking);
+      assert.equal(isStale(), true);
+      yield* readPositions.markMessageRead(general, marked);
+      assert.equal(requests.length, 1);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
 it("a position short of the latest message fetches the summary again", () => {
   note(message(3, bob));
   readPositions.applyReadPositions([
-    { text_channel_ref: general, message: position(message(2, bob)) },
+    {
+      text_channel_ref: general,
+      message: position(message(2, bob)),
+      marks: [],
+    },
   ]);
   assert.deepEqual(summary()?.read_message, position(message(2, bob)));
   assert.equal(summary()?.unread_count, 2);
@@ -188,6 +281,9 @@ it.effect("a failed mark goes back to the host's position", () =>
     );
     const hostSummary = {
       text_channel_ref: general,
+      channel_id: null,
+      thread_id: null,
+      read_marks: [],
       read_message: position(message(1, bob)),
       latest_message: position(message(2, bob)),
       unread_count: 1,
@@ -214,13 +310,20 @@ it.effect("a refresh keeps a later position and fetches newer messages", () =>
     );
     // Arriving while the summary loads
     readPositions.applyReadPositions([
-      { text_channel_ref: general, message: position(message(2, bob)) },
+      {
+        text_channel_ref: general,
+        message: position(message(2, bob)),
+        marks: [],
+      },
     ]);
     note(message(3, bob));
     requests[0].resolve({
       type: "read_positions_get_by_text_channel",
       data: {
         text_channel_ref: general,
+        channel_id: null,
+        thread_id: null,
+        read_marks: [],
         read_message: position(message(1, bob)),
         latest_message: position(message(2, bob)),
         unread_count: 1,
@@ -231,6 +334,9 @@ it.effect("a refresh keeps a later position and fetches newer messages", () =>
     assert.equal(requests.length, 2);
     const latest = {
       text_channel_ref: general,
+      channel_id: null,
+      thread_id: null,
+      read_marks: [],
       read_message: position(message(2, bob)),
       latest_message: position(message(3, bob)),
       unread_count: 1,
@@ -255,7 +361,11 @@ it.effect("a mark short of the latest message fetches the count after", () =>
     assert.equal(isStale(), false);
     requests[0].resolve({
       type: "read_positions_set",
-      data: { text_channel_ref: general, message: position(message(2, bob)) },
+      data: {
+        text_channel_ref: general,
+        message: position(message(2, bob)),
+        marks: [],
+      },
     });
     yield* Fiber.join(marking);
     assert.equal(isStale(), true);

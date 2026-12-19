@@ -17,6 +17,7 @@ import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { ChannelThreadsTable } from "@/components/threads/ChannelThreadsTable";
+import { isParentChannel } from "@/lib/runelink-store-utils";
 import type { AppRoute } from "@/lib/app-route";
 import { confirmLeaving } from "@/lib/use-app-navigation";
 
@@ -296,9 +297,11 @@ function ChannelSettingsForm({
             </div>
           </form>
         </section>
-        {channel.kind === "text" ? (
+        {isParentChannel(channel) ? (
           <section>
-            <h2 className="text-base font-semibold text-foreground">Threads</h2>
+            <h2 className="text-base font-semibold text-foreground">
+              {channel.kind === "forum" ? "Posts" : "Threads"}
+            </h2>
             <div className="mt-5">
               <ChannelThreadsTable
                 channel={channel}

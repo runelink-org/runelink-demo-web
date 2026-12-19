@@ -60,6 +60,7 @@ it("routes name the server's host", () => {
     { screen: "server-settings" as const, serverRef },
     { screen: "channel-settings" as const, serverRef, channelId },
     { screen: "channel-members" as const, serverRef, channelId },
+    { screen: "new-post" as const, serverRef, channelId },
   ]) {
     const path = getAppRoutePath(route);
     assert.ok(path.startsWith(serverPath), path);

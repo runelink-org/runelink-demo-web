@@ -1,6 +1,6 @@
 import { threadTitle } from "@runelink/sdk";
 import type { Message, ServerThread } from "@runelink/sdk";
-import { MessagesSquare } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 import { NavigationLink } from "@/components/NavigationLink";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
@@ -42,7 +42,7 @@ export function ThreadStarterCard({
       }}
       className="mt-2 flex max-w-md min-w-0 items-center gap-3 rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <MessagesSquare className="size-4 shrink-0 text-muted-foreground" />
+      <MessageSquareText className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0">
         {/* Without a title, it would only repeat the message above */}
         {thread?.title === null ? null : (

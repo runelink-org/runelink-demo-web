@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import type { ActiveMessage } from "@runelink/sdk";
 import { useRef } from "react";
-import { Copy, MessagesSquare, Pencil, Reply, Trash2 } from "lucide-react";
+import { Copy, MessageSquareText, Pencil, Reply, Trash2 } from "lucide-react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import {
   DropdownMenu,
@@ -12,17 +12,15 @@ import {
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatMessageCliPath } from "@/lib/cli-path";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
-import { getAppRoutePath } from "@/lib/app-route";
-import type { ConversationRoute } from "@/lib/app-route";
 
 type MessageActionsMenuProps = {
   contextMenu: ReturnType<typeof useContextActionsMenu>;
-  conversationRoute: ConversationRoute;
+  linkPath: string;
   message: ActiveMessage;
   canDeleteMessage: boolean;
   // Not where nothing can be sent
   onReply?: (message: ActiveMessage) => void;
-  onEdit: (message: ActiveMessage) => void;
+  onEdit?: (message: ActiveMessage) => void;
   onDeleteMessage: (message: ActiveMessage) => void;
   // In channels, a message starts a thread or opens the one it started
   onStartThread?: (message: ActiveMessage) => void;
@@ -31,7 +29,7 @@ type MessageActionsMenuProps = {
 
 export function MessageActionsMenu({
   contextMenu: { menuProps, anchor },
-  conversationRoute,
+  linkPath,
   message,
   canDeleteMessage,
   onReply,
@@ -42,6 +40,7 @@ export function MessageActionsMenu({
 }: MessageActionsMenuProps) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const canEdit =
+    onEdit !== undefined &&
     message.author !== null &&
     message.author.name === activeAccount?.name &&
     message.author.host === activeAccount?.host;
@@ -62,7 +61,7 @@ export function MessageActionsMenu({
           const action = actionOnCloseRef.current;
           actionOnCloseRef.current = null;
           if (action === "edit") {
-            onEdit(message);
+            onEdit?.(message);
           } else if (action === "reply") {
             onReply?.(message);
           } else if (action === "thread") {
@@ -98,7 +97,7 @@ export function MessageActionsMenu({
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
             onClick={onOpenThread}
           >
-            <MessagesSquare className="size-4" />
+            <MessageSquareText className="size-4" />
             <span className="font-medium">Open Thread</span>
           </DropdownMenuItem>
         ) : null}
@@ -109,7 +108,7 @@ export function MessageActionsMenu({
               actionOnCloseRef.current = "thread";
             }}
           >
-            <MessagesSquare className="size-4" />
+            <MessageSquareText className="size-4" />
             <span className="font-medium">Create Thread</span>
           </DropdownMenuItem>
         ) : null}
@@ -126,10 +125,7 @@ export function MessageActionsMenu({
           options={[
             {
               label: "Message Link",
-              value: new URL(
-                getAppRoutePath(conversationRoute, message.id),
-                window.location.origin
-              ).href,
+              value: new URL(linkPath, window.location.origin).href,
               successLabel: "Copied message link.",
             },
             {

@@ -1,4 +1,4 @@
-import type { Message, User, UserRef } from "@runelink/sdk";
+import type { Message, ServerThread, User, UserRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { sameUserRef } from "@/lib/account-storage";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
@@ -82,17 +82,39 @@ export function cacheUsers(users: readonly User[]): void {
   });
 }
 
-/** Caches the authors of messages and of the originals they reply to. */
-export function cacheMessageAuthors(messages: readonly Message[]): void {
+// Caches users that something made at a time embeds, unless their accounts
+// were deleted since
+function cacheUsersAt(
+  embedded: readonly { users: readonly (User | null)[]; time: string }[]
+): void {
   const { deletedUntilByRefKey } = getState(usersAtom);
   cacheUsers(
-    messages.flatMap(({ author, reply_preview, created_at }) =>
-      [author, reply_preview?.author ?? null].flatMap((user) =>
-        user === null || isDeletedSince(deletedUntilByRefKey, user, created_at)
-          ? []
-          : [user]
+    embedded.flatMap(({ users, time }) =>
+      users.filter(
+        (user): user is User =>
+          user !== null && !isDeletedSince(deletedUntilByRefKey, user, time)
       )
     )
+  );
+}
+
+/** Caches the authors of messages and of the originals they reply to. */
+export function cacheMessageAuthors(messages: readonly Message[]): void {
+  cacheUsersAt(
+    messages.map(({ author, reply_preview, created_at }) => ({
+      users: [author, reply_preview?.author ?? null],
+      time: created_at,
+    }))
+  );
+}
+
+/** Caches the creators of threads and the authors of their starters. */
+export function cacheThreadUsers(threads: readonly ServerThread[]): void {
+  cacheUsersAt(
+    threads.map(({ creator, starter_preview, created_at }) => ({
+      users: [creator, starter_preview?.author ?? null],
+      time: created_at,
+    }))
   );
 }
 

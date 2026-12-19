@@ -1,20 +1,21 @@
 import type { ServerChannel } from "@runelink/sdk";
-import { Hash } from "lucide-react";
+import { Hash, MessagesSquare } from "lucide-react";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
 import { SidebarRow } from "@/components/sidebar/SidebarRow";
 import { getAppRoutePath } from "@/lib/app-route";
 import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
-import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import type { ParentServerChannel } from "@/lib/runelink-store-utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import {
   readPositionsAtom,
+  selectForumUnreadCount,
   selectUnreadCount,
 } from "@/lib/read-positions-store";
 import { useMessagePrefetch } from "@/lib/use-message-prefetch";
 
 type ChannelListItemProps = {
-  channel: TextServerChannel;
+  channel: ParentServerChannel;
   isSelected: boolean;
   indentPx: number;
   canDeleteChannel: boolean;
@@ -35,17 +36,21 @@ export function ChannelListItem({
   // Cancel the long press as soon as the tree starts a drag at 5px.
   const contextMenu = useContextActionsMenu(5);
   const prefetchProps = useMessagePrefetch(channel);
+  // A forum's unread count includes its posts', which aren't listed here
   const unreadCount = useAtomValue(readPositionsAtom, (state) =>
-    selectUnreadCount(state, textChannelRefOf(channel))
+    channel.kind === "forum"
+      ? selectForumUnreadCount(state, channel)
+      : selectUnreadCount(state, textChannelRefOf(channel))
   );
   return (
     <SidebarRow
       menuTarget={contextMenu}
-      icon={Hash}
+      icon={channel.kind === "forum" ? MessagesSquare : Hash}
       label={channel.title}
       isSelected={isSelected}
       indentPx={indentPx}
       unreadCount={unreadCount}
+      readsWhenSelected={channel.kind === "text"}
       href={getAppRoutePath({
         screen: "channel",
         serverRef: serverRefOf(channel),
@@ -54,7 +59,8 @@ export function ChannelListItem({
       onNavigate={() => {
         onSelect(channel);
       }}
-      {...prefetchProps}
+      // Forums open on their posts, not their messages
+      {...(channel.kind === "text" ? prefetchProps : {})}
       menu={
         <ChannelActionsMenu
           contextMenu={contextMenu}

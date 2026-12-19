@@ -420,6 +420,15 @@ function handleMessageUpsert(message: Message): void {
     playMessageSound(textChannelKey);
   }
   noteThreadMessage(message, isServerOrDm);
+  // Before channels that aren't loaded return, as a forum's posts edit their
+  // starters
+  if (
+    message.deleted_at !== null &&
+    closeMessageEdit(message) &&
+    !isDeletingMessage(message)
+  ) {
+    notify?.("The message you were editing was deleted.");
+  }
   const loadedMessages: readonly Message[] | undefined =
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey];
   if (loadedMessages === undefined) return;
@@ -448,13 +457,6 @@ function handleMessageUpsert(message: Message): void {
       ),
     },
   }));
-  if (
-    message.deleted_at !== null &&
-    closeMessageEdit(message) &&
-    !isDeletingMessage(message)
-  ) {
-    notify?.("The message you were editing was deleted.");
-  }
 }
 
 // Applies an update to the data this client has loaded. Replies to this

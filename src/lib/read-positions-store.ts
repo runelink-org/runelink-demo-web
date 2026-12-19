@@ -7,10 +7,13 @@ import {
 import type {
   DmChannelMembership,
   Message,
+  MessageId,
   MessagePosition,
   ReadPosition,
   ReadPositionSummary,
   ResourceKey,
+  ServerChannel,
+  ServerThread,
   TextChannelId,
   TextChannelRef,
 } from "@runelink/sdk";
@@ -32,7 +35,7 @@ import { request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import { findThreadOfTextChannel, threadsAtom } from "@/lib/thread-state";
 
-type ReadPositionsState = {
+export type ReadPositionsState = {
   // Whether the summaries loaded since the account last connected. Until
   // then, updates mark their channels stale instead.
   isLoaded: boolean;
@@ -112,6 +115,33 @@ export function selectUnreadCount(
   );
 }
 
+// A server channel's own summary, and those of the threads beneath it that the
+// user is in
+function summariesOfChannel(
+  state: ReadPositionsState,
+  channel: Pick<ServerChannel, "host" | "id">
+): readonly ReadPositionSummary[] {
+  return Object.values(state.summaryByTextChannelKey).filter(
+    (summary) =>
+      summary.text_channel_ref.host === channel.host &&
+      summary.channel_id === channel.id
+  );
+}
+
+/**
+ * The unread count of a forum: its unread posts, and the unread replies in
+ * the posts the user is in, whose summaries name it.
+ */
+export function selectForumUnreadCount(
+  state: ReadPositionsState,
+  channel: Pick<ServerChannel, "host" | "id">
+): number {
+  return summariesOfChannel(state, channel).reduce(
+    (count, summary) => count + summary.unread_count,
+    0
+  );
+}
+
 /**
  * Orders DMs by their latest message, newest first, as the host lists them
  * until the summaries load. One without messages, or without a summary, goes
@@ -177,26 +207,75 @@ function setSummary(summary: ReadPositionSummary): void {
   }));
 }
 
+// Keeps only a message's position, as callers may pass a whole message
+function positionOf({ id, created_at }: MessagePosition): MessagePosition {
+  return { id, created_at };
+}
+
+const byPosition = Order.make<MessagePosition>((a, b) =>
+  Order.Number(compareMessagePositions(a, b), 0)
+);
+
 /**
- * Moves a read position forward, returning whether that leaves an unread
- * count this client can't work out, as when it falls short of the channel's
- * latest message.
+ * Merges two copies of a read position, which may arrive out of order and
+ * leave out marks: the later position, with the marks of both after it,
+ * oldest first.
+ */
+export function mergeReadPositions(
+  a: Pick<ReadPosition, "message" | "marks">,
+  b: Pick<ReadPosition, "message" | "marks">
+): Pick<ReadPosition, "message" | "marks"> {
+  const message = isLaterPosition(b.message, a.message) ? b.message : a.message;
+  const marks = new Map<MessageId, MessagePosition>();
+  for (const mark of [...a.marks, ...b.marks]) {
+    if (isLaterPosition(mark, message)) marks.set(mark.id, positionOf(mark));
+  }
+  return {
+    message: message === null ? null : positionOf(message),
+    marks: Arr.sort(marks.values(), byPosition),
+  };
+}
+
+/** Whether a message is read: at or before the position, or marked. */
+export function isReadAt(
+  position: Pick<ReadPosition, "message" | "marks">,
+  message: MessagePosition
+): boolean {
+  return (
+    !isLaterPosition(message, position.message) ||
+    position.marks.some((mark) => mark.id === message.id)
+  );
+}
+
+export function summaryPosition(
+  summary: ReadPositionSummary
+): Pick<ReadPosition, "message" | "marks"> {
+  return { message: summary.read_message, marks: summary.read_marks };
+}
+
+/**
+ * Moves a read position forward and adds its marks, returning whether that
+ * leaves an unread count this client can't work out, as when it falls short
+ * of the channel's latest message or marks messages it may have counted.
  */
 function moveReadPosition(
   textChannelRef: TextChannelRef,
-  { id, created_at }: MessagePosition
+  position: Pick<ReadPosition, "message" | "marks">
 ): boolean {
   const state = getState(readPositionsAtom);
   const summary = state.summaryByTextChannelKey[resourceKey(textChannelRef)];
   if (summary === undefined || !state.isLoaded) return true;
-  // Callers may pass a whole message, so keep only its position
-  const message = { id, created_at };
-  if (!isLaterPosition(message, summary.read_message)) return false;
-  const isCaughtUp = !isLaterPosition(summary.latest_message, message);
+  const merged = mergeReadPositions(summaryPosition(summary), position);
+  const isMoved = isLaterPosition(merged.message, summary.read_message);
+  const knownMarkIds = new Set(summary.read_marks.map(({ id }) => id));
+  const hasNewMarks = merged.marks.some(({ id }) => !knownMarkIds.has(id));
+  if (!isMoved && !hasNewMarks) return false;
+  const isCaughtUp = !isLaterPosition(summary.latest_message, merged.message);
   setSummary({
     ...summary,
-    read_message: message,
-    latest_message: isCaughtUp ? message : summary.latest_message,
+    read_message: merged.message,
+    read_marks: merged.marks,
+    latest_message: isCaughtUp ? merged.message : summary.latest_message,
     unread_count: isCaughtUp ? 0 : summary.unread_count,
   });
   return !isCaughtUp;
@@ -207,9 +286,9 @@ function moveReadPosition(
  * unread counts that leaves unknown.
  */
 export function applyReadPositions(positions: readonly ReadPosition[]): void {
-  for (const { text_channel_ref, message } of positions) {
-    if (moveReadPosition(text_channel_ref, message)) {
-      markStale(text_channel_ref);
+  for (const position of positions) {
+    if (moveReadPosition(position.text_channel_ref, position)) {
+      markStale(position.text_channel_ref);
     }
   }
 }
@@ -348,14 +427,16 @@ const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
     }
     const current = getState(readPositionsAtom).summaryByTextChannelKey[key];
     setSummary(reply.data);
-    // Keep a position that moved while this one loaded, without fetching
-    // again for it, unless moving there failed
-    if (!failedMarkKeys.delete(key) && current?.read_message != null) {
-      moveReadPosition(textChannelRef, current.read_message);
-    }
-    if (
+    // Keep a position that moved or marks added while this one loaded,
+    // unless moving there failed, fetching again if the count can't follow
+    const isUncounted =
+      !failedMarkKeys.delete(key) &&
       current !== undefined &&
-      isLaterPosition(current.latest_message, reply.data.latest_message)
+      moveReadPosition(textChannelRef, summaryPosition(current));
+    if (
+      isUncounted ||
+      (current !== undefined &&
+        isLaterPosition(current.latest_message, reply.data.latest_message))
     ) {
       markStale(textChannelRef);
     }
@@ -438,7 +519,10 @@ export const markRead = Effect.fn("ReadPositions.markRead")(function* (
   markedByKey.set(key, message);
   // A count this leaves unknown is fetched once the host has the position, or
   // it would count from the old one
-  const isCountUnknown = moveReadPosition(textChannelRef, message);
+  const isCountUnknown = moveReadPosition(textChannelRef, {
+    message,
+    marks: [],
+  });
   const reply = yield* request({
     type: "read_positions_set",
     data: { message_ref: { host: textChannelRef.host, id: message.id } },
@@ -467,6 +551,91 @@ export const markRead = Effect.fn("ReadPositions.markRead")(function* (
   applyReadPositions([reply.data]);
   if (isCountUnknown) markStale(textChannelRef);
 });
+
+/**
+ * Marks one message read on its own, as a post's starter on opening the post,
+ * unless it already is. The unread count is fetched after, as it doesn't have
+ * the message if its post is closed, which this client may not know yet.
+ */
+export const markMessageRead = Effect.fn("ReadPositions.markMessageRead")(
+  function* (textChannelRef: TextChannelRef, message: MessagePosition) {
+    const started = generation;
+    const removedBefore = removals;
+    const key = resourceKey(textChannelRef);
+    const state = getState(readPositionsAtom);
+    const summary = state.summaryByTextChannelKey[key];
+    if (
+      !state.isLoaded ||
+      summary === undefined ||
+      isReadAt(summaryPosition(summary), message)
+    ) {
+      return;
+    }
+    setSummary({
+      ...summary,
+      read_marks: mergeReadPositions(summaryPosition(summary), {
+        message: null,
+        marks: [message],
+      }).marks,
+    });
+    const reply = yield* request({
+      type: "read_positions_mark",
+      data: { message_ref: { host: textChannelRef.host, id: message.id } },
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          // Go back to the host's position, so the message can be marked again
+          if (generation === started && !isRemovedSince(key, removedBefore)) {
+            failedMarkKeys.add(key);
+            markStale(textChannelRef);
+          }
+          reportRunelinkFailure("warn", "Failed to mark a message read", error);
+          return null;
+        })
+      )
+    );
+    if (
+      reply === null ||
+      generation !== started ||
+      isRemovedSince(key, removedBefore)
+    ) {
+      return;
+    }
+    applyReadPositions([reply.data]);
+    markStale(textChannelRef);
+  }
+);
+
+/** Marks a forum read, with the posts the user is in. */
+export const markForumRead = Effect.fn("ReadPositions.markForumRead")(
+  function* (channel: Pick<ServerChannel, "host" | "id">) {
+    yield* Effect.forEach(
+      summariesOfChannel(getState(readPositionsAtom), channel),
+      ({ text_channel_ref, latest_message }) =>
+        latest_message === null
+          ? Effect.void
+          : markRead(text_channel_ref, latest_message),
+      { concurrency: 4, discard: true }
+    );
+  }
+);
+
+/**
+ * Fetches the unread counts that archiving or reopening a thread changes: its
+ * own, and its parent's, which leaves out closed posts.
+ */
+export function noteThreadArchival(
+  thread: Pick<ServerThread, "host" | "id" | "parent_channel_id">
+): void {
+  for (const summary of summariesOfChannel(getState(readPositionsAtom), {
+    host: thread.host,
+    id: thread.parent_channel_id,
+  })) {
+    if (summary.thread_id === null || summary.thread_id === thread.id) {
+      markStale(summary.text_channel_ref);
+    }
+  }
+}
 
 /** Drops positions the user no longer has, as in threads they left. */
 export function removeReadPositions(

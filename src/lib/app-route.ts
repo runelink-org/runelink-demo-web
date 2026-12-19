@@ -43,6 +43,12 @@ export type AppRoute =
       channelId: ServerChannelId;
     }
   | {
+      // Creating a post in a forum
+      screen: "new-post";
+      serverRef: ServerRef;
+      channelId: ServerChannelId;
+    }
+  | {
       screen: "thread";
       serverRef: ServerRef;
       channelId: ServerChannelId;
@@ -150,6 +156,7 @@ function withMessage(path: string, messageId: MessageId | undefined): string {
 function getChannelScreen(suffix: string | undefined) {
   if (suffix === "/settings") return "channel-settings";
   if (suffix === "/members") return "channel-members";
+  if (suffix === "/posts/new") return "new-post";
   return "channel";
 }
 
@@ -192,7 +199,7 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
   }
 
   const channelMatch =
-    /^\/servers\/([^/]+)\/([^/]+)\/channels\/([^/]+)(\/(?:members|settings))?\/?$/u.exec(
+    /^\/servers\/([^/]+)\/([^/]+)\/channels\/([^/]+)(\/(?:members|settings|posts\/new))?\/?$/u.exec(
       pathname
     );
   if (channelMatch) {
@@ -274,6 +281,9 @@ export function getAppRoutePath(
     }
     case "channel-members": {
       return `${serverPath(route.serverRef)}/channels/${route.channelId}/members`;
+    }
+    case "new-post": {
+      return `${serverPath(route.serverRef)}/channels/${route.channelId}/posts/new`;
     }
     case "thread": {
       return withMessage(

@@ -4,7 +4,7 @@ import type {
   ServerChannelId,
   ServerChannelKind,
 } from "@runelink/sdk";
-import { FolderPlus, Hash } from "lucide-react";
+import { FolderPlus, Hash, MessagesSquare } from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -72,6 +72,37 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
     </AlertDialog>
   );
 }
+
+const KINDS: Record<
+  ServerChannelKind,
+  {
+    label: string;
+    Icon: typeof Hash;
+    placeholder: string;
+    describe: (serverTitle: string) => string;
+  }
+> = {
+  text: {
+    label: "Text",
+    Icon: Hash,
+    placeholder: "general",
+    describe: (serverTitle) => `Add a text channel to ${serverTitle}.`,
+  },
+  forum: {
+    label: "Forum",
+    Icon: MessagesSquare,
+    placeholder: "help",
+    describe: (serverTitle) =>
+      `Add a forum to ${serverTitle}, where each post has its own replies.`,
+  },
+  category: {
+    label: "Category",
+    Icon: FolderPlus,
+    placeholder: "Projects",
+    describe: (serverTitle) => `Group channels in ${serverTitle}.`,
+  },
+};
+const KIND_ORDER = ["text", "forum", "category"] as const;
 
 function CreateChannelDialogForm({
   request,
@@ -144,39 +175,34 @@ function CreateChannelDialogForm({
       <AlertDialogHeader>
         <AlertDialogTitle>Create {nounLabel}</AlertDialogTitle>
         <AlertDialogDescription>
-          {kind === "category"
-            ? `Group channels in ${serverTitle ?? "this server"}.`
-            : `Add a text channel to ${serverTitle ?? "this server"}.`}
+          {KINDS[kind].describe(serverTitle ?? "this server")}
         </AlertDialogDescription>
       </AlertDialogHeader>
 
-      <div className="grid grid-cols-2 gap-2" role="radiogroup">
-        {(
-          [
-            { value: "text", label: "Text Channel", Icon: Hash },
-            { value: "category", label: "Category", Icon: FolderPlus },
-          ] as const
-        ).map(({ value, label, Icon }) => (
-          <Button
-            key={value}
-            type="button"
-            variant="outline"
-            role="radio"
-            aria-checked={kind === value}
-            className={cn(
-              "justify-start gap-2",
-              kind === value &&
-                "border-primary bg-primary/10 dark:border-primary dark:bg-primary/10 dark:hover:bg-primary/15"
-            )}
-            disabled={isCreating}
-            onClick={() => {
-              setKind(value);
-            }}
-          >
-            <Icon className="size-4" />
-            {label}
-          </Button>
-        ))}
+      <div className="grid grid-cols-3 gap-2" role="radiogroup">
+        {KIND_ORDER.map((value) => [value, KINDS[value]] as const).map(
+          ([value, { label, Icon }]) => (
+            <Button
+              key={value}
+              type="button"
+              variant="outline"
+              role="radio"
+              aria-checked={kind === value}
+              className={cn(
+                "justify-start gap-2",
+                kind === value &&
+                  "border-primary bg-primary/10 dark:border-primary dark:bg-primary/10 dark:hover:bg-primary/15"
+              )}
+              disabled={isCreating}
+              onClick={() => {
+                setKind(value);
+              }}
+            >
+              <Icon className="size-4" />
+              {label}
+            </Button>
+          )
+        )}
       </div>
 
       <div className="space-y-2">
@@ -187,7 +213,7 @@ function CreateChannelDialogForm({
           onChange={(event) => {
             setTitle(event.target.value);
           }}
-          placeholder={kind === "category" ? "Projects" : "general"}
+          placeholder={KINDS[kind].placeholder}
           disabled={isCreating}
           autoFocus
         />

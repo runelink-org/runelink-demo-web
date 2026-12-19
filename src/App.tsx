@@ -111,8 +111,15 @@ import {
   windowMessages,
 } from "@/lib/messages-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
-import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
-import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import {
+  isParentChannel,
+  sameResource,
+  userRefKey,
+} from "@/lib/runelink-store-utils";
+import type { ParentServerChannel } from "@/lib/runelink-store-utils";
+import { NewPostPage } from "@/components/forums/NewPostPage";
+import { ForumPane } from "@/components/forums/ForumPane";
+import { useReadPost } from "@/lib/use-read-post";
 import { runFork, runPromise, startApp } from "@/lib/runtime";
 import { startTypingSender } from "@/lib/typing-sender";
 import {
@@ -684,11 +691,16 @@ export function App() {
     hydratingServerKey == null
       ? null
       : (serverErrorByKey[hydratingServerKey] ?? null);
-  // Categories can't be opened, so only text channels count as selected
-  const selectedChannel = selectedServer?.channels.find(
-    (channel): channel is TextServerChannel =>
-      channel.id === selectedChannelId && channel.kind === "text"
+  // Categories can't be opened, so only text channels and forums count as
+  // selected
+  const selectedParentChannel = selectedServer?.channels.find(
+    (channel): channel is ParentServerChannel =>
+      channel.id === selectedChannelId && isParentChannel(channel)
   );
+  const selectedChannel =
+    selectedParentChannel?.kind === "text" ? selectedParentChannel : undefined;
+  const selectedForum =
+    selectedParentChannel?.kind === "forum" ? selectedParentChannel : undefined;
   const threadRouteOpen =
     route.screen === "thread" || route.screen === "thread-settings"
       ? route
@@ -699,6 +711,7 @@ export function App() {
       id: threadRouteOpen.threadId,
     },
     connectionStatus === "connected",
+    selectedForum === undefined ? "thread" : "post",
     () => {
       const current = getCurrentRoute();
       if (current.screen === "thread" || current.screen === "thread-settings") {
@@ -720,6 +733,11 @@ export function App() {
     selectedThread !== undefined &&
     (canDeleteSelectedServer ||
       sameUserRef(activeAccount, selectedThread.creator));
+  // Posts' creators can delete them, but only admins other threads
+  const canDeleteSelectedThread =
+    selectedForum === undefined
+      ? canDeleteSelectedServer
+      : canManageSelectedThread;
   // A link to a thread under another channel, such as one with a mistyped
   // path, goes to the thread's own
   useEffect(() => {
@@ -772,14 +790,48 @@ export function App() {
   const conversation: Conversation | null = useMemo(() => {
     if (isDmView) return dmConversation;
     if (isThreadOpen) {
-      return selectedThread && selectedChannel
-        ? { kind: "thread", thread: selectedThread, channel: selectedChannel }
+      return selectedThread && selectedParentChannel
+        ? {
+            kind: "thread",
+            thread: selectedThread,
+            channel: selectedParentChannel,
+          }
         : null;
     }
     return selectedChannel
       ? { kind: "channel", channel: selectedChannel }
       : null;
-  }, [dmConversation, isDmView, isThreadOpen, selectedChannel, selectedThread]);
+  }, [
+    dmConversation,
+    isDmView,
+    isThreadOpen,
+    selectedChannel,
+    selectedParentChannel,
+    selectedThread,
+  ]);
+  useReadPost(
+    // Only once the channel is the thread's parent, which for one render
+    // after opening another thread can still be the channel shown before it
+    conversation?.kind === "thread" &&
+      conversation.channel.kind === "forum" &&
+      isThreadOf(
+        conversation.thread,
+        serverRefOf(conversation.channel),
+        conversation.channel.id
+      )
+      ? { thread: conversation.thread, channel: conversation.channel }
+      : null,
+    activeAccount
+  );
+  // A forum's list, creating a post in it, or its members, instead of
+  // messages
+  const forumScreen =
+    selectedForum !== undefined &&
+    (route.screen === "channel" ||
+      route.screen === "new-post" ||
+      route.screen === "channel-members")
+      ? route.screen
+      : null;
   const serverSettingsServer =
     serverSettingsServerKey == null
       ? null
@@ -829,7 +881,7 @@ export function App() {
 
   const serverSettingsMembersError = getServerSettingsMembersError();
   const membersServerKey = serverSettingsServerKey ?? selectedServerKey;
-  const isConversationOpen = conversation !== null;
+  const isConversationOpen = conversation !== null || forumScreen !== null;
   // Wide layouts show members beside the channel instead of on their own page
   const isMembersPageOpen =
     (route.screen === "channel-members" || route.screen === "dm-members") &&
@@ -864,7 +916,7 @@ export function App() {
     if (route.screen === "thread-settings") {
       document.title = selectedThread
         ? `${threadTitle(selectedThread)} Settings | RuneLink`
-        : "Thread Settings | RuneLink";
+        : `${selectedForum === undefined ? "Thread" : "Post"} Settings | RuneLink`;
       return;
     }
 
@@ -894,6 +946,21 @@ export function App() {
       return;
     }
 
+    if (selectedForum && forumScreen !== null) {
+      const title = {
+        channel: selectedForum.title,
+        "new-post": "New Post",
+        "channel-members": "Members",
+      }[forumScreen];
+      document.title = `${title} | ${selectedServer.server.title}`;
+      return;
+    }
+
+    if (conversation?.kind === "thread") {
+      document.title = `${threadTitle(conversation.thread)} | ${selectedServer.server.title}`;
+      return;
+    }
+
     if (!selectedChannel) {
       document.title = selectedServer.server.title;
       return;
@@ -901,11 +968,6 @@ export function App() {
 
     if (isMembersPageOpen) {
       document.title = `Members | ${selectedServer.server.title}`;
-      return;
-    }
-
-    if (conversation?.kind === "thread") {
-      document.title = `${threadTitle(conversation.thread)} | ${selectedServer.server.title}`;
       return;
     }
 
@@ -917,8 +979,10 @@ export function App() {
     isChannelSettingsOpen,
     channelSettingsChannel,
     isServerSettingsOpen,
+    forumScreen,
     route.screen,
     selectedChannel,
+    selectedForum,
     selectedServer,
     selectedThread,
     serverSettingsServer,
@@ -1431,7 +1495,7 @@ export function App() {
       description: null,
       parent_channel_id: parentChannelId,
     });
-    if (channel.kind !== "text") return;
+    if (!isParentChannel(channel)) return;
 
     navigate(
       { screen: "channel", serverRef: server, channelId: channel.id },
@@ -1558,7 +1622,8 @@ export function App() {
           key={`${activeAccountKey}:${route.serverRef.host}:${route.threadId}`}
           thread={selectedThread}
           canManage={canManageSelectedThread}
-          canDelete={canDeleteSelectedServer}
+          canDelete={canDeleteSelectedThread}
+          isPost={selectedForum !== undefined}
           onDone={() => {
             backOrReplace({ ...route, screen: "thread" });
           }}
@@ -1596,7 +1661,8 @@ export function App() {
           }
           onDone={() => {
             backOrReplace(
-              channelSettingsChannel?.kind === "text"
+              channelSettingsChannel !== null &&
+                isParentChannel(channelSettingsChannel)
                 ? {
                     screen: "channel",
                     serverRef: route.serverRef,
@@ -1621,12 +1687,54 @@ export function App() {
         />
       );
     }
-    if (isMembersPageOpen && conversation !== null) {
+    if (selectedForum && forumScreen === "new-post") {
+      const channel = selectedForum;
+      return (
+        <NewPostPage
+          key={`${activeAccountKey}:${resourceKey(channel)}`}
+          channel={channel}
+          activeAccount={activeAccount}
+          onBack={() => {
+            backOrReplace(getContentRoute(serverRefOf(channel), channel.id));
+          }}
+          onCreated={(thread) => {
+            // Unless the user left the page meanwhile
+            const current = getCurrentRoute();
+            if (
+              current.screen === "new-post" &&
+              sameResource(current.serverRef, serverRefOf(channel)) &&
+              current.channelId === channel.id
+            ) {
+              navigate(threadRoute(thread), "replace");
+            }
+          }}
+        />
+      );
+    }
+    if (
+      selectedForum &&
+      forumScreen === "channel" &&
+      !isServersLoading &&
+      serversError === null
+    ) {
+      return (
+        <ForumPane
+          key={`${activeAccountKey}:${resourceKey(selectedForum)}`}
+          channel={selectedForum}
+          canManage={canDeleteSelectedServer}
+          activeAccount={activeAccount}
+          onOpenRoute={handleOpenRoute}
+          onDeselectChannel={handleDeselectChannel}
+          onEditChannel={handleOpenChannelSettings}
+        />
+      );
+    }
+    if (isMembersPageOpen) {
       return (
         <MembersPage
           // Only explicit titles, not names derived from the members
           subtitle={
-            conversation.kind === "dm"
+            conversation?.kind === "dm"
               ? (dmGroupTitle(conversation.dmChannel) ?? undefined)
               : selectedServer?.server.title
           }
@@ -1688,7 +1796,9 @@ export function App() {
 
   function getEmptyState() {
     if (isThreadOpen) {
-      return { header: "Thread", title: "Loading thread..." };
+      return selectedForum === undefined
+        ? { header: "Thread", title: "Loading thread..." }
+        : { header: "Post", title: "Loading post..." };
     }
     if (isDmView) {
       if (dmMemberships !== null) {

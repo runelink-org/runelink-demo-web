@@ -6,15 +6,18 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import type { ConversationRoute } from "@/lib/app-route";
-import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import type {
+  ParentServerChannel,
+  TextServerChannel,
+} from "@/lib/runelink-store-utils";
 
 /**
- * What the messages pane shows: a server text channel, a thread beneath one,
- * or a DM channel.
+ * What the messages pane shows: a server text channel, a thread beneath one
+ * or a forum, or a DM channel.
  */
 export type Conversation =
   | { kind: "channel"; channel: TextServerChannel }
-  | { kind: "thread"; thread: ServerThread; channel: TextServerChannel }
+  | { kind: "thread"; thread: ServerThread; channel: ParentServerChannel }
   | {
       kind: "dm";
       dmChannel: DmChannel;

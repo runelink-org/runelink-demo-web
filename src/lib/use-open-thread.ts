@@ -4,19 +4,23 @@ import type { ServerThread, ServerThreadRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { toast } from "sonner";
+import { getState } from "@/lib/atom-registry";
+import type { RequestFailure } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
 import { threadsAtom } from "@/lib/thread-state";
-import { fetchThread } from "@/lib/threads-store";
+import { checkMissingThreads, fetchThread, isPost } from "@/lib/threads-store";
 import { toastFailure } from "@/lib/toast-failure";
 
 /**
  * The thread a route opens, fetched if it isn't loaded, such as an archived
  * one. `onMissing` leaves one that is removed while open, as when it or its
- * channel is deleted, or that isn't found.
+ * channel is deleted, or that isn't found. `noun` names it where it doesn't
+ * open.
  */
 export function useOpenThread(
   threadRef: ServerThreadRef | null,
   isConnected: boolean,
+  noun: "thread" | "post",
   onMissing: () => void
 ): ServerThread | undefined {
   const thread = useAtomValue(threadsAtom, (state) =>
@@ -28,6 +32,12 @@ export function useOpenThread(
   // The thread that was loaded, so its removal leaves it without a fetch
   const loadedKeyRef = useRef<string | null>(null);
   const leave = useEffectEvent(onMissing);
+  const showNotFound = useEffectEvent(() => {
+    toast(noun === "post" ? "Post not found" : "Thread not found");
+  });
+  const showFailure = useEffectEvent((error: RequestFailure) => {
+    toastFailure(`Couldn't open the ${noun}`, error);
+  });
   useEffect(() => {
     if (host === null || threadId === null) return undefined;
     const key = resourceKey({ host, id: threadId });
@@ -48,14 +58,14 @@ export function useOpenThread(
           RunelinkNotFoundError: () =>
             Effect.sync(() => {
               if (isCancelled) return;
-              toast("Thread not found");
+              showNotFound();
               leave();
             }),
         }),
         // Such as on an unreachable host, which reconnecting tries again
         Effect.catch((error) =>
           Effect.sync(() => {
-            if (!isCancelled) toastFailure("Couldn't open the thread", error);
+            if (!isCancelled) showFailure(error);
           })
         )
       )
@@ -64,5 +74,19 @@ export function useOpenThread(
       isCancelled = true;
     };
   }, [host, threadId, isLoaded, isConnected]);
+  // A post is fetched again on reconnecting, for changes missed meanwhile,
+  // as the server's threads loaded then leave out posts. One deleted meanwhile
+  // is removed, which leaves it.
+  const wasConnectedRef = useRef(isConnected);
+  useEffect(() => {
+    const isReconnected = isConnected && !wasConnectedRef.current;
+    wasConnectedRef.current = isConnected;
+    if (!isReconnected || host === null || threadId === null) return;
+    const loaded =
+      getState(threadsAtom).threadByKey[resourceKey({ host, id: threadId })];
+    if (loaded !== undefined && isPost(loaded)) {
+      void runPromise(checkMissingThreads([loaded]));
+    }
+  }, [host, threadId, isConnected]);
   return thread;
 }

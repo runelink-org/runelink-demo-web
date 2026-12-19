@@ -35,9 +35,11 @@ export function runOrToast(
 }
 
 // Shows why an action on several threads failed for some of them, by the
-// first failure, and returns the reason, or null if none failed
+// first failure, and returns the reason, or null if none failed. The noun is
+// what the threads are called where they're shown.
 export function toastThreadFailures(
   verb: string,
+  noun: string,
   failures: readonly RequestFailure[],
   total: number
 ): string | null {
@@ -45,7 +47,7 @@ export function toastThreadFailures(
   if (first === undefined) return null;
   const title =
     failures.length === total
-      ? `Couldn't ${verb} ${total === 1 ? "the thread" : "threads"}`
-      : `Couldn't ${verb} ${failures.length} of ${total} threads`;
+      ? `Couldn't ${verb} ${total === 1 ? `the ${noun}` : `${noun}s`}`
+      : `Couldn't ${verb} ${failures.length} of ${total} ${noun}s`;
   return toastFailure(title, first);
 }

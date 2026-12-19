@@ -21,6 +21,7 @@ import {
   conversationTextChannelRef,
 } from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
+import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { useUserName } from "@/lib/use-user-name";
@@ -29,7 +30,7 @@ import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { hasSeveralAdmins } from "@/lib/dm-display";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
 import { initials } from "@/components/members/member-display";
-import type { TextServerChannel } from "@/lib/runelink-store-utils";
+import type { ParentServerChannel } from "@/lib/runelink-store-utils";
 import { Ellipsis } from "lucide-react";
 import { memo } from "react";
 import type { MouseEvent } from "react";
@@ -44,7 +45,8 @@ type MessageListItemProps = {
   canDeleteMessage: boolean;
   canModerateMembers: boolean;
   editing: ActiveMessage | null;
-  onEdit: (message: ActiveMessage | null) => void;
+  // Not until the message has loaded
+  onEdit?: (message: ActiveMessage | null) => void;
   onCancelEdit: () => void;
   onReply?: (message: ActiveMessage) => void;
   onJumpToMessage: (id: MessageId) => void;
@@ -64,7 +66,7 @@ function ServerAuthorActionsMenu({
   channel,
   author,
   ...props
-}: AuthorActionsMenuProps & { channel: TextServerChannel }) {
+}: AuthorActionsMenuProps & { channel: ParentServerChannel }) {
   const serverRef = serverRefOf(channel);
   const role = useAtomValue(
     membershipsAtom,
@@ -140,6 +142,9 @@ function MessageListItemContent({
 }: MessageListItemProps) {
   const channel = conversation.kind === "channel" ? conversation.channel : null;
   const started = useStartedThread(channel, message);
+  const isPostStarter =
+    conversation.kind === "thread" &&
+    conversation.thread.starter_message_id === message.id;
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
   const isOneLine = !message.body.includes("\n");
@@ -358,7 +363,11 @@ function MessageListItemContent({
       {contextMenu.hasOpenedMenu ? (
         <MessageActionsMenu
           contextMenu={contextMenu}
-          conversationRoute={conversationRoute(conversation)}
+          linkPath={getAppRoutePath(
+            conversationRoute(conversation),
+            // A post's starter isn't in its thread to link to, so the post is
+            isPostStarter ? undefined : message.id
+          )}
           message={message}
           canDeleteMessage={canDeleteMessage}
           onDeleteMessage={onDeleteMessage}
