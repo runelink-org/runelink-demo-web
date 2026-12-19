@@ -20,7 +20,7 @@ type MessageActionsMenuProps = {
   conversationRoute: ConversationRoute;
   message: ActiveMessage;
   canDeleteMessage: boolean;
-  // Not where nothing can be sent, as in an archived thread
+  // Not where nothing can be sent
   onReply?: (message: ActiveMessage) => void;
   onEdit: (message: ActiveMessage) => void;
   onDeleteMessage: (message: ActiveMessage) => void;
