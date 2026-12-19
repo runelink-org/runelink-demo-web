@@ -12,6 +12,7 @@ import type {
   ServerThreadUpdate,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { getState, setState } from "@/lib/atom-registry";
 import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { replyPreview } from "@/lib/message-cache";
@@ -43,7 +44,8 @@ import {
 // Changes with each account, so loads started for one are dropped
 let accountGeneration = 0;
 // Counts the threads that changed, so that a list whose reply may predate one
-// is fetched again
+// is fetched again. Deleting one doesn't count, as deleted threads aren't
+// stored again.
 let changes = 0;
 // Deleted threads, so that replies that predate deletion don't bring them back
 let deletedKeys = new Set<ResourceKey<ServerThreadId>>();
@@ -70,28 +72,9 @@ function newestThread(
     : { ...newest, starter_preview: current.starter_preview };
 }
 
-/**
- * Stores threads, and with `isListed`, drops those it matches that are
- * missing from them, such as threads archived or deleted meanwhile.
- */
-function storeThreads(
-  threads: readonly ServerThread[],
-  isListed?: (thread: ServerThread) => boolean
-): void {
-  if (isListed) {
-    // Those dropped are fetched again for their starters, as archived ones are
-    for (const thread of Object.values(getState(threadsAtom).threadByKey)) {
-      if (isListed(thread)) fetchedForStarters.delete(resourceKey(thread));
-    }
-  }
+function storeThreads(threads: readonly ServerThread[]): void {
   setState(threadsAtom, (state) => {
-    const threadByKey = isListed
-      ? Object.fromEntries(
-          Object.entries(state.threadByKey).filter(
-            ([, thread]) => !isListed(thread)
-          )
-        )
-      : { ...state.threadByKey };
+    const threadByKey = { ...state.threadByKey };
     for (const thread of threads) {
       const key = resourceKey(thread);
       if (deletedKeys.has(key)) continue;
@@ -118,27 +101,6 @@ export function applyThreadUpsert(thread: ServerThread): void {
   storeThreads([thread]);
 }
 
-/** Loads a server's threads that aren't archived. */
-export const loadServerThreads = Effect.fn("Threads.loadServer")(function* (
-  serverRef: ServerRef
-) {
-  const started = accountGeneration;
-  yield* fetchUntilCurrent(
-    () => changes,
-    () => accountGeneration !== started || !isLoaded(serverRef),
-    request({ type: "threads_get_by_server", data: { server_ref: serverRef } }),
-    ({ data }, isCurrent) => {
-      storeThreads(
-        data,
-        isCurrent
-          ? (thread) =>
-              isThreadOf(thread, serverRef) && thread.archived_at === null
-          : undefined
-      );
-    }
-  );
-});
-
 /** Loads every thread beneath a channel, archived ones included. */
 export const loadChannelThreads = Effect.fn("Threads.loadChannel")(function* (
   channel: Pick<ServerChannel, "host" | "id" | "server_id">
@@ -154,13 +116,77 @@ export const loadChannelThreads = Effect.fn("Threads.loadChannel")(function* (
       data: { channel_ref: { host: channel.host, id: channel.id } },
     }),
     ({ data }, isCurrent) => {
-      storeThreads(
-        data,
-        isCurrent
-          ? (thread) => isThreadOf(thread, serverRefOf(channel), channel.id)
-          : undefined
-      );
+      // A list that may predate a thread can't show that one was deleted
+      if (isCurrent) {
+        const listedKeys = new Set(data.map((thread) => resourceKey(thread)));
+        for (const thread of Object.values(getState(threadsAtom).threadByKey)) {
+          if (
+            isThreadOf(thread, serverRefOf(channel), channel.id) &&
+            !listedKeys.has(resourceKey(thread))
+          ) {
+            removeDeletedThread(thread);
+          }
+        }
+      }
+      storeThreads(data);
     }
+  );
+});
+
+/**
+ * Loads a server's threads that aren't archived. Since those are all it
+ * lists, the channels of threads loaded before that it misses, such as those
+ * archived or deleted while disconnected, are listed again, and the threads
+ * of channels that are gone are dropped.
+ */
+export const loadServerThreads = Effect.fn("Threads.loadServer")(function* (
+  serverRef: ServerRef
+) {
+  const started = accountGeneration;
+  const listed = yield* fetchUntilCurrent(
+    () => changes,
+    () => accountGeneration !== started || !isLoaded(serverRef),
+    request({ type: "threads_get_by_server", data: { server_ref: serverRef } }),
+    ({ data }) => {
+      storeThreads(data);
+    }
+  );
+  if (Option.isNone(listed)) return;
+  const listedKeys = new Set(
+    listed.value.data.map((thread) => resourceKey(thread))
+  );
+  const missedChannelIds = new Set(
+    Object.values(getState(threadsAtom).threadByKey)
+      .filter(
+        (thread) =>
+          isThreadOf(thread, serverRef) && !listedKeys.has(resourceKey(thread))
+      )
+      .map((thread) => thread.parent_channel_id)
+  );
+  // First, so that their changes don't have the lists fetched again
+  for (const channelId of missedChannelIds) {
+    if (!isLoaded(serverRef, channelId)) {
+      removeThreadsOf(serverRef, channelId);
+      missedChannelIds.delete(channelId);
+    }
+  }
+  yield* Effect.forEach(
+    missedChannelIds,
+    (channelId) =>
+      Effect.gen(function* () {
+        // Not as an account switched to meanwhile
+        if (accountGeneration !== started) return;
+        yield* loadChannelThreads({
+          host: serverRef.host,
+          id: channelId,
+          server_id: serverRef.id,
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Failed to load a channel's threads", error)
+          )
+        );
+      }),
+    { concurrency: 4, discard: true }
   );
 });
 
@@ -230,7 +256,6 @@ export const updateThread = Effect.fn("Threads.update")(function* (
 function removeThreadState(
   thread: Pick<ServerThread, "host" | "id" | "text_channel_id">
 ): void {
-  changes += 1;
   fetchedForStarters.delete(resourceKey(thread));
   setState(threadsAtom, (state) => ({
     threadByKey: omitRecordKey(state.threadByKey, resourceKey(thread)),
@@ -254,6 +279,8 @@ export function removeThreadsOf(
   serverRef: ServerRef,
   channelId?: ServerChannelId
 ): void {
+  // A list of the server's threads may still have them
+  changes += 1;
   for (const thread of Object.values(getState(threadsAtom).threadByKey)) {
     if (isThreadOf(thread, serverRef, channelId)) removeThreadState(thread);
   }
@@ -303,11 +330,26 @@ export const leaveThread = Effect.fn("Threads.leave")(function* (
  * Keeps threads current with a message, which hosts don't send threads again
  * for: a message in a thread after its latest one is new, a deletion takes
  * one away, and a starter message is its thread's preview.
+ * `isServerOrDm` tells whether its text channel is a DM's or a loaded
+ * server channel's.
  */
-export function noteThreadMessage(message: Message): void {
+export function noteThreadMessage(
+  message: Message,
+  isServerOrDm: boolean
+): void {
   const state = getState(threadsAtom);
-  const thread = findThreadOfTextChannel(state, textChannelRefOf(message));
+  const textChannelRef = textChannelRefOf(message);
+  const thread = findThreadOfTextChannel(state, textChannelRef);
   const started = findThreadOfStarter(state, message.host, message.id);
+  // A list that is loading may predate a message in, or starting, a thread
+  // not loaded yet, so it's fetched again. Before servers load, any message
+  // may be one, which costs a few fetches at most.
+  if (
+    (thread === undefined && !isServerOrDm) ||
+    (started === undefined && message.thread_id !== null)
+  ) {
+    changes += 1;
+  }
   const updated: ServerThread[] = [];
   if (thread !== undefined) {
     if (message.deleted_at !== null) {

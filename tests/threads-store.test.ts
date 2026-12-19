@@ -1,6 +1,8 @@
 import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as AuthStoreModule from "../src/lib/auth-store.ts";
 import type * as ReadPositionsStoreModule from "../src/lib/read-positions-store.ts";
+import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
+import type * as ServersStoreModule from "../src/lib/servers-store.ts";
 import type * as ThreadStateModule from "../src/lib/thread-state.ts";
 import type * as ThreadsStoreModule from "../src/lib/threads-store.ts";
 import assert from "node:assert/strict";
@@ -8,13 +10,20 @@ import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type { Message, ServerThread } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as fixtures from "./fixtures.ts";
+import { controlledSession } from "./session-fixture.ts";
+import type { PendingRequest } from "./session-fixture.ts";
 
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
 let readPositions: typeof ReadPositionsStoreModule;
+let servers: typeof ServersStoreModule;
+let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
 let threadState: typeof ThreadStateModule;
 let threads: typeof ThreadsStoreModule;
+const requests: PendingRequest[] = [];
+const session = controlledSession(requests);
 
 const host = fixtures.host("a.example");
 const ana = fixtures.userRef({ name: "ana", host: "a.example" });
@@ -78,6 +87,12 @@ beforeAll(() =>
     readPositions = yield* Effect.promise(
       () => import("../src/lib/read-positions-store.ts")
     );
+    servers = yield* Effect.promise(
+      () => import("../src/lib/servers-store.ts")
+    );
+    ({ RunelinkSession: sessionTag } = yield* Effect.promise(
+      () => import("../src/lib/runelink-session.ts")
+    ));
     threadState = yield* Effect.promise(
       () => import("../src/lib/thread-state.ts")
     );
@@ -92,6 +107,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  requests.length = 0;
   registry.set(authStore.authAtom, {
     config: { active_account: ana, accounts: [ana] },
     authCache: { accounts: {} },
@@ -108,7 +124,7 @@ beforeEach(() => {
 
 it("messages keep a thread's count, latest message, and preview", () => {
   const newer = message(2, thread.text_channel_id);
-  threads.noteThreadMessage(newer);
+  threads.noteThreadMessage(newer, false);
   assert.equal(stored()?.message_count, 2);
   assert.deepEqual(stored()?.latest_message, {
     id: newer.id,
@@ -116,24 +132,27 @@ it("messages keep a thread's count, latest message, and preview", () => {
   });
   // An edit isn't new
   threads.noteThreadMessage(
-    message(2, thread.text_channel_id, { body: "edited", edited_at: at(3) })
+    message(2, thread.text_channel_id, { body: "edited", edited_at: at(3) }),
+    false
   );
   assert.equal(stored()?.message_count, 2);
   threads.noteThreadMessage(
     message(2, thread.text_channel_id, {
       body: null,
       deleted_at: at(4),
-    })
+    }),
+    false
   );
   assert.equal(stored()?.message_count, 1);
   threads.noteThreadMessage(
-    message(0, parentTextChannelId, { body: "Edited starter" })
+    message(0, parentTextChannelId, { body: "Edited starter" }),
+    true
   );
   assert.equal(stored()?.starter_preview?.body, "Edited starter");
 });
 
 it("a reply that predates a message keeps the later count", () => {
-  threads.noteThreadMessage(message(2, thread.text_channel_id));
+  threads.noteThreadMessage(message(2, thread.text_channel_id), false);
   threads.applyThreadUpsert(thread);
   assert.equal(stored()?.message_count, 2);
 });
@@ -199,7 +218,8 @@ it("removing a thread drops its read position, for good", () => {
 
 it("a deleted starter stays deleted", () => {
   threads.noteThreadMessage(
-    message(0, parentTextChannelId, { body: null, deleted_at: at(2) })
+    message(0, parentTextChannelId, { body: null, deleted_at: at(2) }),
+    true
   );
   // As in a list read before the deletion
   threads.applyThreadUpsert(thread);
@@ -212,3 +232,169 @@ it("leaving a server doesn't keep its threads from loading again", () => {
   threads.applyThreadUpsert(thread);
   assert.equal(stored()?.id, thread.id);
 });
+
+it.effect(
+  "loading a server's threads again lists the channels of those it misses",
+  () =>
+    Effect.gen(function* () {
+      const serverRef = { host, id: thread.server_id };
+      const parent = fixtures.serverChannel({
+        id: thread.parent_channel_id,
+        host,
+        server_id: thread.server_id,
+        kind: "text",
+        text_channel_id: parentTextChannelId,
+        title: "general",
+        description: null,
+        parent_channel_id: null,
+        position: 0,
+        created_at: at(0),
+        updated_at: at(0),
+      });
+      const server = fixtures.server({
+        id: thread.server_id,
+        host,
+        title: "Server",
+        description: null,
+        created_at: at(0),
+        updated_at: at(0),
+      });
+      registry.set(servers.serversAtom, {
+        serverByKey: { [resourceKey(serverRef)]: server },
+        serverWithChannelsByKey: {
+          [resourceKey(serverRef)]: { server, channels: [parent] },
+        },
+      });
+      const archived = { ...thread, archived_at: at(2), updated_at: at(2) };
+      threads.applyThreadUpsert(archived);
+      // In a channel deleted while disconnected
+      const orphan = {
+        ...thread,
+        id: fixtures.threadId(fixtures.uuid(20)),
+        parent_channel_id: fixtures.serverChannelId(fixtures.uuid(21)),
+        text_channel_id: fixtures.textChannelId(fixtures.uuid(22)),
+        starter_message_id: null,
+      };
+      threads.applyThreadUpsert(orphan);
+      // Deleted while disconnected
+      const deleted = {
+        ...thread,
+        id: fixtures.threadId(fixtures.uuid(23)),
+        text_channel_id: fixtures.textChannelId(fixtures.uuid(24)),
+        starter_message_id: null,
+      };
+      threads.applyThreadUpsert(deleted);
+      const loading = yield* Effect.forkScoped(
+        threads.loadServerThreads(serverRef),
+        { startImmediately: true }
+      );
+      requests[0].resolve({ type: "threads_get_by_server", data: [] });
+      yield* Effect.yieldNow;
+      assert.equal(requests[1]?.request.type, "threads_get_by_channel");
+      // Its starter was edited while disconnected
+      const current = {
+        ...archived,
+        starter_preview: { author: null, body: "Edited", deleted_at: null },
+      };
+      requests[1].resolve({ type: "threads_get_by_channel", data: [current] });
+      yield* Fiber.join(loading);
+      assert.equal(stored()?.starter_preview?.body, "Edited");
+      assert.equal(requests.length, 2);
+      assert.equal(
+        resourceKey(orphan) in
+          registry.get(threadState.threadsAtom).threadByKey,
+        false
+      );
+      const isStored = () =>
+        resourceKey(deleted) in
+        registry.get(threadState.threadsAtom).threadByKey;
+      assert.equal(isStored(), false);
+      // Nor do replies from before restore it
+      threads.applyThreadUpsert(deleted);
+      assert.equal(isStored(), false);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "threads deleted from several channels while disconnected are all removed",
+  () =>
+    Effect.gen(function* () {
+      const serverRef = { host, id: thread.server_id };
+      const deleted = Array.from({ length: 4 }, (_, n) => ({
+        ...thread,
+        id: fixtures.threadId(fixtures.uuid(40 + n)),
+        parent_channel_id: fixtures.serverChannelId(fixtures.uuid(50 + n)),
+        text_channel_id: fixtures.textChannelId(fixtures.uuid(60 + n)),
+        starter_message_id: null,
+      }));
+      const server = fixtures.server({
+        id: thread.server_id,
+        host,
+        title: "Server",
+        description: null,
+        created_at: at(0),
+        updated_at: at(0),
+      });
+      const channels = deleted.map((each, n) =>
+        fixtures.serverChannel({
+          id: each.parent_channel_id,
+          host,
+          server_id: thread.server_id,
+          kind: "text",
+          text_channel_id: fixtures.textChannelId(fixtures.uuid(70 + n)),
+          title: `channel ${n}`,
+          description: null,
+          parent_channel_id: null,
+          position: n,
+          created_at: at(0),
+          updated_at: at(0),
+        })
+      );
+      registry.set(servers.serversAtom, {
+        serverByKey: { [resourceKey(serverRef)]: server },
+        serverWithChannelsByKey: {
+          [resourceKey(serverRef)]: { server, channels },
+        },
+      });
+      registry.set(threadState.threadsAtom, threadState.initialThreadsState);
+      for (const each of deleted) threads.applyThreadUpsert(each);
+      const loading = yield* Effect.forkScoped(
+        threads.loadServerThreads(serverRef),
+        { startImmediately: true }
+      );
+      requests[0].resolve({ type: "threads_get_by_server", data: [] });
+      yield* Effect.yieldNow;
+      assert.equal(requests.length, 5);
+      for (const pending of requests.slice(1)) {
+        pending.resolve({ type: "threads_get_by_channel", data: [] });
+      }
+      yield* Fiber.join(loading);
+      assert.equal(requests.length, 5);
+      assert.deepEqual(registry.get(threadState.threadsAtom).threadByKey, {});
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("a message in a thread not loaded yet fetches lists again", () =>
+  Effect.gen(function* () {
+    const other = fixtures.threadId(fixtures.uuid(30));
+    const fetching = yield* Effect.forkScoped(
+      threads.fetchThread({ host, id: other }),
+      { startImmediately: true }
+    );
+    threads.noteThreadMessage(
+      message(5, fixtures.textChannelId(fixtures.uuid(31))),
+      false
+    );
+    requests[0].resolve({
+      type: "threads_get_by_id",
+      data: { ...thread, id: other },
+    });
+    yield* Effect.yieldNow;
+    assert.equal(requests.length, 2);
+    requests[1].resolve({
+      type: "threads_get_by_id",
+      data: { ...thread, id: other },
+    });
+    yield* Fiber.join(fetching);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
