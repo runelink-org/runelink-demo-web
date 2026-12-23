@@ -10,6 +10,7 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import { MessageActionsMenu } from "./MessageActionsMenu";
+import { MessageText } from "./MessageText";
 import { DmMemberActionsMenu } from "@/components/dms/DmMemberList";
 import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
 import { useAtomValue } from "@effect/atom-react";
@@ -331,7 +332,7 @@ function MessageListItemContent({
                   isCompact ? "" : "mt-1"
                 }`}
               >
-                {message.body}
+                <MessageText body={message.body} />
                 {message.edited_at != null && message.edited_at !== "" ? (
                   <span
                     className="ml-2 text-xs text-muted-foreground"

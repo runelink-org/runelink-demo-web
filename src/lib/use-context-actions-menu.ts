@@ -102,11 +102,14 @@ export function useContextActionsMenu(moveThreshold = 10) {
       cancelLongPress();
       openMenuAt(event.clientX, event.clientY);
     },
+    // On capture, since a nested target stops the event
+    onTouchStartCapture: () => {
+      didLongPress.current = false;
+    },
     onTouchStart: (event) => {
       if (!isInsideTarget(event)) return;
       event.stopPropagation();
       cancelLongPress();
-      didLongPress.current = false;
       if (event.touches.length !== 1) return;
       const x = event.touches[0].clientX;
       const y = event.touches[0].clientY;
