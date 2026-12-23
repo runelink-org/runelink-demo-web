@@ -2,6 +2,7 @@ import { serverRefOf } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import { DELETED_USER_NAME } from "@/components/members/member-display";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
+import { MessageText } from "@/components/messages/MessageText";
 import { NavigationLink } from "@/components/NavigationLink";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
@@ -78,7 +79,7 @@ export function ThreadStarterMessage({
           {link}
         </div>
         <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90">
-          {starter.body}
+          <MessageText body={starter.body} />
         </p>
       </div>
     </div>
