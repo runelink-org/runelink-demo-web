@@ -78,9 +78,9 @@ export function ThreadStarterMessage({
           </span>
           {link}
         </div>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90">
+        <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90">
           <MessageText body={starter.body} />
-        </p>
+        </div>
       </div>
     </div>
   );

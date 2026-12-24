@@ -327,7 +327,7 @@ function MessageListItemContent({
                 }}
               />
             ) : (
-              <p
+              <div
                 className={`whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90 ${
                   isCompact ? "" : "mt-1"
                 }`}
@@ -341,7 +341,7 @@ function MessageListItemContent({
                     (edited)
                   </span>
                 ) : null}
-              </p>
+              </div>
             )}
             {channel ? (
               <ThreadStarterCard
