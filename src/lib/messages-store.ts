@@ -35,7 +35,10 @@ import { omitRecordKeys } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { request } from "@/lib/runelink-session";
 import type { RequestFailure, RunelinkSession } from "@/lib/runelink-session";
-import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import {
+  bindStoreToActiveAccount,
+  bindStoreToSocket,
+} from "@/lib/runelink-store-utils";
 import { applyReadPositions } from "@/lib/read-positions-store";
 import { forgetChannelTyping } from "@/lib/typing-store";
 import { cacheMessageAuthors } from "@/lib/users-store";
@@ -103,6 +106,10 @@ type PendingLoads = Map<
 const pendingLatest: PendingLoads = new Map();
 const pendingOlder: PendingLoads = new Map();
 const pendingNewer: PendingLoads = new Map();
+// Text channels whose window reached the newest message when the socket closed,
+// and that message, until their latest messages are fetched again. Any sent
+// since are missing.
+const behind = new Map<ResourceKey<TextChannelId>, MessageId>();
 // Each text channel's messages last in view, and the wait to unload the rest
 // while there is one
 type Unload = {
@@ -312,14 +319,61 @@ export function cancelJumpToMessage(textChannelRef: TextChannelRef): void {
   resumeUnload(textChannelKey);
 }
 
-// Loads a text channel's latest messages once.
+// Fetches the latest messages of a text channel that fell behind after
+// `newest`. If more than a page is missing or this fails, its window ends
+// there, with newer pages to load.
+function catchUp(
+  textChannelRef: TextChannelRef,
+  newest: MessageId
+): Effect.Effect<void, RequestFailure, RunelinkSession> {
+  const textChannelKey = resourceKey(textChannelRef);
+  function endWindow(newerError: string | null) {
+    updateWindow(textChannelKey, (window) =>
+      // Already ends earlier if it was unloaded since
+      window.after === null ? { ...window, after: newest, newerError } : window
+    );
+  }
+  const load = Effect.fn("Messages.catchUp")(
+    function* (_isCurrent: () => boolean, finish: () => boolean) {
+      const page = (yield* request({
+        type: "messages_get_by_text_channel",
+        data: { text_channel_ref: textChannelRef },
+      })).data;
+      if (!finish()) return;
+      behind.delete(textChannelKey);
+      storeMessages(textChannelKey, page.messages);
+      if (
+        page.has_more_before &&
+        !page.messages.some((message) => message.id === newest)
+      ) {
+        endWindow(null);
+      }
+    },
+    (effect, _isCurrent, finish) =>
+      effect.pipe(
+        Effect.onError((cause) =>
+          Effect.sync(() => {
+            if (!finish()) return;
+            behind.delete(textChannelKey);
+            endWindow(failureMessage(cause, "Failed to load newer messages"));
+          })
+        )
+      )
+  );
+  return shareLoad(pendingLatest, textChannelKey, load);
+}
+
+// Loads a text channel's latest messages once, and again after reconnecting.
 export function fetchLatestMessages(
   textChannelRef: TextChannelRef
 ): Effect.Effect<void, RequestFailure, RunelinkSession> {
   const textChannelKey = resourceKey(textChannelRef);
   return Effect.suspend(() => {
     if (textChannelKey in getState(messagesAtom).windowByTextChannelKey) {
-      return Effect.void;
+      const newest = behind.get(textChannelKey);
+      return newest === undefined
+        ? Effect.void
+        : catchUp(textChannelRef, newest);
     }
     const load = Effect.fn("Messages.fetchLatest")(
       function* (isCurrent: () => boolean, finish: () => boolean) {
@@ -553,6 +607,8 @@ export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
     return fail("The linked message has been deleted.");
   }
   dropPageLoads(textChannelKey);
+  pendingLatest.delete(textChannelKey);
+  behind.delete(textChannelKey);
   cancelUnload(textChannelKey);
   cacheMessageAuthors(page.messages);
   const bounds = pageWindow(page);
@@ -671,18 +727,19 @@ export function noteMessageReceived(
 // What opening a text channel loads: its latest messages and the page before
 // them, so that scrolling up starts with messages ready. Hovering a channel
 // loads the same ahead of opening it. Opening again, such as after
-// reconnecting, retries an older page that failed.
+// reconnecting, retries pages that failed.
 export const loadOpenedMessages = Effect.fn("Messages.loadOpened")(function* (
   textChannelRef: TextChannelRef
 ) {
   yield* fetchLatestMessages(textChannelRef);
   const window =
     getState(messagesAtom).windowByTextChannelKey[resourceKey(textChannelRef)];
-  if (
-    window !== undefined &&
-    (window.olderPageCount === 0 || window.olderError !== null)
-  ) {
+  if (window === undefined) return;
+  if (window.olderPageCount === 0 || window.olderError !== null) {
     yield* fetchOlderMessages(textChannelRef);
+  }
+  if (window.newerError !== null) {
+    yield* fetchNewerMessages(textChannelRef);
   }
 });
 
@@ -765,6 +822,7 @@ export function removeTextChannelState(
   // Loads in flight are stale, and loading the channel again starts new ones.
   for (const textChannelKey of textChannelKeys) {
     pendingLatest.delete(textChannelKey);
+    behind.delete(textChannelKey);
     dropPageLoads(textChannelKey);
     cancelUnload(textChannelKey);
   }
@@ -807,7 +865,29 @@ export function resetMessages(): void {
     if (timer !== null) clearTimeout(timer);
   }
   unloads.clear();
+  behind.clear();
   setState(messagesAtom, initialState);
 }
 
 bindStoreToActiveAccount(resetMessages);
+
+bindStoreToSocket(() => {
+  const { messagesByTextChannelKey, windowByTextChannelKey } =
+    getState(messagesAtom);
+  for (const [textChannelKey, window] of Rec.toEntries(
+    windowByTextChannelKey
+  )) {
+    if (window.after !== null || behind.has(textChannelKey)) continue;
+    const newest = messagesByTextChannelKey[textChannelKey]?.at(-1)?.id;
+    if (newest === undefined) {
+      // Empty, so it loads as if for the first time
+      setState(messagesAtom, (state) => ({
+        windowByTextChannelKey: omitRecordKeys(state.windowByTextChannelKey, [
+          textChannelKey,
+        ]),
+      }));
+    } else {
+      behind.set(textChannelKey, newest);
+    }
+  }
+});
