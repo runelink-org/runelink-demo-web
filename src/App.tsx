@@ -561,10 +561,14 @@ export function App() {
       return;
     }
 
-    const membershipsToFetch = missingMembershipServers.filter(
-      (membership) =>
-        !pendingServerDetailsRef.current.has(resourceKey(membership.server))
-    );
+    // A server that failed to load is tried again when it's opened
+    const membershipsToFetch = missingMembershipServers.filter((membership) => {
+      const key = resourceKey(membership.server);
+      return (
+        !pendingServerDetailsRef.current.has(key) &&
+        (key === selectedServerKey || !(key in serverErrorByKey))
+      );
+    });
 
     if (membershipsToFetch.length === 0) {
       return;
@@ -581,7 +585,13 @@ export function App() {
         )
       );
     }
-  }, [activeAccount, connectionStatus, missingMembershipServers]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- A failure must not try the open server again right away.
+  }, [
+    activeAccount,
+    connectionStatus,
+    missingMembershipServers,
+    selectedServerKey,
+  ]);
 
   // Only whether it's loaded, since message authors fill the cache often
   const hasActiveUser =
