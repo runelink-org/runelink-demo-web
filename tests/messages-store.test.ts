@@ -42,6 +42,7 @@ let users: typeof UsersStoreModule;
 let session: RunelinkSessionModule.RunelinkSession["Service"];
 let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
 
+let connection: typeof RunelinkSessionModule.connectionAtom;
 let NotConnectedError: typeof RunelinkSessionModule.NotConnectedError;
 const requests: PendingRequest[] = [];
 const storage = new Map<string, string>();
@@ -74,7 +75,7 @@ beforeAll(() =>
       () => import("../src/lib/runelink-session.ts")
     );
     sessionTag = session$.RunelinkSession;
-    ({ NotConnectedError } = session$);
+    ({ connectionAtom: connection, NotConnectedError } = session$);
     // Requests wait until a test settles them.
     session = controlledSession(requests);
     ({ appAtomRegistry: registry } = yield* Effect.promise(
@@ -1308,4 +1309,52 @@ it.effect(
       yield* Fiber.join(older);
       assert.deepEqual(shownMessages(), [third, fourth, fifth]);
     }).pipe(Effect.provideService(sessionTag, session))
+);
+
+function reconnect() {
+  for (const status of ["reconnecting", "connected"] as const) {
+    registry.update(connection, (state) => ({ ...state, status }));
+  }
+}
+
+it.effect("messages missed while disconnected load on fetching again", () =>
+  Effect.gen(function* () {
+    const [first, second, third, fourth] = [1, 2, 3, 4].map(pagedMessage);
+    const load = Effect.fnUntraced(function* (
+      fetch: ReturnType<typeof fetchMessages>,
+      history: readonly Message[],
+      before: boolean
+    ) {
+      requests.length = 0;
+      const loading = yield* Effect.forkScoped(fetch, {
+        startImmediately: true,
+      });
+      replyPage(requests[0], history, { before, after: false });
+      yield* Fiber.join(loading);
+    });
+    yield* load(fetchMessages(channel), [first], false);
+    reconnect();
+    yield* load(fetchMessages(channel), [second, first], false);
+    assert.deepEqual(shownMessages(), [first, second]);
+
+    // More than a page is missing, so the newer pages fill the gap
+    reconnect();
+    yield* load(fetchMessages(channel), [fourth], true);
+    assert.deepEqual(shownMessages(), [first, second]);
+    yield* load(messages.fetchNewerMessages(channelRef), [fourth, third], true);
+    assert.deepEqual(shownMessages(), [first, second, third, fourth]);
+
+    // Failing shows an error where the newer messages would be
+    reconnect();
+    requests.length = 0;
+    const failing = yield* Effect.forkScoped(
+      Effect.ignore(fetchMessages(channel)),
+      { startImmediately: true }
+    );
+    requests[0].reject(new NotConnectedError());
+    yield* Fiber.join(failing);
+    const window = getMessageState().windowByTextChannelKey[channelKey];
+    assert.equal(window.after, fourth.id);
+    assert.notEqual(window.newerError, null);
+  }).pipe(Effect.provideService(sessionTag, session))
 );
