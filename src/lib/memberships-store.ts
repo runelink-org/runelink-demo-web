@@ -10,7 +10,9 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { setState, stateAtom } from "@/lib/atom-registry";
+import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { debugRunelink } from "@/lib/runelink-debug";
 import {
   removeMember,
@@ -21,7 +23,7 @@ import {
   upsertMember,
   upsertMembership as upsertMembershipEntry,
 } from "@/lib/membership-utils";
-import { request } from "@/lib/runelink-session";
+import { request, SessionChangedError } from "@/lib/runelink-session";
 import {
   bindStoreToActiveAccount,
   membershipKey,
@@ -44,6 +46,16 @@ const initialState: MembershipsState = {
 
 export const membershipsAtom = stateAtom(initialState);
 
+// Changes with each account, so loads started for one are dropped
+let accountGeneration = 0;
+// Counts the memberships that changed, so that a list whose reply may predate
+// one is fetched again
+let changes = 0;
+
+export function noteMembershipChanged(): void {
+  changes += 1;
+}
+
 function setServerLoading(
   serverKey: ResourceKey<ServerId>,
   isLoading: boolean
@@ -58,58 +70,70 @@ function setServerLoading(
 
 export const fetchMembershipsByUser = Effect.fn("Memberships.fetchByUser")(
   function* (userRef: UserRef) {
-    const reply = yield* request({
-      type: "memberships_get_by_user",
-      data: { user_ref: userRef },
-    });
-
-    setState(membershipsAtom, (state) => ({
-      membershipsByUserRefKey: {
-        ...state.membershipsByUserRefKey,
-        [userRefKey(userRef)]: sortMemberships(reply.data),
-      },
-    }));
+    const started = accountGeneration;
+    const reply = yield* fetchUntilCurrent(
+      () => changes,
+      () => accountGeneration !== started,
+      request({
+        type: "memberships_get_by_user",
+        data: { user_ref: userRef },
+      }),
+      ({ data }) => {
+        setState(membershipsAtom, (state) => ({
+          membershipsByUserRefKey: {
+            ...state.membershipsByUserRefKey,
+            [userRefKey(userRef)]: sortMemberships(data),
+          },
+        }));
+      }
+    );
+    if (Option.isNone(reply)) return yield* new SessionChangedError();
+    const { data } = reply.value;
 
     debugRunelink("fetched memberships by user", {
       userRef,
-      servers: reply.data.map((membership) => resourceKey(membership.server)),
+      servers: data.map((membership) => resourceKey(membership.server)),
     });
 
-    return reply.data;
+    return data;
   }
 );
 
 export const fetchMembersByServer = Effect.fn("Memberships.fetchMembers")(
   function* (serverRef: ServerRef) {
     const serverKey = resourceKey(serverRef);
+    const started = accountGeneration;
     setServerLoading(serverKey, true);
-    const reply = yield* request({
-      type: "memberships_get_members_by_server",
-      data: { server_ref: serverRef },
-    }).pipe(
+    yield* fetchUntilCurrent(
+      () => changes,
+      () => accountGeneration !== started,
+      request({
+        type: "memberships_get_members_by_server",
+        data: { server_ref: serverRef },
+      }),
+      ({ data }) => {
+        setState(membershipsAtom, (state) => ({
+          membersByServerKey: {
+            ...state.membersByServerKey,
+            [serverKey]: data,
+          },
+          hasFetchedMembersByServerKey: {
+            ...state.hasFetchedMembersByServerKey,
+            [serverKey]: true,
+          },
+          isLoadingByServerKey: {
+            ...state.isLoadingByServerKey,
+            [serverKey]: false,
+          },
+        }));
+      }
+    ).pipe(
       Effect.onError(() =>
         Effect.sync(() => {
           setServerLoading(serverKey, false);
         })
       )
     );
-
-    setState(membershipsAtom, (state) => ({
-      membersByServerKey: {
-        ...state.membersByServerKey,
-        [serverKey]: reply.data,
-      },
-      hasFetchedMembersByServerKey: {
-        ...state.hasFetchedMembersByServerKey,
-        [serverKey]: true,
-      },
-      isLoadingByServerKey: {
-        ...state.isLoadingByServerKey,
-        [serverKey]: false,
-      },
-    }));
-
-    return reply.data;
   }
 );
 
@@ -198,5 +222,6 @@ export const deleteMembership = Effect.fn("Memberships.delete")(function* (
 });
 
 bindStoreToActiveAccount(() => {
+  accountGeneration += 1;
   setState(membershipsAtom, initialState);
 });

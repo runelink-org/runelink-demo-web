@@ -6,6 +6,7 @@ import type * as DmChannelsStoreModule from "../src/lib/dm-channels-store.ts";
 import type * as MembershipsStoreModule from "../src/lib/memberships-store.ts";
 import type * as MessagesStoreModule from "../src/lib/messages-store.ts";
 import type * as MessageSoundModule from "../src/lib/message-sound.ts";
+import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as ServersStoreModule from "../src/lib/servers-store.ts";
 import type * as TypingStoreModule from "../src/lib/typing-store.ts";
@@ -21,7 +22,10 @@ import type {
   ServerChannel,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as fixtures from "./fixtures.ts";
+import { controlledSession } from "./session-fixture.ts";
+import type { PendingRequest } from "./session-fixture.ts";
 
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
@@ -33,6 +37,7 @@ let messages: typeof MessagesStoreModule;
 let messageSound: typeof MessageSoundModule;
 let updates: typeof RunelinkUpdatesModule;
 let servers: typeof ServersStoreModule;
+let session: typeof RunelinkSessionModule;
 let typing: typeof TypingStoreModule;
 let users: typeof UsersStoreModule;
 
@@ -146,6 +151,9 @@ beforeAll(() =>
     );
     servers = yield* Effect.promise(
       () => import("../src/lib/servers-store.ts")
+    );
+    session = yield* Effect.promise(
+      () => import("../src/lib/runelink-session.ts")
     );
     composer = yield* Effect.promise(
       () => import("../src/lib/message-composer-store.ts")
@@ -426,3 +434,65 @@ it("a message's copy of the active account never stands in for its profile", () 
     "bob@a.example",
   ]);
 });
+
+it.effect("lists that may predate an update are fetched again", () =>
+  Effect.gen(function* () {
+    const requests: PendingRequest[] = [];
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, RunelinkSessionModule.RunelinkSession>
+    ) =>
+      effect.pipe(
+        Effect.provideService(
+          session.RunelinkSession,
+          controlledSession(requests)
+        ),
+        Effect.forkScoped({ startImmediately: true })
+      );
+    const serverRef = { host: a, id: serverId };
+    registry.set(servers.serversAtom, {
+      serverByKey: {},
+      serverWithChannelsByKey: {},
+    });
+
+    const channelsLoad = yield* run(servers.fetchServerWithChannels(serverRef));
+    updates.handleRunelinkUpdate({
+      type: "channel_upserted",
+      data: channel(a),
+    });
+    const listChannels = (list: ServerChannel[]) => ({
+      type: "servers_get_with_channels" as const,
+      data: { server: server(a), channels: list },
+    });
+    requests[0].resolve(listChannels([]));
+    yield* Effect.yieldNow;
+    requests[1].resolve(listChannels([channel(a)]));
+    yield* Fiber.join(channelsLoad);
+    assert.deepEqual(
+      registry.get(servers.serversAtom).serverWithChannelsByKey[serverKey(a)]
+        ?.channels,
+      [channel(a)]
+    );
+
+    const membersLoad = yield* run(memberships.fetchMembersByServer(serverRef));
+    updates.handleRunelinkUpdate({
+      type: "membership_deleted",
+      data: { server_ref: serverRef, user_ref: bob },
+    });
+    requests[2].resolve({
+      type: "memberships_get_members_by_server",
+      data: [bobMember],
+    });
+    yield* Effect.yieldNow;
+    requests[3].resolve({
+      type: "memberships_get_members_by_server",
+      data: [],
+    });
+    yield* Fiber.join(membersLoad);
+    assert.deepEqual(
+      registry.get(memberships.membershipsAtom).membersByServerKey[
+        serverKey(a)
+      ],
+      []
+    );
+  })
+);
