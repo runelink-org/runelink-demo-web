@@ -25,13 +25,18 @@ const linkify = new LinkifyIt({
   tlds: TLDS.split(" "),
 });
 
-// Bounds how many links one message can render
+// Bounds how much one message can render
 const MAX_BODY_LENGTH = 20_000;
 const MAX_HREF_LENGTH = 4096;
 const DIRECTIONAL_OVERRIDES = /[\u202C-\u202E]/u;
 const BOX_DRAWING_AND_SHAPES = /[\u2500-\u25FF]/u;
 const EMOJI =
   /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}](?:\p{Emoji_Modifier}|\u200D|\uFE0F|[\u{E0020}-\u{E007F}])*|[#*\d]\uFE0F?\u20E3/gu;
+
+// Markdown that keeps linkify-it from finding a link: marks before it, and marks
+// right after its host, since a path may contain them
+const MARKS_AROUND_LINKS =
+  /(?<=(?:^|\s)[("]?)(?:[*_]|~~|\|\|)+(?=\S)|(?<=(?:^|\s)[("]?(?:[*_]|~~|\|\|)*(?:https?:\/\/)?[\p{L}\p{N}.:-]{1,255})(?:[*_]|~~|\|\|)+(?=[!"),.:;?]*(?:\s|$))/gimu;
 
 const parseUrl = Option.liftThrowable((url: string) => new URL(url));
 
@@ -41,6 +46,10 @@ export type MessageSegment = {
   text: string;
   href?: string;
 };
+
+function blank(match: string): string {
+  return " ".repeat(match.length);
+}
 
 function isPunycode(label: string): boolean {
   return label.startsWith("xn--");
@@ -63,17 +72,30 @@ function isSuspicious(href: string): boolean {
   );
 }
 
+/** Whether a body is short enough, and safe, to show as more than its text. */
+export function canFormat(body: string): boolean {
+  return body.length <= MAX_BODY_LENGTH && !DIRECTIONAL_OVERRIDES.test(body);
+}
+
+/** Whether text seems to be a link itself, however it hides that. */
+export function looksLikeLink(text: string): boolean {
+  return linkify.test(
+    text
+      .normalize("NFKC")
+      .replaceAll(EMOJI, blank)
+      .replaceAll(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
+  );
+}
+
 /**
  * Splits a message's body into its links and the text around them, based on
  * Signal's rules for what links.
  */
 export function splitMessageLinks(body: string): MessageSegment[] {
-  if (body.length > MAX_BODY_LENGTH || DIRECTIONAL_OVERRIDES.test(body)) {
-    return [{ start: 0, text: body }];
-  }
+  if (!canFormat(body)) return [{ start: 0, text: body }];
   // Emoji end links. Blanks of the same length keep the matches' positions.
   const matches = linkify.match(
-    body.replaceAll(EMOJI, (emoji) => " ".repeat(emoji.length))
+    body.replaceAll(EMOJI, blank).replaceAll(MARKS_AROUND_LINKS, blank)
   );
   const segments: MessageSegment[] = [];
   let end = 0;
