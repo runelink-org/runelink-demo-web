@@ -32,7 +32,6 @@ import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 type DmActionsMenuProps = {
   contextMenu?: ReturnType<typeof useContextActionsMenu>;
   dmChannel: DmChannel;
-  // From `dmChannelDisplay`
   name: string;
   className?: string;
   forceVisible?: boolean;

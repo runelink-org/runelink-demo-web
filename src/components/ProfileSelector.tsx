@@ -4,20 +4,27 @@ import {
   LoaderCircle,
   LogOut,
   MoreHorizontal,
+  Pencil,
   Plus,
   Trash2,
   TriangleAlert,
   UserCircle2,
   X,
 } from "lucide-react";
-import type { UserRef } from "@runelink/sdk";
+import type { User, UserRef } from "@runelink/sdk";
+import * as Effect from "effect/Effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
-import { PRESENCE_STATUS_DISPLAY } from "@/components/members/member-display";
+import {
+  initials,
+  PRESENCE_STATUS_DISPLAY,
+} from "@/components/members/member-display";
+import { UserLabel } from "@/components/members/UserLabel";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
 import { PresenceStatusSubmenu } from "@/components/PresenceStatusSubmenu";
+import { TextInputDialog } from "@/components/TextInputDialog";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +49,8 @@ import {
   selectAccount as openAccount,
 } from "@/lib/auth-store";
 import { connectionAtom } from "@/lib/runelink-session";
+import { userRefKey } from "@/lib/runelink-store-utils";
+import { updateDisplayName, usersAtom } from "@/lib/users-store";
 import { cn } from "@/lib/utils";
 
 type ProfileSelectorProps = {
@@ -73,6 +82,10 @@ export function ProfileSelector({
     (state) => state.authCache.accounts
   );
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
+  const activeUser = useAtomValue(usersAtom, (state) =>
+    activeAccount ? state.userByRefKey[userRefKey(activeAccount)] : undefined
+  );
+  const [userEditing, setUserEditing] = useState<User | null>(null);
   const activeAuth = useAtomValue(authAtom, getActiveAccountAuth);
   const connectionStatus = useAtomValue(
     connectionAtom,
@@ -161,7 +174,6 @@ export function ProfileSelector({
       setAccountPendingDelete(account);
     }
   }
-  const triggerLabel = activeAccount?.name.slice(0, 2).toUpperCase() ?? "AC";
 
   return (
     <>
@@ -184,7 +196,9 @@ export function ProfileSelector({
           }
         >
           {activeAccount ? (
-            <span className="text-sm font-semibold">{triggerLabel}</span>
+            <span className="text-sm font-semibold">
+              {initials(activeUser?.display_name ?? activeAccount.name)}
+            </span>
           ) : (
             <UserCircle2 className="size-7" />
           )}
@@ -207,9 +221,11 @@ export function ProfileSelector({
         >
           <DropdownMenuGroup>
             <DropdownMenuLabel>
-              {activeAccount
-                ? `${activeAccount.name}@${activeAccount.host}`
-                : "Accounts"}
+              {activeAccount ? (
+                <UserLabel userRef={activeAccount} />
+              ) : (
+                "Accounts"
+              )}
             </DropdownMenuLabel>
 
             {activeAccount ? (
@@ -239,6 +255,16 @@ export function ProfileSelector({
             ) : null}
 
             <PresenceStatusSubmenu />
+            {activeUser ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  setUserEditing(activeUser);
+                }}
+              >
+                <Pencil />
+                Edit Display Name
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuGroup>
 
           <DropdownMenuSeparator />
@@ -310,6 +336,25 @@ export function ProfileSelector({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {userEditing ? (
+        <TextInputDialog
+          onClose={() => {
+            setUserEditing(null);
+          }}
+          title="Edit Display Name"
+          label="Display Name"
+          initialValue={userEditing.display_name ?? ""}
+          placeholder={userEditing.name}
+          submitLabel="Save"
+          pendingLabel="Saving..."
+          onSubmit={(value) =>
+            updateDisplayName(
+              userEditing,
+              value.trim() === "" ? null : value
+            ).pipe(Effect.as(null))
+          }
+        />
+      ) : null}
       <DeleteAccountDialog
         account={accountPendingDelete}
         onOpenChange={(open) => {

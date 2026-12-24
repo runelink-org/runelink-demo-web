@@ -47,10 +47,10 @@ function group(title?: string) {
 
 it("one-to-one DMs are named for the other user, and groups for their title", () => {
   const dm = oneToOne(1, "localhost", "2026-11-30T12:00:00Z", [ana, ben]);
-  assert.equal(dmChannelName(dm, ana), "ben");
-  assert.equal(dmChannelName(dm, ben), "ana");
-  assert.equal(dmChannelName(group(), ana), "Group DM");
-  assert.equal(dmChannelName(group("Plans"), ana), "Plans");
+  assert.equal(dmChannelName(dm, ana, {}), "ben");
+  assert.equal(dmChannelName(dm, ben, {}), "ana");
+  assert.equal(dmChannelName(group(), ana, {}), "Group DM");
+  assert.equal(dmChannelName(group("Plans"), ana, {}), "Plans");
 });
 
 it("untitled groups are named for their other members, admins first and then by name, or for the account alone", () => {
@@ -75,16 +75,16 @@ it("untitled groups are named for their other members, admins first and then by 
     member(dan, "admin"),
     member(cy, "member"),
   ];
-  assert.equal(dmChannelName(group(), ana, members), "dan, ben, Cy");
+  assert.equal(dmChannelName(group(), ana, {}, members), "dan, ben, Cy");
   assert.equal(
-    dmChannelName(group(), ana, [member(ana, "admin")]),
+    dmChannelName(group(), ana, {}, [member(ana, "admin")]),
     "ana's Group"
   );
-  assert.equal(dmChannelName(group("Plans"), ana, members), "Plans");
-  assert.equal(dmChannelName(group("  "), ana, members), "dan, ben, Cy");
+  assert.equal(dmChannelName(group("Plans"), ana, {}, members), "Plans");
+  assert.equal(dmChannelName(group("  "), ana, {}, members), "dan, ben, Cy");
   // The avatar shows the first two other members
   assert.deepEqual(
-    dmChannelDisplay(group("Plans"), ana, members).avatarUsers.map(
+    dmChannelDisplay(group("Plans"), ana, {}, members).avatarUsers.map(
       (user) => user.name
     ),
     ["dan", "ben"]

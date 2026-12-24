@@ -9,9 +9,11 @@ import {
 } from "@/components/members/member-display";
 import { PresenceBadge, UserAvatar } from "@/components/members/UserAvatar";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
+import { UserLabel } from "@/components/members/UserLabel";
 import { memberNameOrder } from "@/lib/membership-utils";
 import { presenceAtom, selectPresenceStatus } from "@/lib/presence-store";
 import { connectionAtom } from "@/lib/runelink-session";
+import { usersAtom } from "@/lib/users-store";
 import { cn } from "@/lib/utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
@@ -59,15 +61,13 @@ function MemberListItem<M extends Member>({
           className="bg-background group-hover:bg-muted"
         />
       </div>
-      <p
+      <UserLabel
+        userRef={member.user}
         className={cn(
-          "min-w-0 flex-1 truncate text-sm font-medium",
           ROLE_TEXT_CLASS_NAMES[member.role],
           isOffline && "opacity-50"
         )}
-      >
-        {member.user.name}
-      </p>
+      />
       {renderActions(member, contextMenu)}
     </li>
   );
@@ -85,8 +85,9 @@ export function MemberList<M extends Member>({
     connectionAtom,
     (state) => state.connectedAccount
   );
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
   const sections = useMemo(() => {
-    const sorted = Arr.sort(members, memberNameOrder);
+    const sorted = Arr.sort(members, memberNameOrder(userByRefKey));
     const isOffline = (member: M) => {
       const status = selectPresenceStatus(
         presence,
@@ -105,7 +106,7 @@ export function MemberList<M extends Member>({
       })),
       { key: "offline", label: "Offline", members: sorted.filter(isOffline) },
     ].filter((section) => section.members.length > 0);
-  }, [members, presence, connectedAccount]);
+  }, [members, presence, connectedAccount, userByRefKey]);
 
   if ((error != null && error !== "") || isLoading || members.length === 0) {
     return (

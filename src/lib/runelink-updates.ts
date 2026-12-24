@@ -91,7 +91,9 @@ import { noteChannelChanged, serversAtom } from "@/lib/servers-store";
 import {
   applyUserUpsert,
   cacheMessageAuthors,
+  cacheUsers,
   markUserDeleted,
+  usersAtom,
 } from "@/lib/users-store";
 
 // Set by the app, so the stores that use this module never import UI code.
@@ -216,13 +218,14 @@ function handleDmMembershipDeleted(
     !isDeletingAccount(userRef)
   ) {
     notify?.(
-      `You're no longer in ${dmChannelName(membership.dm_channel, userRef, members)}.`
+      `You're no longer in ${dmChannelName(membership.dm_channel, userRef, getState(usersAtom).userByRefKey, members)}.`
     );
   }
 }
 
 function handleMembershipUpsert(membership: FullServerMembership): void {
   noteMembershipChanged();
+  cacheUsers([membership.user]);
   const state = getState(membershipsAtom);
   const userKey = userRefKey(membership.user);
   const serverKey = resourceKey(membership.server);

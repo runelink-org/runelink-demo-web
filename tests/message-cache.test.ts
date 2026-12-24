@@ -162,6 +162,7 @@ it("a reply keeps its host's word that the original's author is deleted", () => 
   const author = {
     name: "alice",
     host: fixtures.host("localhost"),
+    display_name: null,
     role: "user" as const,
     created_at: "2026-10-19T11:00:00Z",
     updated_at: "2026-10-19T11:00:00Z",

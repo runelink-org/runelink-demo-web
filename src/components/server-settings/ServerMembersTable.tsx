@@ -1,6 +1,8 @@
 import type { ServerMember, ServerRef } from "@runelink/sdk";
 import { Badge } from "@/components/ui/badge";
 import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
+import { UserAvatar } from "@/components/members/UserAvatar";
+import { UserLabel } from "@/components/members/UserLabel";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import {
   PRESENCE_STATUS_DISPLAY,
@@ -40,7 +42,6 @@ function ServerMemberTableRow({
   const contextMenu = useContextActionsMenu();
   const status = PRESENCE_STATUS_DISPLAY[usePresenceStatus(member.user)];
 
-  const initials = member.user.name.slice(0, 2).toUpperCase();
   const isActiveAccount =
     activeAccount?.name === member.user.name &&
     activeAccount.host === member.user.host;
@@ -49,20 +50,12 @@ function ServerMemberTableRow({
     <TableRow {...contextMenu.targetProps} className="group">
       <TableCell>
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-10 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-medium text-foreground">
-              {member.user.name}
-              {isActiveAccount ? (
-                <span className="text-blue-600 dark:text-blue-300"> (you)</span>
-              ) : null}
-            </p>
-            <p className="text-muted-foreground truncate text-xs">
-              @{member.user.host}
-            </p>
-          </div>
+          <UserAvatar userRef={member.user} className="size-10" />
+          <UserLabel userRef={member.user}>
+            {isActiveAccount ? (
+              <span className="text-blue-600 dark:text-blue-300"> (you)</span>
+            ) : null}
+          </UserLabel>
         </div>
       </TableCell>
       <TableCell>

@@ -1,12 +1,16 @@
 import type { UserRef } from "@runelink/sdk";
 import { UserRound } from "lucide-react";
-import { PRESENCE_STATUS_DISPLAY } from "@/components/members/member-display";
+import {
+  initials,
+  PRESENCE_STATUS_DISPLAY,
+} from "@/components/members/member-display";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useUserName } from "@/lib/use-user-name";
 import { cn } from "@/lib/utils";
 
 type UserAvatarProps = {
@@ -23,7 +27,7 @@ export function UserAvatar({ userRef, className }: UserAvatarProps) {
         className
       )}
     >
-      {userRef.name.slice(0, 2).toUpperCase()}
+      {initials(useUserName(userRef))}
     </div>
   );
 }

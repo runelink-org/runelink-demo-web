@@ -5,6 +5,7 @@ import { sameUserRef } from "@/lib/account-storage";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import { cn } from "@/lib/utils";
 import { typingAtom } from "@/lib/typing-store";
+import { userName, usersAtom } from "@/lib/users-store";
 
 type TypingIndicatorProps = {
   textChannelRef: TextChannelRef;
@@ -65,12 +66,13 @@ function TypingDots() {
 const listFormat = new Intl.ListFormat("en");
 
 function TypingText({ userRefs }: { userRefs: readonly UserRef[] }) {
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
   if (userRefs.length > 3) return "Several people are typing…";
   const verb = userRefs.length === 1 ? "is" : "are";
   // The list's names, in the order its parts name them
   const named = userRefs.values();
   const parts = listFormat.formatToParts(
-    userRefs.map((userRef) => userRef.name)
+    userRefs.map((userRef) => userName(userByRefKey, userRef))
   );
   return (
     <>
@@ -78,12 +80,12 @@ function TypingText({ userRefs }: { userRefs: readonly UserRef[] }) {
         if (part.type === "literal") return part.value;
         const userRef = named.next().value;
         return (
-          <span
+          <bdi
             key={userRef === undefined ? part.value : userRefKey(userRef)}
             className="font-semibold text-foreground"
           >
             {part.value}
-          </span>
+          </bdi>
         );
       })}{" "}
       {verb} typing…

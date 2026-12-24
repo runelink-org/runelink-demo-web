@@ -12,6 +12,7 @@ import { useContext, useState } from "react";
 import { toast } from "sonner";
 import * as Effect from "effect/Effect";
 import { IdIcon } from "@/components/icons/IdIcon";
+import { UserLabel } from "@/components/members/UserLabel";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,17 +26,20 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAtomValue } from "@effect/atom-react";
-import { sameUserRef } from "@/lib/account-storage";
+import { accountStorageKey, sameUserRef } from "@/lib/account-storage";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { OpenDmContext } from "@/lib/open-dm-context";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
 import { toastFailure } from "@/lib/toast-failure";
+import { useUserName } from "@/lib/use-user-name";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 // How the menu words a member's role and removal where they are
@@ -96,6 +100,7 @@ export function MemberActionsMenu({
   onRemove: () => RequestEffect<void>;
 }) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
+  const name = useUserName(userRef);
   const openDm = useContext(OpenDmContext);
   const [isConfirmingSelfDemotion, setIsConfirmingSelfDemotion] =
     useState(false);
@@ -106,7 +111,7 @@ export function MemberActionsMenu({
   const isActiveAccount = sameUserRef(activeAccount, userRef);
   const canModerate = canModerateMembers && role !== undefined;
   const isSelfDemotion = isActiveAccount && role === "admin";
-  const userId = `${userRef.name}@${userRef.host}`;
+  const userId = accountStorageKey(userRef);
 
   async function handleChangeRole(nextRole: ServerRole) {
     setIsUpdatingRole(true);
@@ -116,16 +121,16 @@ export function MemberActionsMenu({
           onSuccess: () => {
             toast.success(
               nextRole === "admin"
-                ? `Promoted ${userRef.name} to ${adminNoun}.`
-                : `Removed ${adminNoun} from ${userRef.name}.`
+                ? `Promoted ${name} to ${adminNoun}.`
+                : `Removed ${adminNoun} from ${name}.`
             );
             setIsConfirmingSelfDemotion(false);
           },
           onFailure: (failure) =>
             toastFailure(
               nextRole === "admin"
-                ? `Couldn't promote ${userRef.name} to ${adminNoun}`
-                : `Couldn't remove ${adminNoun} from ${userRef.name}`,
+                ? `Couldn't promote ${name} to ${adminNoun}`
+                : `Couldn't remove ${adminNoun} from ${name}`,
               failure
             ),
         })
@@ -139,9 +144,8 @@ export function MemberActionsMenu({
     void runPromise(
       onRemove().pipe(
         Effect.match({
-          onSuccess: () => toast.success(removed(userRef.name)),
-          onFailure: (failure) =>
-            toastFailure(removeFailed(userRef.name), failure),
+          onSuccess: () => toast.success(removed(name)),
+          onFailure: (failure) => toastFailure(removeFailed(name), failure),
         })
       )
     );
@@ -156,7 +160,7 @@ export function MemberActionsMenu({
               <button
                 type="button"
                 className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                aria-label={`Open ${userRef.name} menu`}
+                aria-label={`Open ${name} menu`}
               />
             }
           >
@@ -170,6 +174,11 @@ export function MemberActionsMenu({
           sideOffset={contextMenu?.anchor ? 0 : 8}
           className="w-60"
         >
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="px-3 py-2">
+              <UserLabel userRef={userRef} />
+            </DropdownMenuLabel>
+          </DropdownMenuGroup>
           {openDm && canMessage && !isActiveAccount ? (
             <DropdownMenuItem
               className="cursor-pointer gap-3 rounded-xl px-3 py-2"

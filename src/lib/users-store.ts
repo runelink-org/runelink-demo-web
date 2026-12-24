@@ -4,7 +4,10 @@ import { sameUserRef } from "@/lib/account-storage";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { omitRecordKey } from "@/lib/record";
-import { compareResourceVersions } from "@/lib/resource-version";
+import {
+  compareResourceVersions,
+  newestResource,
+} from "@/lib/resource-version";
 import { request } from "@/lib/runelink-session";
 import {
   bindStoreToActiveAccount,
@@ -34,58 +37,72 @@ export const usersAtom = stateAtom(initialState);
 
 // Whether an author's account was deleted after this time
 function isDeletedSince(
-  state: UsersState,
+  deletedUntilByRefKey: UsersState["deletedUntilByRefKey"],
   author: UserRef | null,
   time: string
 ): boolean {
-  const deletedUntil = author && state.deletedUntilByRefKey[userRefKey(author)];
+  const deletedUntil = author && deletedUntilByRefKey[userRefKey(author)];
   return deletedUntil != null && Date.parse(time) < deletedUntil;
 }
 
-function isByDeletedUser(state: UsersState, message: Message): boolean {
-  return isDeletedSince(state, message.author, message.created_at);
+/**
+ * The name shown for a user: their display name, or their username without
+ * one. The cache has the current names of the users that others embed.
+ */
+export function userName(
+  userByRefKey: UsersState["userByRefKey"],
+  user: UserRef & { readonly display_name?: string | null }
+): string {
+  return (userByRefKey[userRefKey(user)] ?? user).display_name ?? user.name;
 }
 
 /**
- * Caches messages' authors, unless outdated. The active account's profile
- * comes only from its home host, since a peer host's copy has the user role.
- * Peer hosts' copies may also have their own versions, which is harmless
- * while message authors only show names.
+ * Caches users that others embed, such as members, unless outdated. The
+ * active account's profile comes only from its home host, since a peer host's
+ * copy has the user role.
  */
-export function cacheMessageAuthors(messages: readonly Message[]): void {
-  const state = getState(usersAtom);
+export function cacheUsers(users: readonly User[]): void {
+  const { userByRefKey } = getState(usersAtom);
   const activeAccount = authAtom.pipe(getState, getActiveAccount);
-  const authors = new Map<string, User>();
-  for (const message of messages) {
-    if (!message.author || isByDeletedUser(state, message)) continue;
-    const key = userRefKey(message.author);
-    const cached = authors.get(key) ?? state.userByRefKey[key];
+  const newer = new Map<string, User>();
+  for (const user of users) {
+    const key = userRefKey(user);
+    const cached = newer.get(key) ?? userByRefKey[key];
     if (
-      !sameUserRef(activeAccount, message.author) &&
-      (cached === undefined ||
-        compareResourceVersions(message.author, cached) > 0)
+      !sameUserRef(activeAccount, user) &&
+      (cached === undefined || compareResourceVersions(user, cached) > 0)
     ) {
-      authors.set(key, message.author);
+      newer.set(key, user);
     }
   }
-  if (authors.size === 0) return;
+  if (newer.size === 0) return;
 
-  setState(usersAtom, (currentState) => ({
-    userByRefKey: {
-      ...currentState.userByRefKey,
-      ...Object.fromEntries(authors),
-    },
-  }));
+  setState(usersAtom, {
+    userByRefKey: { ...userByRefKey, ...Object.fromEntries(newer) },
+  });
+}
+
+/** Caches the authors of messages and of the originals they reply to. */
+export function cacheMessageAuthors(messages: readonly Message[]): void {
+  const { deletedUntilByRefKey } = getState(usersAtom);
+  cacheUsers(
+    messages.flatMap(({ author, reply_preview, created_at }) =>
+      [author, reply_preview?.author ?? null].flatMap((user) =>
+        user === null || isDeletedSince(deletedUntilByRefKey, user, created_at)
+          ? []
+          : [user]
+      )
+    )
+  );
 }
 
 export function applyUserUpsert(user: User): void {
   const key = userRefKey(user);
-  if (!(key in getState(usersAtom).userByRefKey)) {
-    return;
-  }
-
-  setState(usersAtom, (currentState) => ({
-    userByRefKey: { ...currentState.userByRefKey, [key]: user },
+  setState(usersAtom, ({ userByRefKey }) => ({
+    userByRefKey: {
+      ...userByRefKey,
+      [key]: newestResource(user, userByRefKey[key]),
+    },
   }));
 }
 
@@ -100,9 +117,9 @@ export function markUserDeleted(userRef: UserRef): void {
   }));
 }
 
-/** The messages with their authors as currently known. */
-export function withCurrentAuthors(
-  state: UsersState,
+/** The messages without the authors that were deleted since they loaded. */
+export function withoutDeletedAuthors(
+  deletedUntilByRefKey: UsersState["deletedUntilByRefKey"],
   messages: readonly Message[]
 ): readonly Message[] {
   let changed = false;
@@ -111,25 +128,17 @@ export function withCurrentAuthors(
     const preview = original.reply_preview;
     const message =
       preview !== null &&
-      isDeletedSince(state, preview.author, original.created_at)
+      isDeletedSince(deletedUntilByRefKey, preview.author, original.created_at)
         ? { ...original, reply_preview: { ...preview, author: null } }
         : original;
     if (message !== original) changed = true;
-    if (message.author === null) return message;
-    if (isByDeletedUser(state, message)) {
-      changed = true;
-      return { ...message, author: null };
-    }
-    const cached = state.userByRefKey[userRefKey(message.author)];
-    // Another copy of the same version would only change its identity
     if (
-      cached === undefined ||
-      cached.updated_at === message.author.updated_at
+      !isDeletedSince(deletedUntilByRefKey, message.author, message.created_at)
     ) {
       return message;
     }
     changed = true;
-    return { ...message, author: cached };
+    return { ...message, author: null };
   });
   // The same array while nothing changed, so rendering can skip it
   return changed ? updated : messages;
@@ -143,15 +152,23 @@ export const fetchUserByRef = Effect.fn("Users.fetchByRef")(function* (
     data: { user_ref: userRef },
   });
 
-  setState(usersAtom, (state) => ({
-    userByRefKey: {
-      ...state.userByRefKey,
-      [userRefKey(reply.data)]: reply.data,
-    },
-  }));
-
+  applyUserUpsert(reply.data);
   return reply.data;
 });
+
+/** Changes the account's display name, or clears it with null. */
+export const updateDisplayName = Effect.fn("Users.updateDisplayName")(
+  function* (userRef: UserRef, displayName: string | null) {
+    const reply = yield* request({
+      type: "users_update",
+      data: {
+        user_ref: userRef,
+        user_update: { display_name: displayName },
+      },
+    });
+    applyUserUpsert(reply.data);
+  }
+);
 
 /** Which of the users don't exist, such as after a DM couldn't find one. */
 export const findMissingUsers = Effect.fn("Users.findMissing")(function* (

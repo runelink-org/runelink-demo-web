@@ -14,6 +14,7 @@ import {
   readPositionsAtom,
   selectUnreadCount,
 } from "@/lib/read-positions-store";
+import { usersAtom } from "@/lib/users-store";
 import { useMessagePrefetch } from "@/lib/use-message-prefetch";
 
 type DmListItemProps = {
@@ -30,7 +31,13 @@ export function DmListItem({
   const contextMenu = useContextActionsMenu();
   const account = useAtomValue(authAtom, getActiveAccount);
   const { members } = useDmMembers(dmChannel);
-  const { name, avatarUsers } = dmChannelDisplay(dmChannel, account, members);
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const { name, avatarUsers } = dmChannelDisplay(
+    dmChannel,
+    account,
+    userByRefKey,
+    members
+  );
   const prefetchProps = useMessagePrefetch(dmChannel);
   const unreadCount = useAtomValue(readPositionsAtom, (state) =>
     selectUnreadCount(state, textChannelRefOf(dmChannel))
@@ -47,7 +54,7 @@ export function DmListItem({
       }
       label={name}
       subtitle={
-        members.length > 0
+        dmChannel.kind === "group" && members.length > 0
           ? `${members.length} ${members.length === 1 ? "Member" : "Members"}`
           : undefined
       }

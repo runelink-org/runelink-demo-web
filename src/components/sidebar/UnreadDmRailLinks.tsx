@@ -17,6 +17,7 @@ import {
   unreadLabel,
 } from "@/lib/read-positions-store";
 import { useMessagePrefetch } from "@/lib/use-message-prefetch";
+import { usersAtom } from "@/lib/users-store";
 
 function UnreadDmRailLink({
   dmChannel,
@@ -29,7 +30,13 @@ function UnreadDmRailLink({
 }) {
   const account = useAtomValue(authAtom, getActiveAccount);
   const { members } = useDmMembers(dmChannel);
-  const { name, avatarUsers } = dmChannelDisplay(dmChannel, account, members);
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const { name, avatarUsers } = dmChannelDisplay(
+    dmChannel,
+    account,
+    userByRefKey,
+    members
+  );
   const prefetchProps = useMessagePrefetch(dmChannel);
   return (
     <RailLink
