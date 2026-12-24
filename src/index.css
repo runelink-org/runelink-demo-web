@@ -49,6 +49,17 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --code-token-comment: oklch(0.556 0 0);
+  --code-token-keyword: oklch(0.5 0.19 300);
+  --code-token-function: oklch(0.5 0.16 255);
+  --code-token-string: oklch(0.48 0.12 150);
+  --code-token-string-expression: var(--code-token-string);
+  --code-token-constant: oklch(0.52 0.14 45);
+  --code-token-punctuation: oklch(0.45 0 0);
+  --code-token-link: var(--code-token-string);
+  --code-token-inserted: var(--code-token-string);
+  --code-token-deleted: var(--destructive);
+  --code-token-changed: var(--code-token-constant);
 }
 
 .dark {
@@ -84,6 +95,12 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --code-token-comment: oklch(0.65 0 0);
+  --code-token-keyword: oklch(0.76 0.13 305);
+  --code-token-function: oklch(0.76 0.11 250);
+  --code-token-string: oklch(0.79 0.12 150);
+  --code-token-constant: oklch(0.79 0.11 60);
+  --code-token-punctuation: oklch(0.75 0 0);
 }
 
 @theme inline {
