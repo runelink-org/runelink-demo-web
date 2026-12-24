@@ -23,11 +23,12 @@ import {
 import type { Conversation } from "@/lib/conversation";
 import type { AppRoute } from "@/lib/app-route";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
+import { useUserName } from "@/lib/use-user-name";
 import { useStartedThread } from "@/lib/use-started-thread";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { hasSeveralAdmins } from "@/lib/dm-display";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
-import { DELETED_USER_NAME } from "@/components/members/member-display";
+import { initials } from "@/components/members/member-display";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import { Ellipsis } from "lucide-react";
 import { memo } from "react";
@@ -36,7 +37,6 @@ import type { MouseEvent } from "react";
 type MessageListItemProps = {
   conversation: Conversation;
   message: ActiveMessage;
-  authorName: string;
   isCompact: boolean;
   leadingMessageOffset: boolean;
   compactTimestamp: string;
@@ -123,7 +123,6 @@ export const MessageListItem = memo(MessageListItemContent);
 function MessageListItemContent({
   conversation,
   message,
-  authorName,
   isCompact,
   leadingMessageOffset,
   compactTimestamp,
@@ -146,6 +145,8 @@ function MessageListItemContent({
   const isOneLine = !message.body.includes("\n");
   // The original of a reply as it is now, unless the host sent none
   const replyPreview = message.reply_preview;
+  const authorName = useUserName(message.author);
+  const replyAuthorName = useUserName(replyPreview?.author ?? null);
   const replyTo =
     message.reply_to != null && message.reply_to !== ""
       ? message.reply_to
@@ -167,7 +168,7 @@ function MessageListItemContent({
       aria-expanded={authorContextMenu.menuProps.open}
       className="flex size-10 shrink-0 cursor-pointer select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {authorName.slice(0, 2).toUpperCase()}
+      {initials(authorName)}
     </button>
   ) : (
     <DeletedUserAvatar className="size-10" iconClassName="size-5" />
@@ -198,7 +199,7 @@ function MessageListItemContent({
                 onClick={() => {
                   onJumpToMessage(replyTo);
                 }}
-                aria-label={`Jump to message from ${replyPreview.author?.name ?? DELETED_USER_NAME}`}
+                aria-label={`Jump to message from ${replyAuthorName}`}
               >
                 {replyPreview.author ? (
                   <>
@@ -206,10 +207,10 @@ function MessageListItemContent({
                       className="flex size-4 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-[8px] font-semibold text-primary"
                       aria-hidden="true"
                     >
-                      {replyPreview.author.name.slice(0, 2).toUpperCase()}
+                      {initials(replyAuthorName)}
                     </span>
-                    <span className="shrink-0 font-medium">
-                      {replyPreview.author.name}
+                    <span className="max-w-48 shrink-0 truncate font-medium">
+                      {replyAuthorName}
                     </span>
                   </>
                 ) : (
@@ -219,7 +220,7 @@ function MessageListItemContent({
                       iconClassName="size-2.5"
                     />
                     <span className="shrink-0 font-medium italic">
-                      {DELETED_USER_NAME}
+                      {replyAuthorName}
                     </span>
                   </>
                 )}
@@ -291,7 +292,7 @@ function MessageListItemContent({
           )}
           <div className="min-w-0 flex-1">
             {isCompact ? null : (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div className="flex items-center gap-x-2">
                 {message.author ? (
                   <button
                     type="button"
@@ -299,7 +300,7 @@ function MessageListItemContent({
                     onClick={openAuthorMenu}
                     aria-haspopup="menu"
                     aria-expanded={authorContextMenu.menuProps.open}
-                    className="cursor-pointer font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-w-0 cursor-pointer truncate font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {authorName}
                   </button>
@@ -308,7 +309,7 @@ function MessageListItemContent({
                     {authorName}
                   </span>
                 )}
-                <span className="cursor-text select-text text-[11px] text-muted-foreground">
+                <span className="shrink-0 cursor-text select-text text-[11px] text-muted-foreground">
                   {fullTimestamp}
                 </span>
               </div>

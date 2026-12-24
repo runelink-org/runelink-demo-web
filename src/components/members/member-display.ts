@@ -4,8 +4,16 @@ import type { ComponentType } from "react";
 import { DoNotDisturbIcon } from "@/components/members/DoNotDisturbIcon";
 import type { DisplayedPresenceStatus } from "@/lib/presence-store";
 
-/** The name of a deleted user, whose messages no longer have an author. */
-export const DELETED_USER_NAME = "Deleted user";
+// Whole characters, as a name can start with emoji
+const segmenter = new Intl.Segmenter();
+
+/** What a user's avatar shows until users have pictures. */
+export function initials(name: string): string {
+  return Array.from(segmenter.segment(name), ({ segment }) => segment)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+}
 
 export const ROLE_LABELS: Record<ServerRole, string> = {
   admin: "Admin",

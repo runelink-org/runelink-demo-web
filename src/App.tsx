@@ -131,7 +131,8 @@ import { useIsWideLayout } from "@/lib/use-wide-layout";
 import {
   fetchUserByRef,
   usersAtom,
-  withCurrentAuthors,
+  userName,
+  withoutDeletedAuthors,
 } from "@/lib/users-store";
 
 const EMPTY_MESSAGES: readonly Message[] = [];
@@ -293,8 +294,7 @@ export function App() {
     serversAtom,
     (state) => state.serverWithChannelsByKey
   );
-  const usersState = useAtomValue(usersAtom);
-  const { userByRefKey } = usersState;
+  const { userByRefKey, deletedUntilByRefKey } = useAtomValue(usersAtom);
   const dmMemberships = useAtomValue(
     dmChannelsAtom,
     (state) => state.memberships
@@ -749,25 +749,28 @@ export function App() {
       : findDmMembership(dmMemberships, openDmChannelRef);
   const openDmChannel = openDmMembership?.dm_channel ?? null;
   const openDmMembers = useDmMembers(openDmChannel);
-  // One-to-one DM channels list no members, since they name their users
+  // Apart from the rest, so only DM channels follow the users cache
+  const dmConversation: Conversation | null = useMemo(
+    () =>
+      openDmChannel && {
+        kind: "dm",
+        dmChannel: openDmChannel,
+        ...dmChannelDisplay(
+          openDmChannel,
+          activeAccount,
+          userByRefKey,
+          openDmMembers.members
+        ),
+      },
+    [activeAccount, openDmChannel, openDmMembers.members, userByRefKey]
+  );
+  // One-to-one DM channels show no members pane, as they name their users
   const hasMembers = openDmChannel?.kind !== "one_to_one";
   const isOpenDmAdmin =
     openDmChannel?.kind === "group" && openDmMembership?.role === "admin";
   const isThreadOpen = route.screen === "thread";
   const conversation: Conversation | null = useMemo(() => {
-    if (isDmView) {
-      return openDmChannel
-        ? {
-            kind: "dm",
-            dmChannel: openDmChannel,
-            ...dmChannelDisplay(
-              openDmChannel,
-              activeAccount,
-              openDmMembers.members
-            ),
-          }
-        : null;
-    }
+    if (isDmView) return dmConversation;
     if (isThreadOpen) {
       return selectedThread && selectedChannel
         ? { kind: "thread", thread: selectedThread, channel: selectedChannel }
@@ -776,15 +779,7 @@ export function App() {
     return selectedChannel
       ? { kind: "channel", channel: selectedChannel }
       : null;
-  }, [
-    activeAccount,
-    isDmView,
-    isThreadOpen,
-    openDmChannel,
-    openDmMembers.members,
-    selectedChannel,
-    selectedThread,
-  ]);
+  }, [dmConversation, isDmView, isThreadOpen, selectedChannel, selectedThread]);
   const serverSettingsServer =
     serverSettingsServerKey == null
       ? null
@@ -888,13 +883,9 @@ export function App() {
         document.title = "Direct Messages | RuneLink";
         return;
       }
-      const dmTitle =
-        conversation.dmChannel.kind === "one_to_one"
-          ? `@${conversation.name}`
-          : conversation.name;
       document.title = isMembersPageOpen
-        ? `Members | ${dmTitle}`
-        : `${dmTitle} | RuneLink`;
+        ? `Members | ${conversation.name}`
+        : `${conversation.name} | RuneLink`;
       return;
     }
 
@@ -1031,14 +1022,14 @@ export function App() {
       ? undefined
       : state.jumpByTextChannelKey[selectedTextChannelKey]
   );
-  // Messages carry copies of their authors, which the users cache keeps current
+  // Messages carry copies of their authors, who may have been deleted since
   const selectedMessages = useMemo(
     () =>
-      withCurrentAuthors(
-        usersState,
+      withoutDeletedAuthors(
+        deletedUntilByRefKey,
         windowMessages(loadedMessages, messageWindow)
       ),
-    [usersState, loadedMessages, messageWindow]
+    [deletedUntilByRefKey, loadedMessages, messageWindow]
   );
   const isMessagesLoading = useAtomValue(messagesAtom, (state) =>
     selectedTextChannelKey === null
@@ -1345,7 +1336,7 @@ export function App() {
             },
             onFailure: (error) => {
               toastFailure(
-                `Couldn't message ${userRef.name}`,
+                `Couldn't message ${userName(getState(usersAtom).userByRefKey, userRef)}`,
                 error,
                 // Only the user can be missing, as the DM channel is new
                 error._tag === "RunelinkNotFoundError"

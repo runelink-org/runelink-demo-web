@@ -46,7 +46,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { DELETED_USER_NAME } from "@/components/members/member-display";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
@@ -94,6 +93,7 @@ import type {
 } from "@/lib/messages-store";
 import { getState } from "@/lib/atom-registry";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { useUserName } from "@/lib/use-user-name";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageComposerForm } from "./messages/MessageComposerForm";
 import { MessageListItem } from "./messages/MessageListItem";
@@ -696,7 +696,6 @@ function MessageList({
                 </div>
               );
             }
-            const authorName = message.author?.name ?? DELETED_USER_NAME;
             const shownBefore = shownMessages[index - 1];
             const previous =
               shownBefore?.deleted_at === null ? shownBefore : undefined;
@@ -720,7 +719,6 @@ function MessageList({
                 <MessageListItem
                   conversation={conversation}
                   message={message}
-                  authorName={authorName}
                   isCompact={isCompact}
                   leadingMessageOffset={leadingMessageOffset}
                   compactTimestamp={formatCompactTimestamp(message.created_at)}
@@ -964,6 +962,7 @@ export function MessagesPane({
       : (selectedMessages.find(
           (message) => message.id === composerTarget.message.id
         ) ?? composerTarget.message);
+  const targetAuthorName = useUserName(targetMessage?.author ?? null);
   const isStartingThread = composerTarget?.kind === "thread";
 
   // Stable callbacks for the memoized message rows
@@ -1954,17 +1953,17 @@ export function MessagesPane({
                       <span className="shrink-0">Starting a thread from</span>
                     </>
                   ) : (
-                    <span className="shrink-0">
+                    <span className="max-w-3/4 shrink-0 truncate">
                       Replying to{" "}
-                      {targetMessage.author ? (
-                        <span className="font-medium text-foreground">
-                          {targetMessage.author.name}
-                        </span>
-                      ) : (
-                        <span className="font-medium italic">
-                          {DELETED_USER_NAME}
-                        </span>
-                      )}
+                      <span
+                        className={
+                          targetMessage.author
+                            ? "font-medium text-foreground"
+                            : "font-medium italic"
+                        }
+                      >
+                        {targetAuthorName}
+                      </span>
                     </span>
                   )}
                   <span className="min-w-0 flex-1 truncate">

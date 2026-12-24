@@ -1,9 +1,10 @@
 import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
 import type { DmChannel, DmChannelMember, UserRef } from "@runelink/sdk";
 import { sameUserRef } from "@/lib/account-storage";
-import { memberNameOrder } from "@/lib/membership-utils";
+import { memberOrder } from "@/lib/membership-utils";
 import { compareTimestamps } from "@/lib/resource-version";
+import { userName } from "@/lib/users-store";
+import type { UsersState } from "@/lib/users-store";
 
 export type OneToOneDmChannel = Extract<DmChannel, { kind: "one_to_one" }>;
 export type GroupDmChannel = Extract<DmChannel, { kind: "group" }>;
@@ -17,23 +18,15 @@ export function otherDmUserRef(
   return sameUserRef(first, account) ? second : first;
 }
 
-// Admins first, and then by name
-const dmMemberOrder = Order.combine<DmChannelMember>(
-  Order.mapInput(
-    Order.Boolean,
-    (member: DmChannelMember) => member.role !== "admin"
-  ),
-  memberNameOrder
-);
-
 /** A DM channel's members other than the account, in the order shown. */
-export function otherDmMembers(
+function otherDmMembers(
   members: readonly DmChannelMember[],
-  account: UserRef | null
+  account: UserRef | null,
+  userByRefKey: UsersState["userByRefKey"]
 ): DmChannelMember[] {
   return Arr.sort(
     members.filter((member) => !sameUserRef(member.user, account)),
-    dmMemberOrder
+    memberOrder(userByRefKey)
   );
 }
 
@@ -52,20 +45,21 @@ export function dmGroupTitle(dmChannel: DmChannel): string | null {
 export function dmChannelName(
   dmChannel: DmChannel,
   account: UserRef | null,
+  userByRefKey: UsersState["userByRefKey"],
   members: readonly DmChannelMember[] = []
 ): string {
   if (dmChannel.kind === "one_to_one") {
-    return otherDmUserRef(dmChannel, account).name;
+    return userName(userByRefKey, otherDmUserRef(dmChannel, account));
   }
   const title = dmGroupTitle(dmChannel);
   if (title !== null) return title;
-  const names = otherDmMembers(members, account).map(
-    (member) => member.user.name
+  const names = otherDmMembers(members, account, userByRefKey).map((member) =>
+    userName(userByRefKey, member.user)
   );
   if (names.length > 0) return names.join(", ");
   // Listed members include the account
   return members.length > 0 && account !== null
-    ? `${account.name}'s Group`
+    ? `${userName(userByRefKey, account)}'s Group`
     : "Group DM";
 }
 
@@ -77,14 +71,15 @@ export function dmChannelName(
 export function dmChannelDisplay(
   dmChannel: DmChannel,
   account: UserRef | null,
+  userByRefKey: UsersState["userByRefKey"],
   members: readonly DmChannelMember[]
 ): { name: string; avatarUsers: UserRef[] } {
   return {
-    name: dmChannelName(dmChannel, account, members),
+    name: dmChannelName(dmChannel, account, userByRefKey, members),
     avatarUsers:
       dmChannel.kind === "one_to_one"
         ? [otherDmUserRef(dmChannel, account)]
-        : otherDmMembers(members, account)
+        : otherDmMembers(members, account, userByRefKey)
             .slice(0, 2)
             .map((member) => member.user),
   };

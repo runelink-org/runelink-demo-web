@@ -44,6 +44,7 @@ import {
   sameResource,
   userRefKey,
 } from "@/lib/runelink-store-utils";
+import { cacheUsers } from "@/lib/users-store";
 
 type DmChannelsState = {
   // The active account's memberships, once loaded
@@ -189,6 +190,7 @@ export function applyDmMembershipUpsert(
   // membership doesn't change the account's
   if (isOwn) noteMembershipsChanged();
   noteMembersChanged(key);
+  cacheUsers([membership.user]);
   setState(dmChannelsAtom, (state) => {
     const members = state.membersByDmChannelKey[key];
     return {
@@ -375,6 +377,7 @@ export const fetchDmMembers = Effect.fn("DmChannels.fetchMembers")(function* (
         data: { dm_channel_ref: dmChannelRef },
       }),
       ({ data }) => {
+        cacheUsers(data.map((member) => member.user));
         setState(dmChannelsAtom, (state) => ({
           membersByDmChannelKey: {
             ...state.membersByDmChannelKey,

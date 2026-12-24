@@ -1,5 +1,4 @@
 import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { ServerMembersTable } from "@/components/server-settings/ServerMembersTable";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
-import { memberNameOrder } from "@/lib/membership-utils";
+import { memberOrder } from "@/lib/membership-utils";
 import { deleteMembership } from "@/lib/memberships-store";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import { deleteServer } from "@/lib/servers-store";
@@ -58,14 +57,6 @@ export function ServerSettingsPage(props: ServerSettingsPageProps) {
 function normalizeDescription(value: string | null): string {
   return (value ?? "").replaceAll(/[^\S\r\n]+$/gmu, "").trim();
 }
-
-const memberRoleOrder = Order.combine(
-  Order.mapInput(
-    Order.Boolean,
-    (member: ServerMember) => member.role !== "admin"
-  ),
-  memberNameOrder
-);
 
 // Capture trace definitions once, while handlers still close over the current render.
 const withLeaveServerSpan = Effect.fn("ServerSettings.leaveServer");
@@ -102,14 +93,13 @@ function ServerSettingsContent({
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
-  const activeUser = useAtomValue(usersAtom, (state) =>
-    activeAccount
-      ? (state.userByRefKey[userRefKey(activeAccount)] ?? null)
-      : null
-  );
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const activeUser = activeAccount
+    ? (userByRefKey[userRefKey(activeAccount)] ?? null)
+    : null;
   const sortedMembers = useMemo(
-    () => Arr.sort(members, memberRoleOrder),
-    [members]
+    () => Arr.sort(members, memberOrder(userByRefKey)),
+    [members, userByRefKey]
   );
   const activeServerMember = useMemo(() => {
     if (!activeAccount) {

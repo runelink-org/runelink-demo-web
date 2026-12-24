@@ -55,6 +55,7 @@ const benMember: DmChannelMember = {
   user: {
     name: ben.name,
     host: ben.host,
+    display_name: null,
     role: "user",
     created_at: at,
     updated_at: at,

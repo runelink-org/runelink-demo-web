@@ -29,6 +29,7 @@ import {
   membershipKey,
   userRefKey,
 } from "@/lib/runelink-store-utils";
+import { cacheUsers } from "@/lib/users-store";
 
 type MembershipsState = {
   membershipsByUserRefKey: Record<string, readonly ServerMembership[]>;
@@ -112,6 +113,7 @@ export const fetchMembersByServer = Effect.fn("Memberships.fetchMembers")(
         data: { server_ref: serverRef },
       }),
       ({ data }) => {
+        cacheUsers(data.map((member) => member.user));
         setState(membershipsAtom, (state) => ({
           membersByServerKey: {
             ...state.membersByServerKey,

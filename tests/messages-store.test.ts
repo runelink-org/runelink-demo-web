@@ -665,6 +665,7 @@ it.effect(
 const bob = {
   name: "bob",
   host: peer,
+  display_name: null,
   role: "user" as const,
   created_at: "2026-11-01T12:00:00Z",
   updated_at: "2026-11-01T12:00:00Z",
@@ -676,14 +677,14 @@ const deletedAt = "2026-11-20T12:00:00Z";
 
 function authorsOf(id: string) {
   return users
-    .withCurrentAuthors(
-      registry.get(users.usersAtom),
+    .withoutDeletedAuthors(
+      registry.get(users.usersAtom).deletedUntilByRefKey,
       getMessageState().messagesByTextChannelKey[textChannelKey(id)] ?? []
     )
     .map((loaded) => loaded.author);
 }
 
-it.effect("authors follow the users cache in every loaded history", () =>
+it.effect("a user's new name and deletion show in every loaded history", () =>
   Effect.gen(function* () {
     const other = fixtures.uuid(103);
     for (const [index, id] of [channel, other].entries()) {
@@ -700,10 +701,19 @@ it.effect("authors follow the users cache in every loaded history", () =>
       yield* Fiber.join(pending);
     }
 
-    const updated = { ...bob, updated_at: "2026-11-02T12:00:00Z" };
+    const shownName = () =>
+      users.userName(registry.get(users.usersAtom).userByRefKey, bob);
+    assert.equal(shownName(), "bob");
+    const updated = {
+      ...bob,
+      display_name: "Bob K",
+      updated_at: "2026-11-02T12:00:00Z",
+    };
     updates.handleRunelinkUpdate({ type: "user_upserted", data: updated });
-    assert.deepEqual(authorsOf(channel), [updated]);
-    assert.deepEqual(authorsOf(other), [updated]);
+    // An older copy, such as in a message sent meanwhile, changes nothing
+    updates.handleRunelinkUpdate({ type: "user_upserted", data: bob });
+    users.cacheUsers([bob]);
+    assert.equal(shownName(), "Bob K");
 
     vi.setSystemTime(deletedAt);
     updates.handleRunelinkUpdate({

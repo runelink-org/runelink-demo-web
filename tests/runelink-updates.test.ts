@@ -51,6 +51,7 @@ const at = "2026-11-27T12:00:00Z";
 const bob = {
   name: "bob",
   host: fixtures.host("a.example"),
+  display_name: null,
   role: "user" as const,
   created_at: at,
   updated_at: at,

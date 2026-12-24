@@ -2,6 +2,7 @@ import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { resourceKey } from "@runelink/sdk";
 import type {
+  DmChannelMember,
   DmChannelMembership,
   FullServerMembership,
   ServerMember,
@@ -11,6 +12,8 @@ import type {
 } from "@runelink/sdk";
 import { newestResource } from "@/lib/resource-version";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
+import { userName } from "@/lib/users-store";
+import type { UsersState } from "@/lib/users-store";
 
 const membershipOrder = Order.make<ServerMembership>((left, right) => {
   const byTitle = left.server.title.localeCompare(right.server.title);
@@ -74,14 +77,34 @@ export function upsertDmMembershipEntry(
 // Server and DM channel members have the same shape
 type Member = { readonly user: UserRef };
 
-export const memberNameOrder = Order.make<Member>((left, right) =>
-  Order.Number(
-    left.user.name.localeCompare(right.user.name, undefined, {
-      sensitivity: "base",
-    }),
-    0
-  )
-);
+/** Orders members by the names shown for them. */
+export function memberNameOrder(
+  userByRefKey: UsersState["userByRefKey"]
+): Order.Order<Member> {
+  return Order.make((left, right) =>
+    Order.Number(
+      userName(userByRefKey, left.user).localeCompare(
+        userName(userByRefKey, right.user),
+        undefined,
+        { sensitivity: "base" }
+      ),
+      0
+    )
+  );
+}
+
+/** Orders members with admins first, and then by name. */
+export function memberOrder(
+  userByRefKey: UsersState["userByRefKey"]
+): Order.Order<ServerMember | DmChannelMember> {
+  return Order.combine(
+    Order.mapInput(
+      Order.Boolean,
+      (member: ServerMember | DmChannelMember) => member.role !== "admin"
+    ),
+    memberNameOrder(userByRefKey)
+  );
+}
 
 export function upsertMember<M extends Member>(
   members: readonly M[],
