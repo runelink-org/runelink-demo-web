@@ -10,6 +10,8 @@ import type { Block, Inline, ListItem } from "@/lib/markdown";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { Fragment, createElement, memo, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { CodePiece } from "./highlight-worker";
+import { useHighlightedCode } from "./use-highlighted-code";
 
 // How each kind of Markdown looks. Rows have a muted background on hover, so
 // backgrounds here are see-through to stand out from it too.
@@ -79,11 +81,7 @@ function renderBlock(block: Block): ReactNode {
       return <h5 className={STYLES.h3}>{content}</h5>;
     }
     case "code": {
-      return (
-        <pre className={STYLES.codeBlock}>
-          <code>{block.text}</code>
-        </pre>
-      );
+      return <CodeBlock code={block.text} language={block.language} />;
     }
     case "quote": {
       return (
@@ -136,6 +134,21 @@ function renderInline(node: Inline): ReactNode {
       );
     }
   }
+}
+
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const highlighted = useHighlightedCode(code, language);
+  return (
+    <pre className={STYLES.codeBlock}>
+      <code>
+        {highlighted ? withoutKeys(highlighted.map(renderCodePiece)) : code}
+      </code>
+    </pre>
+  );
+}
+
+function renderCodePiece({ text, color }: CodePiece): ReactNode {
+  return color === undefined ? text : <span style={{ color }}>{text}</span>;
 }
 
 function Spoiler({ children }: { children: ReactNode }) {

@@ -15,6 +15,12 @@ const useLocalSdk = existsSync(localSdk);
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Lets the highlighting worker load languages as it needs them
+  worker: { format: "es" },
+  // Otherwise found once the worker starts, which reloads the page in dev
+  optimizeDeps: {
+    include: ["shiki/core", "shiki/engine/javascript", "shiki/langs"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
