@@ -47,7 +47,11 @@ import {
   upsertMember,
   upsertMembership,
 } from "@/lib/membership-utils";
-import { isDeletingMembership, membershipsAtom } from "@/lib/memberships-store";
+import {
+  isDeletingMembership,
+  membershipsAtom,
+  noteMembershipChanged,
+} from "@/lib/memberships-store";
 import {
   closeMessageEdit,
   updateReplyTarget,
@@ -83,7 +87,7 @@ import {
   removeThreadsOf,
 } from "@/lib/threads-store";
 import { applyChannelTyping, applyMessageSent } from "@/lib/typing-store";
-import { serversAtom } from "@/lib/servers-store";
+import { noteChannelChanged, serversAtom } from "@/lib/servers-store";
 import {
   applyUserUpsert,
   cacheMessageAuthors,
@@ -218,6 +222,7 @@ function handleDmMembershipDeleted(
 }
 
 function handleMembershipUpsert(membership: FullServerMembership): void {
+  noteMembershipChanged();
   const state = getState(membershipsAtom);
   const userKey = userRefKey(membership.user);
   const serverKey = resourceKey(membership.server);
@@ -260,6 +265,7 @@ function handleMembershipUpsert(membership: FullServerMembership): void {
 }
 
 function handleMembershipDeleted(serverRef: ServerRef, userRef: UserRef): void {
+  noteMembershipChanged();
   const state = getState(membershipsAtom);
   const activeAccount = authAtom.pipe(getState, getActiveAccount);
   const userKey = userRefKey(userRef);
@@ -342,6 +348,7 @@ function handleServerUpsert(server: Server): void {
 }
 
 function handleChannelUpsert(channel: ServerChannel): void {
+  noteChannelChanged();
   const serverRef = serverRefOf(channel);
   if (!isLoadedServer(serverRef)) {
     return;
@@ -358,6 +365,7 @@ export function removeChannelState(
   serverRef: ServerRef,
   channelId: ServerChannelId
 ): void {
+  noteChannelChanged();
   if (!isLoadedServer(serverRef)) {
     return;
   }

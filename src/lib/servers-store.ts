@@ -12,8 +12,10 @@ import type {
 } from "@runelink/sdk";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
-import { request } from "@/lib/runelink-session";
+import { fetchUntilCurrent } from "@/lib/fetch-until-current";
+import { request, SessionChangedError } from "@/lib/runelink-session";
 import type { RequestFailure, RunelinkSession } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import type { TargetHost } from "@/lib/runelink-store-utils";
@@ -29,6 +31,14 @@ const initialState: ServersState = {
 };
 
 export const serversAtom = stateAtom(initialState);
+
+// Counts the channels that changed, so that a list whose reply may predate one
+// is fetched again
+let channelChanges = 0;
+
+export function noteChannelChanged(): void {
+  channelChanges += 1;
+}
 
 export function newestChannel(
   channel: ServerChannel,
@@ -89,28 +99,31 @@ export const fetchServers = Effect.fn("Servers.fetchAll")(function* (
 
 const loadServerWithChannels = Effect.fn("Servers.fetchWithChannels")(
   function* (serverRef: ServerRef) {
-    const reply = yield* request({
-      type: "servers_get_with_channels",
-      data: { server_ref: serverRef },
-    });
-
+    const loads = pendingServerWithChannelsLoads;
     const key = resourceKey(serverRef);
-    setState(serversAtom, (state) => {
-      const server = newestResource(
-        reply.data.server,
-        cachedServer(state, key)
-      );
-      const channels = newestChannels(reply.data.channels);
-      return {
-        serverByKey: { ...state.serverByKey, [key]: server },
-        serverWithChannelsByKey: {
-          ...state.serverWithChannelsByKey,
-          [key]: { server, channels },
-        },
-      };
-    });
-
-    return reply.data;
+    const reply = yield* fetchUntilCurrent(
+      () => channelChanges,
+      () => loads !== pendingServerWithChannelsLoads,
+      request({
+        type: "servers_get_with_channels",
+        data: { server_ref: serverRef },
+      }),
+      ({ data }) => {
+        setState(serversAtom, (state) => {
+          const server = newestResource(data.server, cachedServer(state, key));
+          const channels = newestChannels(data.channels);
+          return {
+            serverByKey: { ...state.serverByKey, [key]: server },
+            serverWithChannelsByKey: {
+              ...state.serverWithChannelsByKey,
+              [key]: { server, channels },
+            },
+          };
+        });
+      }
+    );
+    if (Option.isNone(reply)) return yield* new SessionChangedError();
+    return reply.value.data;
   }
 );
 
