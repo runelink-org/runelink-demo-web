@@ -144,6 +144,9 @@ function getTargetHost(serverHost: Host, activeHost: Host): Host | null {
   return serverHost === activeHost ? null : serverHost;
 }
 
+// The servers being loaded, which the effect that loads missing ones skips
+const pendingServerDetails = new Set<ResourceKey<ServerId>>();
+
 // Loads a server's channels and threads. A failure, such as on an unreachable
 // peer host, is recorded for the channel list rather than returned.
 function loadServerDetails(
@@ -152,7 +155,9 @@ function loadServerDetails(
     SetStateAction<Record<ResourceKey<ServerId>, string>>
   >
 ) {
-  return fetchServerWithChannels(serverRef).pipe(
+  const key = resourceKey(serverRef);
+  return Effect.sync(() => pendingServerDetails.add(key)).pipe(
+    Effect.andThen(fetchServerWithChannels(serverRef)),
     Effect.andThen(() =>
       loadServerThreads(serverRef).pipe(
         Effect.catch((error) =>
@@ -166,13 +171,13 @@ function loadServerDetails(
           Effect.sync(() => {
             setServerErrorByKey((errors) => ({
               ...errors,
-              [resourceKey(serverRef)]:
-                `Couldn't load channels from ${serverRef.host}. ${requestFailureMessage(error)}`,
+              [key]: `Couldn't load channels from ${serverRef.host}. ${requestFailureMessage(error)}`,
             }));
           })
         )
       )
     ),
+    Effect.ensuring(Effect.sync(() => pendingServerDetails.delete(key))),
     Effect.asVoid
   );
 }
@@ -204,7 +209,6 @@ function jumpTo(textChannelRef: TextChannelRef, target: MessageId | null) {
 }
 
 export function App() {
-  const pendingServerDetailsRef = useRef<Set<ResourceKey<ServerId>>>(new Set());
   const pendingMembersServerKeysRef = useRef<Set<ResourceKey<ServerId>>>(
     new Set()
   );
@@ -557,7 +561,7 @@ export function App() {
 
   useEffect(() => {
     if (!activeAccount || connectionStatus !== "connected") {
-      pendingServerDetailsRef.current.clear();
+      pendingServerDetails.clear();
       return;
     }
 
@@ -565,7 +569,7 @@ export function App() {
     const membershipsToFetch = missingMembershipServers.filter((membership) => {
       const key = resourceKey(membership.server);
       return (
-        !pendingServerDetailsRef.current.has(key) &&
+        !pendingServerDetails.has(key) &&
         (key === selectedServerKey || !(key in serverErrorByKey))
       );
     });
@@ -575,14 +579,8 @@ export function App() {
     }
 
     for (const membership of membershipsToFetch) {
-      const key = resourceKey(membership.server);
-      pendingServerDetailsRef.current.add(key);
       void runPromise(
-        loadServerDetails(membership.server, setServerErrorByKey).pipe(
-          Effect.ensuring(
-            Effect.sync(() => pendingServerDetailsRef.current.delete(key))
-          )
-        )
+        loadServerDetails(membership.server, setServerErrorByKey)
       );
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- A failure must not try the open server again right away.
