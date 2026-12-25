@@ -1,12 +1,6 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ListFilter,
-  Search,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import type { ComponentProps } from "react";
+import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Popover,
@@ -88,15 +81,6 @@ function SegmentedControl<T extends string>({
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
-  );
-}
-
-function SearchInput({ className, ...props }: ComponentProps<typeof Input>) {
-  return (
-    <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-      <Input {...props} className="h-8 pl-8" />
-    </div>
   );
 }
 

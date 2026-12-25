@@ -252,9 +252,6 @@ export function Sidebar({
         sameResource(server, createChannelRequest.server)
       )
     : undefined;
-  const joinedServerKeys = new Set(
-    servers.map(({ server }) => resourceKey(server))
-  );
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -482,7 +479,8 @@ export function Sidebar({
             <AddServerMenu
               contextMenu={addServerMenu}
               activeHost={activeHost}
-              joinedServerKeys={joinedServerKeys}
+              joinedServers={servers.map(({ server }) => server)}
+              onSelectServer={onSelectServer}
               onCreateServer={onCreateServer}
               onSearchServers={onSearchServers}
               onJoinServer={onJoinServer}

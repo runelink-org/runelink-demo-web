@@ -35,6 +35,8 @@ import {
   bindStoreToSocket,
 } from "@/lib/runelink-store-utils";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
+import { rangeOf } from "@/lib/text-range";
+import type { TextRange } from "@/lib/text-range";
 import { isThreadOf, threadsAtom } from "@/lib/thread-state";
 import type { ThreadsState } from "@/lib/thread-state";
 import { checkMissingThreads, storeThreads } from "@/lib/threads-store";
@@ -128,14 +130,6 @@ export function postListOf(
   channel: ChannelOfList
 ): PostList {
   return lists[listKey(channel)] ?? initialList(loadStoredQuery(channel));
-}
-
-type TextRange = { start: number; end: number };
-
-/** Where a text has a part, ignoring case. */
-export function rangeOf(text: string, part: string): TextRange | null {
-  const start = text.toLowerCase().indexOf(part.toLowerCase());
-  return start === -1 ? null : { start, end: start + part.length };
 }
 
 /**

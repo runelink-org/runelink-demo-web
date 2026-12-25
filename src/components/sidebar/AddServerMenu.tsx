@@ -1,7 +1,6 @@
 import type {
   Host,
-  ResourceKey,
-  ServerId,
+  Server,
   ServerPreview,
   ServerRef,
   ServerVisibility,
@@ -23,7 +22,8 @@ import type { RequestEffect } from "@/lib/runelink-session";
 type AddServerMenuProps = {
   contextMenu: ReturnType<typeof useContextActionsMenu>;
   activeHost: Host | null;
-  joinedServerKeys: ReadonlySet<ResourceKey<ServerId>>;
+  joinedServers: readonly Server[];
+  onSelectServer: (serverRef: ServerRef) => void;
   onCreateServer: (
     host: Host,
     title: string,
@@ -37,7 +37,8 @@ type AddServerMenuProps = {
 export function AddServerMenu({
   contextMenu,
   activeHost,
-  joinedServerKeys,
+  joinedServers,
+  onSelectServer,
   onCreateServer,
   onSearchServers,
   onJoinServer,
@@ -183,14 +184,17 @@ export function AddServerMenu({
         onCreateServer={onCreateServer}
       />
 
-      <JoinServerDialog
-        open={isJoinDialogOpen}
-        activeHost={activeHost}
-        joinedServerKeys={joinedServerKeys}
-        onOpenChange={setIsJoinDialogOpen}
-        onSearchServers={onSearchServers}
-        onJoinServer={onJoinServer}
-      />
+      {activeHost === null ? null : (
+        <JoinServerDialog
+          open={isJoinDialogOpen}
+          activeHost={activeHost}
+          joinedServers={joinedServers}
+          onOpenChange={setIsJoinDialogOpen}
+          onSearchServers={onSearchServers}
+          onJoinServer={onJoinServer}
+          onSelectServer={onSelectServer}
+        />
+      )}
     </>
   );
 }
