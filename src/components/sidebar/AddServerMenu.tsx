@@ -1,9 +1,10 @@
 import type {
   Host,
   ResourceKey,
-  Server,
   ServerId,
+  ServerPreview,
   ServerRef,
+  ServerVisibility,
 } from "@runelink/sdk";
 import { Plus, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -26,9 +27,10 @@ type AddServerMenuProps = {
   onCreateServer: (
     host: Host,
     title: string,
-    description: string
+    description: string,
+    visibility: ServerVisibility
   ) => RequestEffect<void>;
-  onSearchServers: (host: Host) => RequestEffect<readonly Server[]>;
+  onSearchServers: (host: Host) => RequestEffect<readonly ServerPreview[]>;
   onJoinServer: (serverRef: ServerRef) => RequestEffect<void>;
 };
 

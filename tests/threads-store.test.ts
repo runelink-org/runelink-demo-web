@@ -259,6 +259,8 @@ it.effect(
         host,
         title: "Server",
         description: null,
+        visibility: "public" as const,
+        discoverable: true,
         created_at: at(0),
         updated_at: at(0),
       });
@@ -338,6 +340,8 @@ it.effect(
         host,
         title: "Server",
         description: null,
+        visibility: "public" as const,
+        discoverable: true,
         created_at: at(0),
         updated_at: at(0),
       });

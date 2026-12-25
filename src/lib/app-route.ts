@@ -62,6 +62,8 @@ export type AppRoute =
       threadId: ServerThreadId;
     }
   | { screen: "server-settings"; serverRef: ServerRef }
+  // Where the server's invite links lead
+  | { screen: "join"; serverRef: ServerRef; inviteCode?: string }
   | { screen: "dms" }
   | { screen: "dm"; dmChannelRef: DmChannelRef; messageId?: MessageId }
   | { screen: "dm-members"; dmChannelRef: DmChannelRef };
@@ -227,6 +229,16 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
     return serverRef === null ? null : { screen: "server-settings", serverRef };
   }
 
+  const joinMatch = /^\/servers\/([^/]+)\/([^/]+)\/join\/?$/u.exec(pathname);
+  if (joinMatch) {
+    const serverRef = parseServerRef(joinMatch[1] ?? "", joinMatch[2] ?? "");
+    if (serverRef === null) return null;
+    const inviteCode = new URLSearchParams(search).get("invite");
+    return inviteCode === null || inviteCode === ""
+      ? { screen: "join", serverRef }
+      : { screen: "join", serverRef, inviteCode };
+  }
+
   if (pathname === "/dms" || pathname === "/dms/") {
     return { screen: "dms" };
   }
@@ -297,6 +309,12 @@ export function getAppRoutePath(
     case "server-settings": {
       return `${serverPath(route.serverRef)}/settings`;
     }
+    case "join": {
+      const path = `${serverPath(route.serverRef)}/join`;
+      return route.inviteCode === undefined
+        ? path
+        : `${path}?${new URLSearchParams({ invite: route.inviteCode })}`;
+    }
     case "dms": {
       return "/dms";
     }
@@ -310,6 +328,16 @@ export function getAppRoutePath(
       return `${dmChannelPath(route.dmChannelRef)}/members`;
     }
   }
+}
+
+/** A link to join a server, which takes an invite's code if it's private. */
+export function inviteLink(serverRef: ServerRef, inviteCode?: string): string {
+  const path = getAppRoutePath({
+    screen: "join",
+    serverRef,
+    ...(inviteCode !== undefined && { inviteCode }),
+  });
+  return new URL(path, window.location.origin).href;
 }
 
 /**

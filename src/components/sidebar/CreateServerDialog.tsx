@@ -1,16 +1,16 @@
 import { useIsMounted } from "@/lib/use-is-mounted";
-import type { Host } from "@runelink/sdk";
+import type { Host, ServerVisibility } from "@runelink/sdk";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { VisibilityPicker } from "@/components/server-settings/VisibilityPicker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,7 +28,8 @@ type CreateServerDialogProps = {
   onCreateServer: (
     host: Host,
     title: string,
-    description: string
+    description: string,
+    visibility: ServerVisibility
   ) => RequestEffect<void>;
 };
 
@@ -55,6 +56,7 @@ function CreateServerDialogForm({
   const [host, setHost] = useState(activeHost ?? "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [visibility, setVisibility] = useState<ServerVisibility | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -91,11 +93,16 @@ function CreateServerDialogForm({
       return;
     }
 
+    if (visibility === null) {
+      setError("Choose whether the server is public or private.");
+      return;
+    }
+
     setIsCreating(true);
     setError(null);
 
     await runPromise(
-      onCreateServer(nextHost.value, nextTitle, description).pipe(
+      onCreateServer(nextHost.value, nextTitle, description, visibility).pipe(
         Effect.match({
           onSuccess: () => {
             if (isMounted()) onOpenChange(false);
@@ -119,9 +126,6 @@ function CreateServerDialogForm({
     >
       <AlertDialogHeader>
         <AlertDialogTitle>Create Server</AlertDialogTitle>
-        <AlertDialogDescription>
-          Start a new server that other users can join.
-        </AlertDialogDescription>
       </AlertDialogHeader>
 
       <div className="space-y-2">
@@ -165,6 +169,15 @@ function CreateServerDialogForm({
           disabled={isCreating}
         />
       </div>
+
+      <VisibilityPicker
+        value={visibility}
+        onChange={(next) => {
+          setVisibility(next);
+          setError(null);
+        }}
+        disabled={isCreating}
+      />
 
       {error != null && error !== "" ? (
         <p className="text-sm text-destructive">{error}</p>

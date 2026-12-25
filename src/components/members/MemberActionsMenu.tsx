@@ -1,6 +1,7 @@
 import type { ServerRole, UserRef } from "@runelink/sdk";
 import type { LucideIcon } from "lucide-react";
 import {
+  Ban,
   Ellipsis,
   MessageCircle,
   Shield,
@@ -90,6 +91,7 @@ export function MemberActionsMenu({
   canStepDown,
   onChangeRole,
   onRemove,
+  onBan,
 }: MemberActionsMenuProps & {
   place: "server" | "group";
   canMessage: boolean;
@@ -98,6 +100,8 @@ export function MemberActionsMenu({
   canStepDown: boolean;
   onChangeRole: (role: ServerRole) => RequestEffect<unknown>;
   onRemove: () => RequestEffect<void>;
+  // Where members can be banned
+  onBan?: () => RequestEffect<void>;
 }) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const name = useUserName(userRef);
@@ -235,6 +239,26 @@ export function MemberActionsMenu({
             >
               <RemoveIcon className="size-4" />
               <span className="font-medium">{removeLabel}</span>
+            </DropdownMenuItem>
+          ) : null}
+          {canModerate && !isActiveAccount && onBan ? (
+            <DropdownMenuItem
+              variant="destructive"
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              onClick={() => {
+                void runPromise(
+                  onBan().pipe(
+                    Effect.match({
+                      onSuccess: () => toast.success(`Banned ${name}.`),
+                      onFailure: (failure) =>
+                        toastFailure(`Couldn't ban ${name}`, failure),
+                    })
+                  )
+                );
+              }}
+            >
+              <Ban className="size-4" />
+              <span className="font-medium">Ban Member</span>
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>

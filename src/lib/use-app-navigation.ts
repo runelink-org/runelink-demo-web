@@ -237,9 +237,10 @@ export function useAppNavigation() {
         navigate({ screen: "dms" }, "replace");
         return;
       }
-      // DM routes don't depend on servers
+      // DM and join routes don't depend on servers
       if (
         currentRoute.screen !== "auth" &&
+        currentRoute.screen !== "join" &&
         !isDmRoute(currentRoute) &&
         !isValidChannelRoute &&
         !isValidSettingsRoute &&
@@ -338,7 +339,8 @@ export function useAppNavigation() {
         selectDmChannel(route.dmChannelRef);
         break;
       }
-      case "auth": {
+      case "auth":
+      case "join": {
         break;
       }
     }

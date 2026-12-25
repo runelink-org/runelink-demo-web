@@ -8,7 +8,7 @@ import { useState } from "react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import { IdIcon } from "@/components/icons/IdIcon";
 import { TextInputDialog } from "@/components/TextInputDialog";
-import { LeaveDialog } from "@/components/LeaveDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SidebarActionsMenu } from "@/components/sidebar/SidebarActionsMenu";
 import {
   DropdownMenuItem,
@@ -188,14 +188,15 @@ export function DmActionsMenu({
         />
       ) : null}
       {dialog?.kind === "leave" ? (
-        <LeaveDialog
+        <ConfirmDialog
           open
           onOpenChange={closeDialog}
           title="Leave Group?"
           description={`You will leave ${name} and remove it from your DMs. If you are its last member, the group will be deleted.`}
           confirmLabel="Leave Group"
+          pendingLabel="Leaving..."
           failureTitle="Couldn't leave group"
-          onLeave={() => leaveDmChannel(dialog.group)}
+          onConfirm={() => leaveDmChannel(dialog.group)}
         />
       ) : null}
     </>

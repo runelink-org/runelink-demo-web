@@ -22,9 +22,13 @@ import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmLeaving, leaveWithoutAsking } from "@/lib/use-app-navigation";
 import { DeleteServerDialog } from "@/components/sidebar/DeleteServerDialog";
-import { LeaveDialog } from "@/components/LeaveDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
+import { ServerBansSection } from "@/components/server-settings/ServerBansSection";
+import { ServerInvitesSection } from "@/components/server-settings/ServerInvitesSection";
+import { VisibilityPicker } from "@/components/server-settings/VisibilityPicker";
+import { Switch } from "@/components/ui/switch";
 import { ServerMembersTable } from "@/components/server-settings/ServerMembersTable";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { memberOrder } from "@/lib/membership-utils";
@@ -74,6 +78,12 @@ function ServerSettingsContent({
   const [description, setDescription] = useState(
     server?.server.description ?? ""
   );
+  const [visibility, setVisibility] = useState(
+    server?.server.visibility ?? "private"
+  );
+  const [discoverable, setDiscoverable] = useState(
+    server?.server.discoverable ?? false
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -83,7 +93,9 @@ function ServerSettingsContent({
   const dirty =
     baseline !== null &&
     (submittedTitle !== baseline.title.trim() ||
-      submittedDescription !== normalizeDescription(baseline.description));
+      submittedDescription !== normalizeDescription(baseline.description) ||
+      visibility !== baseline.visibility ||
+      discoverable !== baseline.discoverable);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -122,6 +134,8 @@ function ServerSettingsContent({
     setBaseline(server.server);
     setTitle(server.server.title);
     setDescription(server.server.description ?? "");
+    setVisibility(server.server.visibility);
+    setDiscoverable(server.server.discoverable);
     setError(null);
     setSaved(false);
   }
@@ -150,6 +164,8 @@ function ServerSettingsContent({
           server_update: {
             title: submittedTitle,
             description: submittedDescription || null,
+            visibility,
+            discoverable,
             expected_updated_at: baseline.updated_at,
           },
         },
@@ -168,6 +184,8 @@ function ServerSettingsContent({
             setBaseline(reply.data);
             setTitle(reply.data.title);
             setDescription(reply.data.description ?? "");
+            setVisibility(reply.data.visibility);
+            setDiscoverable(reply.data.discoverable);
             setSaved(true);
           },
           onFailure: (failure) => {
@@ -267,6 +285,31 @@ function ServerSettingsContent({
                     disabled={!canModerateMembers || isSaving}
                   />
                 </div>
+                <VisibilityPicker
+                  value={visibility}
+                  onChange={(next) => {
+                    setVisibility(next);
+                    // As its host does when only the visibility changes
+                    setDiscoverable(
+                      next === baseline?.visibility
+                        ? baseline.discoverable
+                        : next === "public"
+                    );
+                    setSaved(false);
+                  }}
+                  disabled={!canModerateMembers || isSaving}
+                />
+                <Label className="w-fit">
+                  <Switch
+                    checked={discoverable}
+                    onCheckedChange={(next) => {
+                      setDiscoverable(next);
+                      setSaved(false);
+                    }}
+                    disabled={!canModerateMembers || isSaving}
+                  />
+                  Listed on {server.server.host}
+                </Label>
                 {canModerateMembers ? null : (
                   <p className="text-sm text-muted-foreground">
                     Only server admins can edit server settings.
@@ -365,6 +408,10 @@ function ServerSettingsContent({
               </div>
             </section>
 
+            {canModerateMembers || server.server.visibility === "public" ? (
+              <ServerInvitesSection server={server.server} />
+            ) : null}
+
             <section>
               <div className="flex items-center gap-2">
                 <Users className="size-4 text-muted-foreground" />
@@ -384,6 +431,10 @@ function ServerSettingsContent({
                 />
               </div>
             </section>
+
+            {canModerateMembers ? (
+              <ServerBansSection serverRef={server.server} />
+            ) : null}
 
             <section>
               <div>
@@ -452,7 +503,7 @@ function ServerSettingsContent({
 
         <UnsavedChangesDialog dirty={dirty} noun="server" />
 
-        <LeaveDialog
+        <ConfirmDialog
           open={isLeaveDialogOpen && server !== null}
           onOpenChange={(open) => {
             setIsLeaveDialogOpen(open);
@@ -460,8 +511,9 @@ function ServerSettingsContent({
           title="Leave Server?"
           description={`You will leave ${server?.server.title ?? "the selected server"} and remove it from your sidebar.`}
           confirmLabel="Leave Server"
+          pendingLabel="Leaving..."
           failureTitle="Couldn't leave server"
-          onLeave={() =>
+          onConfirm={() =>
             server
               ? handleLeaveServer(server.server).pipe(
                   Effect.tap(() => Effect.sync(leaveIfOpen))

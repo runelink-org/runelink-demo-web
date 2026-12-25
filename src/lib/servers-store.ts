@@ -77,6 +77,7 @@ function cachedServer(
   return state.serverByKey[key] ?? state.serverWithChannelsByKey[key]?.server;
 }
 
+/** Lists a host's discoverable servers. */
 export const fetchServers = Effect.fn("Servers.fetchAll")(function* (
   targetHost: TargetHost = null
 ) {
@@ -85,15 +86,20 @@ export const fetchServers = Effect.fn("Servers.fetchAll")(function* (
     data: { target_host: targetHost },
   });
 
-  setState(serversAtom, (state) => {
-    const serverByKey = { ...state.serverByKey };
-    for (const server of reply.data) {
-      const key = resourceKey(server);
-      serverByKey[key] = newestResource(server, cachedServer(state, key));
-    }
-    return { serverByKey };
-  });
+  return reply.data;
+});
 
+export const fetchServerPreview = Effect.fn("Servers.fetchPreview")(function* (
+  serverRef: ServerRef,
+  inviteCode: string | undefined
+) {
+  const reply = yield* request({
+    type: "servers_get_preview",
+    data: {
+      server_ref: serverRef,
+      ...(inviteCode !== undefined && { invite_code: inviteCode }),
+    },
+  });
   return reply.data;
 });
 

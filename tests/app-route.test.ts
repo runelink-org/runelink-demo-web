@@ -74,6 +74,21 @@ it("routes name the server's host", () => {
   );
 });
 
+it("join links round-trip with and without an invite", () => {
+  for (const route of [
+    { screen: "join" as const, serverRef },
+    { screen: "join" as const, serverRef, inviteCode: "a+b/c=&d" },
+  ]) {
+    const url = new URL(getAppRoutePath(route), "https://app.runelink.chat");
+    assert.equal(url.pathname, `${serverPath}/join`);
+    assert.deepEqual(parseAppRoute(url.pathname, url.search), route);
+  }
+  assert.deepEqual(parseAppRoute(`${serverPath}/join`, "?invite="), {
+    screen: "join" as const,
+    serverRef,
+  });
+});
+
 it("IPv6 hosts round-trip through routes", () => {
   const route = {
     screen: "channel" as const,

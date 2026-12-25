@@ -64,6 +64,8 @@ function server(host: Host) {
     host,
     title: host,
     description: null,
+    visibility: "public" as const,
+    discoverable: true,
     created_at: at,
     updated_at: at,
   };

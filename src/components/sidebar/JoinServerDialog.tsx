@@ -3,8 +3,8 @@ import { resourceKey } from "@runelink/sdk";
 import type {
   Host,
   ResourceKey,
-  Server,
   ServerId,
+  ServerPreview,
   ServerRef,
 } from "@runelink/sdk";
 import { Globe } from "lucide-react";
@@ -34,7 +34,7 @@ type JoinServerDialogProps = {
   activeHost: Host | null;
   joinedServerKeys: ReadonlySet<ResourceKey<ServerId>>;
   onOpenChange: (open: boolean) => void;
-  onSearchServers: (host: Host) => RequestEffect<readonly Server[]>;
+  onSearchServers: (host: Host) => RequestEffect<readonly ServerPreview[]>;
   onJoinServer: (serverRef: ServerRef) => RequestEffect<void>;
 };
 
@@ -62,7 +62,7 @@ function JoinServerDialogForm({
   const isMounted = useIsMounted();
   const [host, setHost] = useState(activeHost ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<readonly Server[]>([]);
+  const [results, setResults] = useState<readonly ServerPreview[]>([]);
   const [hasSearched, setHasSearched] = useState(open && activeHost !== null);
   const [isSearching, setIsSearching] = useState(open && activeHost !== null);
   const [joiningServerKey, setJoiningServerKey] =
@@ -127,7 +127,7 @@ function JoinServerDialogForm({
     await searchServers(host.trim());
   }
 
-  async function handleJoin(server: Server) {
+  async function handleJoin(server: ServerPreview) {
     setJoiningServerKey(resourceKey(server));
     setError(null);
 
@@ -152,7 +152,8 @@ function JoinServerDialogForm({
       <AlertDialogHeader>
         <AlertDialogTitle>Join Server</AlertDialogTitle>
         <AlertDialogDescription>
-          Enter a host to view its public servers, then join the one you want.
+          Enter a host to view its servers. To join a private one, open a link
+          that invites you.
         </AlertDialogDescription>
       </AlertDialogHeader>
 
@@ -200,7 +201,9 @@ function JoinServerDialogForm({
             const isJoined = joinedServerKeys.has(serverKey);
             const isJoining = joiningServerKey === serverKey;
             const joinAction = isJoining ? "Joining..." : "Join";
-            const joinLabel = isJoined ? "Joined" : joinAction;
+            const isPrivate = server.visibility === "private";
+            const openLabel = isPrivate ? "Private" : joinAction;
+            const joinLabel = isJoined ? "Joined" : openLabel;
 
             return (
               <div
@@ -226,8 +229,8 @@ function JoinServerDialogForm({
                 <Button
                   type="button"
                   size="sm"
-                  variant={isJoined ? "outline" : "default"}
-                  disabled={isJoined || joiningServerKey !== null}
+                  variant={isJoined || isPrivate ? "outline" : "default"}
+                  disabled={isJoined || isPrivate || joiningServerKey !== null}
                   onClick={() => {
                     void handleJoin(server);
                   }}

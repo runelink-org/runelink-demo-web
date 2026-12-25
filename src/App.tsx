@@ -20,8 +20,10 @@ import type {
   ServerChannelKind,
   ServerChannelMove,
   ServerId,
+  ServerPreview,
   ServerRef,
   ServerThread,
+  ServerVisibility,
   ServerWithChannels,
   UserRef,
 } from "@runelink/sdk";
@@ -34,6 +36,7 @@ import { AuthScreen } from "@/components/AuthScreen";
 import { DmMemberList } from "@/components/dms/DmMemberList";
 import { DmSidebarPanel } from "@/components/dms/DmSidebarPanel";
 import { useDmMembers } from "@/components/dms/use-dm-members";
+import { JoinServerPage } from "@/components/JoinServerPage";
 import { MembersPage } from "@/components/members/MembersPage";
 import { ServerMemberList } from "@/components/members/ServerMemberList";
 import { MessagesPane } from "@/components/MessagesPane";
@@ -877,6 +880,11 @@ export function App() {
       return;
     }
 
+    if (route.screen === "join") {
+      document.title = "Join Server | RuneLink";
+      return;
+    }
+
     if (route.screen === "thread-settings") {
       document.title = selectedThread
         ? `${threadTitle(selectedThread)} Settings | RuneLink`
@@ -1318,7 +1326,8 @@ export function App() {
   const handleCreateServer = withCreateServerSpan(function* (
     host: Host,
     title: string,
-    description: string
+    description: string,
+    visibility: ServerVisibility
   ) {
     if (!activeAccount) return;
 
@@ -1327,6 +1336,7 @@ export function App() {
       {
         title,
         description: description.trim() || null,
+        visibility,
         default_channels: true,
       },
       targetHost
@@ -1338,13 +1348,19 @@ export function App() {
     navigate({ screen: "server", serverRef: server }, "push");
   });
 
-  function handleSearchServers(host: Host): RequestEffect<readonly Server[]> {
+  function handleSearchServers(
+    host: Host
+  ): RequestEffect<readonly ServerPreview[]> {
     if (!activeAccount) return Effect.succeed([]);
     return fetchServers(getTargetHost(host, activeAccount.host));
   }
 
-  const handleJoinServer = withJoinServerSpan(function* (serverRef: ServerRef) {
+  const handleJoinServer = withJoinServerSpan(function* (
+    serverRef: ServerRef,
+    inviteCode?: string
+  ) {
     if (!activeAccount) return;
+    const startPath = getAppRoutePath(getCurrentRoute());
 
     debugRunelink("join server start", {
       serverKey: resourceKey(serverRef),
@@ -1354,7 +1370,7 @@ export function App() {
     yield* createMembership({
       user_ref: activeAccount,
       server_ref: { host: serverRef.host, id: serverRef.id },
-      role: "member",
+      ...(inviteCode !== undefined && { invite_code: inviteCode }),
     });
     // The membership exists now, so a failed channel load shows in the
     // server's channel list rather than failing the join
@@ -1363,6 +1379,15 @@ export function App() {
       serverKey: resourceKey(serverRef),
       activeAccount,
     });
+    // Unless the user switched accounts or left the page meanwhile
+    const currentAccount = authAtom.pipe(getState, getActiveAccount);
+    if (
+      currentAccount === null ||
+      !sameUserRef(currentAccount, activeAccount) ||
+      getAppRoutePath(getCurrentRoute()) !== startPath
+    ) {
+      return;
+    }
     navigate({ screen: "server", serverRef }, "push");
   });
 
@@ -1388,6 +1413,28 @@ export function App() {
             navigate(destination, "push");
           }}
           onBack={handleCloseAuthScreen}
+        />
+      );
+    }
+    if (route.screen === "join") {
+      const { serverRef, inviteCode } = route;
+      return (
+        <JoinServerPage
+          key={`${activeAccountKey}:${getAppRoutePath(route)}`}
+          serverRef={serverRef}
+          inviteCode={inviteCode}
+          joinedServer={
+            hydratedServerByKey[resourceKey(serverRef)]?.server ??
+            (activeMemberships === undefined ? undefined : null)
+          }
+          joinedServerError={serversError}
+          onBack={() => {
+            backOrReplace({ screen: "home" });
+          }}
+          onOpenServer={() => {
+            handleSelectServer(serverRef);
+          }}
+          onJoinServer={handleJoinServer}
         />
       );
     }
@@ -1593,6 +1640,7 @@ export function App() {
   function sidebarLayoutClass() {
     if (shouldShowAuthScreen) return "flex w-auto";
     if (isServerSettingsOpen || isChannelSettingsOpen) return "hidden";
+    if (route.screen === "join") return "hidden sm:flex";
     if (isConversationOpen) return "hidden sm:flex";
     return "flex w-full sm:w-auto";
   }
@@ -1664,6 +1712,7 @@ export function App() {
           className={[
             "min-h-0 min-w-0 overflow-hidden",
             shouldShowAuthScreen ||
+            route.screen === "join" ||
             isConversationOpen ||
             isServerSettingsOpen ||
             isChannelSettingsOpen
