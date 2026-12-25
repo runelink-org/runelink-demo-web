@@ -7,11 +7,12 @@ import type { RequestEffect } from "@/lib/runelink-session";
 import { runFork } from "@/lib/runtime";
 
 /**
- * Loads something as it is shown, and again after each reconnect. Returns why
- * it last failed.
+ * Loads something as it is shown, and again after each reconnect or change of
+ * its version. Returns why it last failed.
  */
 export function useLoadWhileConnected(
-  load: () => RequestEffect<void>
+  load: () => RequestEffect<void>,
+  version?: string
 ): string | null {
   const [error, setError] = useState<string | null>(null);
   const isConnected = useAtomValue(
@@ -36,6 +37,7 @@ export function useLoadWhileConnected(
     return () => {
       fiber.interruptUnsafe();
     };
-  }, [isConnected]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Load again when the version changes.
+  }, [isConnected, version]);
   return error;
 }

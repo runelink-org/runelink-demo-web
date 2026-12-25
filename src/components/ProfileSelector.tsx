@@ -46,6 +46,7 @@ import {
   selectAccount as openAccount,
 } from "@/lib/auth-store";
 import { logOut } from "@/lib/logins-store";
+import { confirmLeaving } from "@/lib/use-app-navigation";
 import { connectionAtom } from "@/lib/runelink-session";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
@@ -147,7 +148,7 @@ export function ProfileSelector({
     setAccountPendingDelete(null);
   }
 
-  function selectAccount(account: UserRef) {
+  function selectAccount(account: UserRef, onSelected?: () => void) {
     // The active account with a session is already open, unless the auth
     // screen is covering it, in which case selecting it returns to it.
     if (
@@ -157,21 +158,38 @@ export function ProfileSelector({
     ) {
       return;
     }
-    onSelectAccount();
-    openAccount(account);
+    confirmLeaving(() => {
+      onSelectAccount();
+      openAccount(account);
+      onSelected?.();
+    });
+  }
+
+  function handleRemoveAccount(account: UserRef) {
+    if (!sameUserRef(account, activeAccount)) {
+      removeAccount(account);
+      return;
+    }
+    confirmLeaving(() => {
+      removeAccount(account);
+    });
   }
 
   function handleDeleteAccount(account: UserRef) {
     contextMenu.closeMenu();
-    if (!sameUserRef(account, activeAccount)) {
-      selectAccount(account);
-    }
-    // Deleting requires a session, so the confirmation is only shown once
-    // the account can be used, and never twice.
-    if (accountAuthByKey[accountStorageKey(account)] == null) {
-      toast("Log in to delete this account.");
+    const askToDelete = () => {
+      // Deleting requires a session, so the confirmation is only shown once
+      // the account can be used, and never twice.
+      if (accountAuthByKey[accountStorageKey(account)] == null) {
+        toast("Log in to delete this account.");
+      } else {
+        setAccountPendingDelete(account);
+      }
+    };
+    if (sameUserRef(account, activeAccount)) {
+      askToDelete();
     } else {
-      setAccountPendingDelete(account);
+      selectAccount(account, askToDelete);
     }
   }
 
@@ -303,7 +321,7 @@ export function ProfileSelector({
                       selectAccount(account);
                     }}
                     onRemove={() => {
-                      removeAccount(account);
+                      handleRemoveAccount(account);
                     }}
                     onDelete={() => {
                       handleDeleteAccount(account);
@@ -325,7 +343,9 @@ export function ProfileSelector({
 
           <DropdownMenuItem
             onClick={() => {
-              void runPromise(logOut());
+              confirmLeaving(() => {
+                void runPromise(logOut());
+              });
             }}
             disabled={!activeAccount || !activeAuth}
           >

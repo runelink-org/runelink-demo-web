@@ -99,13 +99,9 @@ import {
 } from "@/lib/memberships-store";
 import { messagesAtom } from "@/lib/messages-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
-import {
-  isParentChannel,
-  sameResource,
-  userRefKey,
-} from "@/lib/runelink-store-utils";
-import type { ParentServerChannel } from "@/lib/runelink-store-utils";
+import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 import { NewPostPage } from "@/components/forums/NewPostPage";
+import { DocumentPane } from "@/components/documents/DocumentPane";
 import { ForumPane } from "@/components/forums/ForumPane";
 import { useReadPost } from "@/lib/use-read-post";
 import { runFork, runPromise, startApp } from "@/lib/runtime";
@@ -657,16 +653,15 @@ export function App() {
     hydratingServerKey == null
       ? null
       : (serverErrorByKey[hydratingServerKey] ?? null);
-  // Categories can't be opened, so only text channels and forums count as
-  // selected
-  const selectedParentChannel = selectedServer?.channels.find(
-    (channel): channel is ParentServerChannel =>
-      channel.id === selectedChannelId && isParentChannel(channel)
+  const openChannel = selectedServer?.channels.find(
+    (channel) => channel.id === selectedChannelId
   );
   const selectedChannel =
-    selectedParentChannel?.kind === "text" ? selectedParentChannel : undefined;
-  const selectedForum =
-    selectedParentChannel?.kind === "forum" ? selectedParentChannel : undefined;
+    openChannel?.kind === "text" ? openChannel : undefined;
+  const selectedForum = openChannel?.kind === "forum" ? openChannel : undefined;
+  const selectedDocument =
+    openChannel?.kind === "document" ? openChannel : undefined;
+  const selectedParentChannel = selectedChannel ?? selectedForum;
   const threadRouteOpen =
     (route.screen === "thread" || route.screen === "thread-settings") &&
     // Until the user joins its server, a thread can't load
@@ -838,7 +833,10 @@ export function App() {
       ? null
       : (membersErrorByServerKey[serverSettingsServerKey] ?? null);
   const membersServerKey = serverSettingsServerKey ?? selectedServerKey;
-  const isConversationOpen = conversation !== null || forumScreen !== null;
+  const isConversationOpen =
+    conversation !== null ||
+    forumScreen !== null ||
+    selectedDocument !== undefined;
   // Wide layouts show members beside the channel instead of on their own page
   const isMembersPageOpen =
     (route.screen === "channel-members" || route.screen === "dm-members") &&
@@ -928,6 +926,11 @@ export function App() {
       return;
     }
 
+    if (selectedDocument) {
+      document.title = `${selectedDocument.title} | ${selectedServer.server.title}`;
+      return;
+    }
+
     if (!selectedChannel) {
       document.title = selectedServer.server.title;
       return;
@@ -951,6 +954,7 @@ export function App() {
     route.screen,
     selectedChannel,
     selectedForum,
+    selectedDocument,
     selectedServer,
     selectedThread,
     serverSettingsServer,
@@ -1274,7 +1278,8 @@ export function App() {
       description: null,
       parent_channel_id: parentChannelId,
     });
-    if (!isParentChannel(channel)) return;
+    // Categories can't be opened
+    if (channel.kind === "category") return;
 
     navigate(
       { screen: "channel", serverRef: server, channelId: channel.id },
@@ -1497,7 +1502,7 @@ export function App() {
           onDone={() => {
             backOrReplace(
               channelSettingsChannel !== null &&
-                isParentChannel(channelSettingsChannel)
+                channelSettingsChannel.kind !== "category"
                 ? {
                     screen: "channel",
                     serverRef: route.serverRef,
@@ -1560,6 +1565,18 @@ export function App() {
           canManage={canDeleteSelectedServer}
           activeAccount={activeAccount}
           onOpenRoute={handleOpenRoute}
+          onDeselectChannel={handleDeselectChannel}
+          onEditChannel={handleOpenChannelSettings}
+        />
+      );
+    }
+    // Also while the servers reload, as after reconnecting, to keep a draft
+    if (selectedDocument) {
+      return (
+        <DocumentPane
+          key={`${activeAccountKey}:${resourceKey(selectedDocument)}`}
+          channel={selectedDocument}
+          canManage={canDeleteSelectedServer}
           onDeselectChannel={handleDeselectChannel}
           onEditChannel={handleOpenChannelSettings}
         />

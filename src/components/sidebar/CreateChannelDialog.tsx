@@ -4,7 +4,7 @@ import type {
   ServerChannelId,
   ServerChannelKind,
 } from "@runelink/sdk";
-import { FolderPlus, Hash, MessagesSquare } from "lucide-react";
+import { FileText, FolderPlus, Hash, MessagesSquare } from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -92,6 +92,12 @@ const KINDS: Record<
     Icon: MessagesSquare,
     placeholder: "help",
   },
+  document: {
+    label: "Document",
+    noun: "Document",
+    Icon: FileText,
+    placeholder: "readme",
+  },
   category: {
     label: "Category",
     noun: "Category",
@@ -99,7 +105,7 @@ const KINDS: Record<
     placeholder: "Projects",
   },
 };
-const KIND_ORDER = ["text", "forum", "category"] as const;
+const KIND_ORDER = ["text", "forum", "document", "category"] as const;
 
 function CreateChannelDialogForm({
   request,
@@ -169,7 +175,7 @@ function CreateChannelDialogForm({
         <AlertDialogTitle>Create {noun}</AlertDialogTitle>
       </AlertDialogHeader>
 
-      <div className="grid grid-cols-3 gap-2" role="radiogroup">
+      <div className="grid grid-cols-2 gap-2" role="radiogroup">
         {KIND_ORDER.map((value) => [value, KINDS[value]] as const).map(
           ([value, { label, Icon }]) => (
             <Button
