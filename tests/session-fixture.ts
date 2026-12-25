@@ -34,6 +34,7 @@ export function controlledSession(
       }),
     login: () => Effect.die("Unexpected login"),
     signup: () => Effect.die("Unexpected signup"),
+    logInLinkedAccount: () => Effect.die("Unexpected login"),
     cancelPendingAuthentication: Effect.die("Unexpected cancellation"),
   };
 }

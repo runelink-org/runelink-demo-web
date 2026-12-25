@@ -67,6 +67,7 @@ type SidebarProps = {
   onSelectDm: (dmChannel: DmChannel) => void;
   onManageAccounts: () => void;
   onSelectAccount: () => void;
+  onOpenAccountSettings: () => void;
   onSelectServer: (serverRef: ServerRef) => void;
   onSelectChannel: (channel: ServerChannel) => void;
   onCreateServer: (
@@ -150,6 +151,7 @@ export function Sidebar({
   onSelectDm,
   onManageAccounts,
   onSelectAccount,
+  onOpenAccountSettings,
   onSelectServer,
   onSelectChannel,
   onCreateServer,
@@ -494,6 +496,7 @@ export function Sidebar({
           isAuthScreenOpen={accountRailOnly}
           onManageAccounts={onManageAccounts}
           onSelectAccount={onSelectAccount}
+          onOpenAccountSettings={onOpenAccountSettings}
         />
       </div>
 

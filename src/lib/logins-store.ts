@@ -1,0 +1,139 @@
+import type {
+  Login,
+  LoginSession,
+  LoginSessionId,
+  NewApiToken,
+  User,
+} from "@runelink/sdk";
+import * as Effect from "effect/Effect";
+import { getState, setState, stateAtom } from "@/lib/atom-registry";
+import { logoutActive } from "@/lib/auth-store";
+import { request } from "@/lib/runelink-session";
+import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import { cacheUsers } from "@/lib/users-store";
+
+type LoadedLogins = {
+  logins: readonly Login[];
+  sessions: readonly LoginSession[];
+  linkedAccounts: readonly User[];
+};
+
+// How the active account can log in, and the accounts it manages. Hosts send
+// no updates for these, so they are loaded each time they are shown.
+type LoginsState = { loaded: LoadedLogins | null };
+
+const initialState: LoginsState = { loaded: null };
+
+export const loginsAtom = stateAtom(initialState);
+
+function changeLoaded(
+  change: (loaded: LoadedLogins) => Partial<LoadedLogins>
+): void {
+  setState(loginsAtom, ({ loaded }) =>
+    loaded === null ? {} : { loaded: { ...loaded, ...change(loaded) } }
+  );
+}
+
+export const loadLogins = Effect.fn("Logins.load")(function* () {
+  const [logins, sessions, linkedAccounts] = yield* Effect.all(
+    [
+      request({ type: "logins_get_all" }),
+      request({ type: "login_sessions_get_all" }),
+      request({ type: "linked_accounts_get_all" }),
+    ],
+    { concurrency: "unbounded" }
+  );
+  cacheUsers(linkedAccounts.data);
+  setState(loginsAtom, {
+    loaded: {
+      logins: logins.data,
+      sessions: sessions.data,
+      linkedAccounts: linkedAccounts.data,
+    },
+  });
+});
+
+export const createPassword = Effect.fn("Logins.createPassword")(function* (
+  password: string
+) {
+  const { data } = yield* request({
+    type: "logins_create_password",
+    data: { password },
+  });
+  changeLoaded(({ logins }) => ({ logins: [...logins, data] }));
+});
+
+export const createApiToken = Effect.fn("Logins.createApiToken")(function* (
+  newApiToken: NewApiToken
+) {
+  const { data } = yield* request({
+    type: "logins_create_api_token",
+    data: newApiToken,
+  });
+  changeLoaded(({ logins }) => ({ logins: [...logins, data.login] }));
+  return data;
+});
+
+/** Whether deleting a login logs out this client. */
+export function isCurrentLogin(
+  login: Login,
+  sessions: readonly LoginSession[]
+): boolean {
+  // An account has one password at most, and API tokens have no sessions.
+  return sessions.some(
+    (session) => session.current && session.login_kind === login.kind
+  );
+}
+
+/** Deletes a login, along with the sessions it started. */
+export const deleteLogin = Effect.fn("Logins.delete")(function* (login: Login) {
+  const sessions = getState(loginsAtom).loaded?.sessions ?? [];
+  const isCurrent = isCurrentLogin(login, sessions);
+  yield* request({ type: "logins_delete", data: { login_id: login.id } }).pipe(
+    // Already deleted, such as by another client
+    Effect.catchTags({ RunelinkNotFoundError: () => Effect.void })
+  );
+  if (isCurrent) {
+    // The host only logs out the connection, which stays open
+    logoutActive();
+    return;
+  }
+  changeLoaded((loaded) => ({
+    logins: loaded.logins.filter(({ id }) => id !== login.id),
+    sessions: loaded.sessions.filter(
+      ({ login_kind }) => login_kind !== login.kind
+    ),
+  }));
+});
+
+export const deleteLoginSession = Effect.fn("Logins.deleteSession")(function* (
+  sessionId: LoginSessionId
+) {
+  yield* request({
+    type: "login_sessions_delete",
+    data: { session_id: sessionId },
+  }).pipe(
+    // Already over, such as by logging out
+    Effect.catchTags({ RunelinkNotFoundError: () => Effect.void })
+  );
+  changeLoaded(({ sessions }) => ({
+    sessions: sessions.filter(({ id }) => id !== sessionId),
+  }));
+});
+
+export const createLinkedAccount = Effect.fn("Logins.createLinkedAccount")(
+  function* (name: string) {
+    const { data } = yield* request({
+      type: "linked_accounts_create",
+      data: { name },
+    });
+    cacheUsers([data]);
+    changeLoaded(({ linkedAccounts }) => ({
+      linkedAccounts: [...linkedAccounts, data],
+    }));
+  }
+);
+
+bindStoreToActiveAccount(() => {
+  setState(loginsAtom, initialState);
+});

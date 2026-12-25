@@ -169,8 +169,16 @@ beforeEach(() => {
   stalled = false;
   const authCache = {
     accounts: {
-      "test@localhost": { refresh_token: "test", access_token: "test" },
-      "other@localhost": { refresh_token: "other", access_token: "other" },
+      "test@localhost": {
+        refresh_token: "test",
+        access_token: "test",
+        client_id: "test",
+      },
+      "other@localhost": {
+        refresh_token: "other",
+        access_token: "other",
+        client_id: "other",
+      },
     },
   };
   // The session reloads the stored tokens when it starts.
@@ -510,6 +518,116 @@ it.effect(
         yield* waitFor(
           () => registry.get(presenceStore.presenceAtom).chosenStatus === null
         );
+      })
+    ),
+  options
+);
+
+const newTokens = {
+  access_token: "new",
+  token_type: "Bearer",
+  expires_in: 3600,
+  refresh_token: "new",
+  scope: "openid",
+};
+
+// Starts logging in to `other` as its manager, until the client refreshes its
+// saved session
+const startLinkedLogin = Effect.fn("SessionTest.startLinkedLogin")(function* (
+  session: (typeof RunelinkSessionModule)["RunelinkSession"]["Service"]
+) {
+  yield* authenticate();
+  const login = yield* Effect.forkScoped(session.logInLinkedAccount(other), {
+    startImmediately: true,
+  });
+  return { login, refresh: yield* waitForRequest("auth_token_refresh") };
+});
+
+// The active account, and the refresh token saved for `other`
+function savedSessions() {
+  const { config, authCache } = registry.get(authStore.authAtom);
+  return [
+    config.active_account,
+    authCache.accounts["other@localhost"]?.refresh_token,
+  ];
+}
+
+it.effect(
+  "a linked account whose saved session was revoked gets a new one",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        const { login, refresh } = yield* startLinkedLogin(session);
+        assert.notEqual(refresh.socket, sockets[0]);
+        refresh.socket.receive({
+          type: "error",
+          data: {
+            request_id: refresh.request.request_id,
+            event_id: refresh.request.request_id,
+            error: { code: "auth_error", message: "Revoked", details: null },
+          },
+        });
+
+        // From the manager, who stays logged in meanwhile
+        const request = yield* waitFor(() =>
+          trace.find(
+            (entry): entry is Sent =>
+              isSent(entry) &&
+              entry.request.request.type === "linked_accounts_log_in"
+          )
+        );
+        assert.equal(request.socket, sockets[0]);
+        request.socket.reply(request, {
+          type: "linked_accounts_log_in",
+          data: newTokens,
+        });
+        yield* Fiber.join(login);
+        assert.deepEqual(savedSessions(), [other, "new"]);
+      })
+    ),
+  options
+);
+
+it.effect(
+  "a linked account's saved session is used while the host accepts it",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        const { login, refresh } = yield* startLinkedLogin(session);
+        refresh.socket.reply(refresh, { type: "auth_token", data: newTokens });
+        yield* Fiber.join(login);
+        assert.deepEqual(savedSessions(), [other, "new"]);
+        assert.equal(sentIndex("linked_accounts_log_in"), -1);
+      })
+    ),
+  options
+);
+
+it.effect(
+  "logging out cancels logging in to a linked account, but keeps its new token",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        const { login, refresh } = yield* startLinkedLogin(session);
+        authStore.logoutActive();
+        refresh.socket.reply(refresh, { type: "auth_token", data: newTokens });
+        yield* Fiber.join(login);
+        assert.deepEqual(savedSessions(), [account, "new"]);
+      })
+    ),
+  options
+);
+
+it.effect(
+  "a linked account removed while logging in to it stays removed",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        const { login, refresh } = yield* startLinkedLogin(session);
+        authStore.removeAccount(other);
+        refresh.socket.reply(refresh, { type: "auth_token", data: newTokens });
+        yield* Fiber.join(login);
+        assert.deepEqual(savedSessions(), [account, undefined]);
       })
     ),
   options

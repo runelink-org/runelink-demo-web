@@ -1,9 +1,10 @@
 import { threadTitle } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
-import { Archive, ArchiveRestore, ArrowLeft, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import type { SubmitEvent } from "react";
+import { SettingsLayout } from "@/components/SettingsLayout";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,52 +25,6 @@ type ThreadSettingsPageProps = {
   onDeleted: () => void;
 };
 
-function ThreadSettingsLayout({
-  title,
-  noun,
-  onBack,
-  children,
-}: {
-  // None while it loads
-  title?: string;
-  noun: string;
-  onBack: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="border-b border-border/70 bg-background/80 px-4 py-4 backdrop-blur sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="-ml-2 size-9 shrink-0 rounded-full"
-            onClick={onBack}
-            aria-label={`Back from ${noun.toLowerCase()} settings`}
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
-          <h1 className="min-w-0 truncate text-xl font-semibold text-foreground">
-            <span className="font-medium text-muted-foreground">
-              {noun} Settings
-            </span>
-            {title === undefined ? null : (
-              <>
-                <span className="px-2 text-muted-foreground">/</span>
-                <span>{title}</span>
-              </>
-            )}
-          </h1>
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-5 sm:px-6">
-        {children}
-      </div>
-    </section>
-  );
-}
-
 export function ThreadSettingsPage({
   thread,
   canManage,
@@ -81,13 +36,13 @@ export function ThreadSettingsPage({
   if (!thread) {
     const noun = isPost ? "Post" : "Thread";
     return (
-      <ThreadSettingsLayout noun={noun} onBack={onDone}>
+      <SettingsLayout noun={noun} onBack={onDone}>
         <div className="flex h-full items-center justify-center">
           <p className="text-sm text-muted-foreground">
             Loading {noun.toLowerCase()} settings...
           </p>
         </div>
-      </ThreadSettingsLayout>
+      </SettingsLayout>
     );
   }
   return (
@@ -149,11 +104,7 @@ function ThreadSettingsForm({
   }
 
   return (
-    <ThreadSettingsLayout
-      title={threadTitle(thread)}
-      noun={noun}
-      onBack={onDone}
-    >
+    <SettingsLayout title={threadTitle(thread)} noun={noun} onBack={onDone}>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <section>
           <h2 className="text-base font-semibold text-foreground">Overview</h2>
@@ -244,6 +195,6 @@ function ThreadSettingsForm({
           onDeleted={onDeleted}
         />
       </div>
-    </ThreadSettingsLayout>
+    </SettingsLayout>
   );
 }

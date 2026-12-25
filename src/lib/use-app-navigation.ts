@@ -241,6 +241,7 @@ export function useAppNavigation() {
       if (
         currentRoute.screen !== "auth" &&
         currentRoute.screen !== "join" &&
+        currentRoute.screen !== "account-settings" &&
         !isDmRoute(currentRoute) &&
         !isValidChannelRoute &&
         !isValidSettingsRoute &&
@@ -340,7 +341,8 @@ export function useAppNavigation() {
         break;
       }
       case "auth":
-      case "join": {
+      case "join":
+      case "account-settings": {
         break;
       }
     }

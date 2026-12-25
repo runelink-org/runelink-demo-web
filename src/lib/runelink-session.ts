@@ -35,7 +35,11 @@ import {
   stateAtom,
 } from "@/lib/atom-registry";
 import { checkAccountDeleted } from "@/lib/account-deletion";
-import { normalizeAccountInput, sameUserRef } from "@/lib/account-storage";
+import {
+  accountStorageKey,
+  normalizeAccountInput,
+  sameUserRef,
+} from "@/lib/account-storage";
 import type { StoredAccountAuth } from "@/lib/account-storage";
 import {
   authAtom,
@@ -45,6 +49,7 @@ import {
   getActiveAccountAuth,
   isSavedAccount,
   persistAuthenticatedAccount,
+  selectAccount,
   storeAccountToken,
 } from "@/lib/auth-store";
 import type {
@@ -161,6 +166,11 @@ export class RunelinkSession extends Context.Service<
     readonly signup: (
       credentials: AccountCredentials
     ) => Effect.Effect<void, AuthFailure>;
+    // Switches to an account that the active account manages, with its saved
+    // session if the host still accepts it, or else a new one.
+    readonly logInLinkedAccount: (
+      userRef: UserRef
+    ) => Effect.Effect<void, RequestFailure | SessionStorageError>;
     // Cancels a login or signup that is still connecting.
     readonly cancelPendingAuthentication: Effect.Effect<void>;
   }
@@ -178,11 +188,18 @@ export const login = (credentials: AccountCredentials) =>
 export const signup = (credentials: AccountCredentials) =>
   Effect.flatMap(RunelinkSession, (session) => session.signup(credentials));
 
+export const logInLinkedAccount = (userRef: UserRef) =>
+  Effect.flatMap(RunelinkSession, (session) =>
+    session.logInLinkedAccount(userRef)
+  );
+
 export const cancelPendingAuthentication = Effect.flatMap(
   RunelinkSession,
   (session) => session.cancelPendingAuthentication
 );
 
+// Names sessions that this client starts, for the user
+const SESSION_NAME = "Web client";
 const AUTH_REQUEST_TIMEOUT_MS = 10_000;
 // After this long in the background (e.g. sleep), the socket may look open
 // while no longer delivering messages, so it is replaced on return.
@@ -322,16 +339,15 @@ const authenticateWithAccessToken = Effect.fn(
   return undefined;
 });
 
-const authenticateWithRefreshToken = Effect.fn(
-  "RunelinkSession.authenticateWithRefreshToken"
-)(function* (
+// Keep the browser randomUUID contract. Effect uuidV4Unsafe uses getRandomValues instead.
+// @effect-diagnostics-next-line cryptoRandomUUID:off
+const newClientId = () => crypto.randomUUID();
+
+const refreshTokens = Effect.fn("RunelinkSession.refreshTokens")(function* (
   connection: Connection,
-  userRef: UserRef,
   auth: StoredAccountAuth
 ) {
-  // Keep the browser randomUUID contract. Effect uuidV4Unsafe uses getRandomValues instead.
-  // @effect-diagnostics-next-line cryptoRandomUUIDInEffect:off
-  const clientId = auth.client_id ?? crypto.randomUUID();
+  const clientId = auth.client_id ?? newClientId();
   const reply = yield* connection
     .request({
       type: "auth_token_refresh",
@@ -342,16 +358,27 @@ const authenticateWithRefreshToken = Effect.fn(
       },
     })
     .pipe(Effect.timeout(AUTH_REQUEST_TIMEOUT_MS));
+  return { tokens: reply.data, clientId };
+});
+
+const authenticateWithRefreshToken = Effect.fn(
+  "RunelinkSession.authenticateWithRefreshToken"
+)(function* (
+  connection: Connection,
+  userRef: UserRef,
+  auth: StoredAccountAuth
+) {
+  const { tokens, clientId } = yield* refreshTokens(connection, auth);
 
   if (!isActiveSession(userRef, auth)) {
     return yield* new SessionChangedError();
   }
   yield* saveSession(() => {
-    storeAccountToken(userRef, reply.data, clientId);
+    storeAccountToken(userRef, tokens, clientId);
   });
   // The host replaces the refresh token, so the session continues with the
   // new one.
-  return { ...auth, refresh_token: reply.data.refresh_token };
+  return { ...auth, refresh_token: tokens.refresh_token };
 });
 
 // The message of a failure, or of an unexpected error, to show the user
@@ -884,9 +911,7 @@ function* make(
     )(function* (credentials: AccountCredentials) {
       const userRef = yield* normalizeCredentials(credentials);
       const { password } = credentials;
-      // Keep the browser randomUUID contract. Effect uuidV4Unsafe uses getRandomValues instead.
-      // @effect-diagnostics-next-line cryptoRandomUUIDInEffect:off
-      const clientId = crypto.randomUUID();
+      const clientId = newClientId();
       const tokenResponse = yield* Effect.gen(function* () {
         explicitAuthenticationInProgress = true;
         setConnectionState({
@@ -919,6 +944,7 @@ function* make(
             password,
             client_id: clientId,
             scope: "openid",
+            session_name: SESSION_NAME,
           },
         });
         explicitAuthenticationInProgress = false;
@@ -946,6 +972,82 @@ function* make(
       });
     });
   }
+
+  // Refreshes a saved session on a connection of its own, to stay logged in to
+  // the active account
+  const refreshSavedSession = Effect.fn("RunelinkSession.refreshSavedSession")(
+    function* (host: Host, auth: StoredAccountAuth) {
+      const secure = yield* resolveHostTransport(host);
+      const connection = yield* RunelinkConnection.make({
+        host,
+        autoReconnect: false,
+        transportSecurity: secure ? "secure-only" : "insecure-only",
+      });
+      yield* connection.connect.pipe(Effect.timeout(AUTH_REQUEST_TIMEOUT_MS));
+      return yield* refreshTokens(connection, auth);
+    },
+    Effect.scoped,
+    Effect.provideContext(context)
+  );
+
+  const logInLinked = Effect.fn("RunelinkSession.logInLinkedAccount")(
+    function* (userRef: UserRef) {
+      const { activeAuth: managerAuth } = getAuthSnapshot();
+      if (!managerAuth) return yield* new NotConnectedError();
+      const savedAuth = () =>
+        getState(authAtom).authCache.accounts[accountStorageKey(userRef)] ??
+        null;
+      const auth = savedAuth();
+      // Whether the user logged out, switched accounts, started another login,
+      // or removed the linked account meanwhile. Each login has its own client
+      // ID, which refreshes keep.
+      const isAbandoned = () =>
+        explicitAuthenticationInProgress ||
+        getAuthSnapshot().activeAuth?.client_id !== managerAuth.client_id ||
+        (auth !== null && savedAuth() === null);
+
+      if (auth !== null) {
+        const refreshed = yield* refreshSavedSession(userRef.host, auth).pipe(
+          Effect.catchTags({
+            RunelinkAuthError: () => Effect.succeed("rejected" as const),
+            RunelinkNotFoundError: () => Effect.succeed("rejected" as const),
+          }),
+          // The sync after switching accounts retries other failures.
+          Effect.orElseSucceed(() => "unknown" as const)
+        );
+        // Saved even if abandoned, since the host replaced the saved token
+        if (
+          typeof refreshed === "object" &&
+          savedAuth()?.refresh_token === auth.refresh_token
+        ) {
+          yield* saveSession(() => {
+            storeAccountToken(userRef, refreshed.tokens, refreshed.clientId);
+          });
+        }
+        if (isAbandoned()) return;
+        if (refreshed !== "rejected") {
+          yield* saveSession(() => {
+            selectAccount(userRef);
+          });
+          return;
+        }
+      }
+
+      const clientId = newClientId();
+      const reply = yield* sendRequest({
+        type: "linked_accounts_log_in",
+        data: {
+          name: userRef.name,
+          client_id: clientId,
+          session_name: SESSION_NAME,
+        },
+      });
+      if (isAbandoned()) return;
+      yield* saveSession(() => {
+        persistAuthenticatedAccount(userRef, reply.data, clientId);
+      });
+    }
+  );
 
   const cancelAuthentication = Effect.sync(() => {
     if (!explicitAuthenticationInProgress) return;
@@ -1046,6 +1148,7 @@ function* make(
     request: sendRequest,
     login: passwordAuth(false),
     signup: passwordAuth(true),
+    logInLinkedAccount: logInLinked,
     cancelPendingAuthentication: cancelAuthentication,
   });
 }

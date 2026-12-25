@@ -21,6 +21,8 @@ type TextInputDialogProps = {
   onClose: () => void;
   title: string;
   label: string;
+  // Hides the value, which password managers can offer to save
+  isNewPassword?: boolean;
   initialValue?: string;
   placeholder?: string;
   submitLabel: string;
@@ -39,6 +41,7 @@ export function TextInputDialog({
   onClose,
   title,
   label,
+  isNewPassword = false,
   initialValue = "",
   placeholder,
   submitLabel,
@@ -96,6 +99,10 @@ export function TextInputDialog({
             <Label htmlFor="text-input-dialog-value">{label}</Label>
             <Input
               id="text-input-dialog-value"
+              {...(isNewPassword && {
+                type: "password",
+                autoComplete: "new-password",
+              })}
               value={value}
               onChange={(event) => {
                 setValue(event.target.value);
