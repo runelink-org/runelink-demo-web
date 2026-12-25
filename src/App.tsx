@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
+import { AccountSettingsPage } from "@/components/account-settings/AccountSettingsPage";
 import { AuthScreen } from "@/components/AuthScreen";
 import { DmMemberList } from "@/components/dms/DmMemberList";
 import { DmSidebarPanel } from "@/components/dms/DmSidebarPanel";
@@ -222,7 +223,9 @@ export function App() {
     navigationAtom,
     (state) => state.selectedServerRef
   );
-  const isDmView = isDmRoute(route);
+  const isAccountSettingsOpen = route.screen === "account-settings";
+  // The account's settings aren't of a server either
+  const isDmView = isDmRoute(route) || isAccountSettingsOpen;
   // Servers aren't selected while DMs are
   const selectedServerKey =
     isDmView || selectedServerRef == null
@@ -885,6 +888,11 @@ export function App() {
       return;
     }
 
+    if (isAccountSettingsOpen) {
+      document.title = "Account Settings | RuneLink";
+      return;
+    }
+
     if (route.screen === "thread-settings") {
       document.title = selectedThread
         ? `${threadTitle(selectedThread)} Settings | RuneLink`
@@ -948,6 +956,7 @@ export function App() {
     conversation,
     isDmView,
     isMembersPageOpen,
+    isAccountSettingsOpen,
     isChannelSettingsOpen,
     channelSettingsChannel,
     isServerSettingsOpen,
@@ -1438,6 +1447,17 @@ export function App() {
         />
       );
     }
+    if (isAccountSettingsOpen) {
+      return (
+        <AccountSettingsPage
+          key={activeAccountKey}
+          account={activeAccount}
+          onDone={() => {
+            backOrReplace(dmsRoute);
+          }}
+        />
+      );
+    }
     if (route.screen === "thread-settings") {
       return (
         <ThreadSettingsPage
@@ -1639,7 +1659,13 @@ export function App() {
 
   function sidebarLayoutClass() {
     if (shouldShowAuthScreen) return "flex w-auto";
-    if (isServerSettingsOpen || isChannelSettingsOpen) return "hidden";
+    if (
+      isAccountSettingsOpen ||
+      isServerSettingsOpen ||
+      isChannelSettingsOpen
+    ) {
+      return "hidden";
+    }
     if (route.screen === "join") return "hidden sm:flex";
     if (isConversationOpen) return "hidden sm:flex";
     return "flex w-full sm:w-auto";
@@ -1690,6 +1716,9 @@ export function App() {
             onSelectAccount={() => {
               handleOpenAuth(true);
             }}
+            onOpenAccountSettings={() => {
+              navigate({ screen: "account-settings" }, "push");
+            }}
             onSelectServer={handleSelectServer}
             onSelectChannel={handleSelectChannel}
             onCreateServer={handleCreateServer}
@@ -1714,6 +1743,7 @@ export function App() {
             shouldShowAuthScreen ||
             route.screen === "join" ||
             isConversationOpen ||
+            isAccountSettingsOpen ||
             isServerSettingsOpen ||
             isChannelSettingsOpen
               ? "flex flex-1"

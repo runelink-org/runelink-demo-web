@@ -25,6 +25,7 @@ const decodeThreadId = Schema.decodeUnknownOption(ServerThreadIdSchema);
 export type AppRoute =
   | { screen: "home" }
   | { screen: "auth" }
+  | { screen: "account-settings" }
   | { screen: "server"; serverRef: ServerRef }
   | {
       screen: "channel";
@@ -171,6 +172,10 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
     return { screen: "auth" };
   }
 
+  if (pathname === "/settings" || pathname === "/settings/") {
+    return { screen: "account-settings" };
+  }
+
   const threadMatch =
     /^\/servers\/([^/]+)\/([^/]+)\/channels\/([^/]+)\/threads\/([^/]+)(\/settings)?\/?$/u.exec(
       pathname
@@ -278,6 +283,9 @@ export function getAppRoutePath(
     }
     case "auth": {
       return "/auth";
+    }
+    case "account-settings": {
+      return "/settings";
     }
     case "server": {
       return serverPath(route.serverRef);

@@ -4,15 +4,14 @@ import {
   LoaderCircle,
   LogOut,
   MoreHorizontal,
-  Pencil,
   Plus,
+  SlidersHorizontal,
   Trash2,
   TriangleAlert,
   UserCircle2,
   X,
 } from "lucide-react";
-import type { User, UserRef } from "@runelink/sdk";
-import * as Effect from "effect/Effect";
+import type { UserRef } from "@runelink/sdk";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -24,7 +23,6 @@ import {
 import { UserLabel } from "@/components/members/UserLabel";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
 import { PresenceStatusSubmenu } from "@/components/PresenceStatusSubmenu";
-import { TextInputDialog } from "@/components/TextInputDialog";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,13 +48,14 @@ import {
 } from "@/lib/auth-store";
 import { connectionAtom } from "@/lib/runelink-session";
 import { userRefKey } from "@/lib/runelink-store-utils";
-import { updateDisplayName, usersAtom } from "@/lib/users-store";
+import { usersAtom } from "@/lib/users-store";
 import { cn } from "@/lib/utils";
 
 type ProfileSelectorProps = {
   isAuthScreenOpen: boolean;
   onManageAccounts: () => void;
   onSelectAccount: () => void;
+  onOpenAccountSettings: () => void;
 };
 
 const statusLabels = {
@@ -72,6 +71,7 @@ export function ProfileSelector({
   isAuthScreenOpen,
   onManageAccounts,
   onSelectAccount,
+  onOpenAccountSettings,
 }: ProfileSelectorProps) {
   const contextMenu = useContextActionsMenu();
   const [accountPendingDelete, setAccountPendingDelete] =
@@ -85,7 +85,6 @@ export function ProfileSelector({
   const activeUser = useAtomValue(usersAtom, (state) =>
     activeAccount ? state.userByRefKey[userRefKey(activeAccount)] : undefined
   );
-  const [userEditing, setUserEditing] = useState<User | null>(null);
   const activeAuth = useAtomValue(authAtom, getActiveAccountAuth);
   const connectionStatus = useAtomValue(
     connectionAtom,
@@ -255,14 +254,10 @@ export function ProfileSelector({
             ) : null}
 
             <PresenceStatusSubmenu />
-            {activeUser ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  setUserEditing(activeUser);
-                }}
-              >
-                <Pencil />
-                Edit Display Name
+            {activeAuth ? (
+              <DropdownMenuItem onClick={onOpenAccountSettings}>
+                <SlidersHorizontal />
+                Account Settings
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuGroup>
@@ -336,25 +331,6 @@ export function ProfileSelector({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {userEditing ? (
-        <TextInputDialog
-          onClose={() => {
-            setUserEditing(null);
-          }}
-          title="Edit Display Name"
-          label="Display Name"
-          initialValue={userEditing.display_name ?? ""}
-          placeholder={userEditing.name}
-          submitLabel="Save"
-          pendingLabel="Saving..."
-          onSubmit={(value) =>
-            updateDisplayName(
-              userEditing,
-              value.trim() === "" ? null : value
-            ).pipe(Effect.as(null))
-          }
-        />
-      ) : null}
       <DeleteAccountDialog
         account={accountPendingDelete}
         onOpenChange={(open) => {
