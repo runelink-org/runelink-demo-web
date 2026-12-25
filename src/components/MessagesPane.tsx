@@ -435,8 +435,9 @@ function firstRowPast(
   return low;
 }
 
-// The topmost message in view and how far its top is below the top of the
-// view. In a post without replies, that's its starter.
+// The first message that ends below the top of the view, and how far its top is
+// from there. A post's starter stands in only without one, since editing can
+// resize the starter without saving its offset again.
 function readScrollPosition(scroller: HTMLElement): MessageScrollPosition {
   const { top } = scroller.getBoundingClientRect();
   const rows = messageRows(scroller);
@@ -680,13 +681,10 @@ function MessageList({
     editing: editingMessage?.id === message.id ? editingMessage : null,
   });
 
-  // At the start of a thread, the message it started from
+  // At the start of a thread, the message it started from. It shows before the
+  // window loads too, such as while offline, to keep the reader's place in it.
   let threadStart: ReactNode = null;
-  if (
-    conversation.kind === "thread" &&
-    messageWindow !== undefined &&
-    messageWindow.before == null
-  ) {
+  if (conversation.kind === "thread" && messageWindow?.before == null) {
     threadStart =
       conversation.channel.kind === "forum" ? (
         <PostStarter
