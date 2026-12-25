@@ -620,7 +620,6 @@ export function Sidebar({
 
       <CreateChannelDialog
         request={createChannelRequest}
-        serverTitle={createChannelRequest?.server.title ?? null}
         channels={createChannelServer?.channels ?? []}
         onOpenChange={(open) => {
           if (!open) {
