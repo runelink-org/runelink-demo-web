@@ -23,10 +23,13 @@ export type TargetHost = Host | null;
 
 export type TextServerChannel = Extract<ServerChannel, { kind: "text" }>;
 export type ForumServerChannel = Extract<ServerChannel, { kind: "forum" }>;
+export type DocumentServerChannel = Extract<
+  ServerChannel,
+  { kind: "document" }
+>;
 /** A channel that threads are started beneath. */
 export type ParentServerChannel = TextServerChannel | ForumServerChannel;
 
-/** Whether a channel opens, as text channels and forums do. */
 export function isParentChannel(
   channel: ServerChannel
 ): channel is ParentServerChannel {

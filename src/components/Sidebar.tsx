@@ -37,6 +37,7 @@ import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
 import { UnreadDmRailLinks } from "@/components/sidebar/UnreadDmRailLinks";
 import { Separator } from "@/components/ui/separator";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { confirmLeaving } from "@/lib/use-app-navigation";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { readPositionsAtom } from "@/lib/read-positions-store";
@@ -347,18 +348,29 @@ export function Sidebar({
     nextSelection: PendingSelection,
     commitSelection: () => void
   ) {
-    if (pendingNavigationTimeoutRef.current !== null) {
-      window.clearTimeout(pendingNavigationTimeoutRef.current);
+    const select = () => {
+      if (pendingNavigationTimeoutRef.current !== null) {
+        window.clearTimeout(pendingNavigationTimeoutRef.current);
+      }
+
+      flushSync(() => {
+        setPendingSelection(nextSelection);
+      });
+
+      pendingNavigationTimeoutRef.current = window.setTimeout(() => {
+        pendingNavigationTimeoutRef.current = null;
+        commitSelection();
+      }, 0);
+    };
+    // Selecting what's already open doesn't leave it
+    if (
+      nextSelection.serverKey === selectedServerKey &&
+      nextSelection.channelId === selectedChannelId
+    ) {
+      select();
+    } else {
+      confirmLeaving(select);
     }
-
-    flushSync(() => {
-      setPendingSelection(nextSelection);
-    });
-
-    pendingNavigationTimeoutRef.current = window.setTimeout(() => {
-      pendingNavigationTimeoutRef.current = null;
-      commitSelection();
-    }, 0);
   }
 
   const serverSelectionHint =

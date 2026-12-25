@@ -39,8 +39,7 @@ export function UnsavedChangesDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
           <AlertDialogDescription>
-            You have unsaved changes to this {noun}. Discard them and leave
-            settings?
+            You have unsaved changes to this {noun}. Discard them and leave?
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -49,6 +48,8 @@ export function UnsavedChangesDialog({
             variant="destructive"
             onClick={() => {
               pendingLeave?.();
+              // Leaving can take a moment, such as to log out
+              setPendingLeave(null);
             }}
           >
             Discard

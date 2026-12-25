@@ -29,22 +29,28 @@ type ChannelActionsMenuProps = {
 
 function getCopyOptions(channel: ServerChannel): CopyOption[] {
   const path = formatChannelCliPath(channel);
+  const link = {
+    label: "Channel Link",
+    value: new URL(
+      getAppRoutePath({
+        screen: "channel",
+        serverRef: serverRefOf(channel),
+        channelId: channel.id,
+      }),
+      window.location.origin
+    ).href,
+    successLabel: "Copied channel link.",
+  };
+  const cliPath = {
+    label: "Path for CLI",
+    value: path,
+    successLabel: "Copied CLI path.",
+  };
   switch (channel.kind) {
     case "text":
     case "forum": {
       return [
-        {
-          label: "Channel Link",
-          value: new URL(
-            getAppRoutePath({
-              screen: "channel",
-              serverRef: serverRefOf(channel),
-              channelId: channel.id,
-            }),
-            window.location.origin
-          ).href,
-          successLabel: "Copied channel link.",
-        },
+        link,
         {
           label: "Raw Text Channel ID",
           value: channel.text_channel_id,
@@ -63,13 +69,10 @@ function getCopyOptions(channel: ServerChannel): CopyOption[] {
       ];
     }
     case "category": {
-      return [
-        {
-          label: "Path for CLI",
-          value: path,
-          successLabel: "Copied CLI path.",
-        },
-      ];
+      return [cliPath];
+    }
+    case "document": {
+      return [link, cliPath];
     }
   }
 }

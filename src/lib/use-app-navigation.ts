@@ -25,7 +25,7 @@ import {
 import type { AppRoute } from "@/lib/app-route";
 import { firstTextChannel } from "@/lib/channel-tree";
 import { getState } from "@/lib/atom-registry";
-import { isParentChannel, sameResource } from "@/lib/runelink-store-utils";
+import { sameResource } from "@/lib/runelink-store-utils";
 import {
   navigationAtom,
   selectChannel,
@@ -60,7 +60,7 @@ export function getFallbackSelection(
   }
 
   const selectedChannel = nextServer.channels.find(
-    (channel) => channel.id === channelId && isParentChannel(channel)
+    (channel) => channel.id === channelId && channel.kind !== "category"
   );
   const nextChannel = selectedChannel ?? firstTextChannel(nextServer.channels);
   return { serverRef, channelId: nextChannel?.id ?? null };
