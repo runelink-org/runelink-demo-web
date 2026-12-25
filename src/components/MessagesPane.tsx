@@ -433,13 +433,18 @@ function firstRowPast(
 }
 
 // The topmost message in view and how far its top is below the top of the
-// view
+// view. In a post without replies, that's its starter.
 function readScrollPosition(scroller: HTMLElement): MessageScrollPosition {
   const { top } = scroller.getBoundingClientRect();
   const rows = messageRows(scroller);
-  const row = rows[firstRowPast(rows, (rect) => rect.bottom > top)];
+  const row =
+    rows[firstRowPast(rows, (rect) => rect.bottom > top)] ??
+    scroller.querySelector<HTMLElement>(
+      "[data-post-starter] [data-message-id]"
+    );
+  if (row === null) return null;
   const messageId = idOfRow(row);
-  if (row === undefined || messageId === null) return null;
+  if (messageId === null) return null;
   return { messageId, offset: row.getBoundingClientRect().top - top };
 }
 
