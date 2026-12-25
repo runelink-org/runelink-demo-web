@@ -2,7 +2,7 @@ import type { ServerMember, ServerRef } from "@runelink/sdk";
 import { MemberActionsMenu } from "@/components/members/MemberActionsMenu";
 import type { MemberActionsMenuProps } from "@/components/members/MemberActionsMenu";
 import { MemberList } from "@/components/members/MemberList";
-import { deleteMembership, upsertMembership } from "@/lib/memberships-store";
+import { deleteMembership, updateMembership } from "@/lib/memberships-store";
 import { memo } from "react";
 
 type ServerMemberListProps = {
@@ -24,11 +24,7 @@ export function ServerMemberActionsMenu({
       canMessage
       canStepDown
       onChangeRole={(role) =>
-        upsertMembership({
-          user_ref: props.userRef,
-          server_ref: serverRef,
-          role,
-        })
+        updateMembership(serverRef, props.userRef, { role })
       }
       onRemove={() => deleteMembership(serverRef, props.userRef)}
     />

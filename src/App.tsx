@@ -91,7 +91,7 @@ import {
   fetchMembersByServer,
   fetchMembershipsByUser,
   membershipsAtom,
-  upsertMembership,
+  createMembership,
 } from "@/lib/memberships-store";
 import { messagesAtom } from "@/lib/messages-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
@@ -1351,7 +1351,7 @@ export function App() {
       activeAccount,
     });
 
-    yield* upsertMembership({
+    yield* createMembership({
       user_ref: activeAccount,
       server_ref: { host: serverRef.host, id: serverRef.id },
       role: "member",

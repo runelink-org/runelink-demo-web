@@ -4,10 +4,10 @@ import type {
   DmChannelId,
   DmChannelMember,
   DmChannelMembership,
+  DmChannelMembershipUpdate,
   DmChannelRef,
   FullDmChannelMembership,
   NewDmChannel,
-  NewDmChannelMembership,
   ResourceKey,
   UserRef,
 } from "@runelink/sdk";
@@ -471,42 +471,39 @@ export const updateDmChannelTitle = Effect.fn("DmChannels.updateTitle")(
   }
 );
 
-export const upsertDmMembership = Effect.fn("DmChannels.upsertMembership")(
-  function* (newMembership: NewDmChannelMembership) {
+export const updateDmMembership = Effect.fn("DmChannels.updateMembership")(
+  function* (
+    dmChannelRef: DmChannelRef,
+    userRef: UserRef,
+    membershipUpdate: DmChannelMembershipUpdate
+  ) {
     const reply = yield* request({
-      type: "dm_memberships_upsert",
-      data: { new_membership: newMembership },
+      type: "dm_memberships_update",
+      data: {
+        dm_channel_ref: dmChannelRef,
+        user_ref: userRef,
+        membership_update: membershipUpdate,
+      },
     });
     applyDmMembershipUpsert(reply.data);
-    return reply.data;
   }
 );
 
-/**
- * Adds a user to a group, unless they are already in it, as adding them again
- * would change their role. The members are listed first rather than read
- * from those loaded, which may miss changes made while disconnected.
- */
 export const addDmMember = Effect.fn("DmChannels.addMember")(function* (
   groupRef: DmChannelRef,
   userRef: UserRef
 ) {
-  const members = yield* fetchDmMembers(groupRef);
-  if (Option.isNone(members)) return yield* new SessionChangedError();
-  if (members.value.some((member) => sameUserRef(member.user, userRef))) {
-    return "already-member" as const;
-  }
-  return yield* upsertDmMembership({
-    dm_channel_ref: groupRef,
-    user_ref: userRef,
-    role: "member",
-  }).pipe(
-    Effect.as("added" as const),
-    // The group was just listed, so the user is what the host didn't find
-    Effect.catchTags({
-      RunelinkNotFoundError: () => Effect.succeed("unknown-user" as const),
-    })
-  );
+  const reply = yield* request({
+    type: "dm_memberships_create",
+    data: {
+      new_membership: {
+        dm_channel_ref: groupRef,
+        user_ref: userRef,
+        role: "member",
+      },
+    },
+  });
+  applyDmMembershipUpsert(reply.data);
 });
 
 function deleteDmMembershipRequest(

@@ -1,5 +1,5 @@
 import { textChannelRefOf } from "@runelink/sdk";
-import type { DmChannel, UserRef } from "@runelink/sdk";
+import type { DmChannel } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -36,26 +36,6 @@ type DmActionsMenuProps = {
   className?: string;
   forceVisible?: boolean;
 };
-
-// Why a user wasn't added to a group, or null once they are
-function whyNotAdded(
-  result: Effect.Success<ReturnType<typeof addDmMember>>,
-  userRef: UserRef,
-  entered: string,
-  account: UserRef | null
-): string | null {
-  switch (result) {
-    case "added": {
-      return null;
-    }
-    case "already-member": {
-      return `${userRef.name} is already a member.`;
-    }
-    case "unknown-user": {
-      return unknownUserMessage([userRef], [entered], account);
-    }
-  }
-}
 
 // The group as it was when the dialog opened, so that renaming fails rather
 // than overwrites another admin's rename meanwhile
@@ -193,9 +173,15 @@ export function DmActionsMenu({
                 Effect.succeed('Enter the user as "name" or "name@host".'),
               onSome: (userRef) =>
                 addDmMember(dialog.group, userRef).pipe(
-                  Effect.map((result) =>
-                    whyNotAdded(result, userRef, value, activeAccount)
-                  )
+                  Effect.as(null),
+                  Effect.catchTags({
+                    // A missing group fails authorization, so it is the user
+                    // that wasn't found
+                    RunelinkNotFoundError: () =>
+                      Effect.succeed(
+                        unknownUserMessage([userRef], [value], activeAccount)
+                      ),
+                  })
                 ),
             })
           }

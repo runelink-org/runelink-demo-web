@@ -6,12 +6,13 @@ import type {
   ServerId,
   ServerMember,
   ServerMembership,
+  ServerMembershipUpdate,
   ServerRef,
   UserRef,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { setState, stateAtom } from "@/lib/atom-registry";
+import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { debugRunelink } from "@/lib/runelink-debug";
 import {
@@ -21,7 +22,7 @@ import {
   toServerMember,
   toServerMembership,
   upsertMember,
-  upsertMembership as upsertMembershipEntry,
+  upsertMembership,
 } from "@/lib/membership-utils";
 import { request, SessionChangedError } from "@/lib/runelink-session";
 import {
@@ -139,40 +140,76 @@ export const fetchMembersByServer = Effect.fn("Memberships.fetchMembers")(
   }
 );
 
-export const upsertMembership = Effect.fn("Memberships.upsert")(function* (
+export const createMembership = Effect.fn("Memberships.create")(function* (
   newMembership: NewServerMembership
 ) {
   const reply = yield* request({
-    type: "memberships_upsert",
+    type: "memberships_create",
     data: { new_membership: newMembership },
   });
+  applyMembershipUpsert(reply.data);
+});
 
-  const userKey = userRefKey(reply.data.user);
-  const serverKey = resourceKey(newMembership.server_ref);
-  setState(membershipsAtom, (state) => ({
-    membershipsByUserRefKey: {
-      ...state.membershipsByUserRefKey,
-      [userKey]: upsertMembershipEntry(
-        state.membershipsByUserRefKey[userKey] ?? [],
-        toServerMembership(reply.data)
-      ),
+export const updateMembership = Effect.fn("Memberships.update")(function* (
+  serverRef: ServerRef,
+  userRef: UserRef,
+  membershipUpdate: ServerMembershipUpdate
+) {
+  const reply = yield* request({
+    type: "memberships_update",
+    data: {
+      server_ref: serverRef,
+      user_ref: userRef,
+      membership_update: membershipUpdate,
     },
-    membersByServerKey: {
-      ...state.membersByServerKey,
-      [serverKey]: upsertMember(
-        state.membersByServerKey[serverKey] ?? [],
-        toServerMember(reply.data)
-      ),
-    },
-  }));
+  });
+  applyMembershipUpsert(reply.data);
+});
 
-  debugRunelink("created membership", {
+/** Applies a membership to the lists that are loaded. */
+export function applyMembershipUpsert(membership: FullServerMembership): void {
+  noteMembershipChanged();
+  cacheUsers([membership.user]);
+  const state = getState(membershipsAtom);
+  const userKey = userRefKey(membership.user);
+  const serverKey = resourceKey(membership.server);
+  if (
+    !(userKey in state.membershipsByUserRefKey) &&
+    !(serverKey in state.membersByServerKey)
+  ) {
+    debugRunelink("skip membership_upserted", {
+      serverKey,
+      user: membership.user,
+    });
+    return;
+  }
+
+  debugRunelink("apply membership_upserted", {
     serverKey,
-    user: reply.data.user,
+    user: membership.user,
   });
 
-  return reply.data satisfies FullServerMembership;
-});
+  setState(membershipsAtom, (currentState) => ({
+    ...(userKey in currentState.membershipsByUserRefKey && {
+      membershipsByUserRefKey: {
+        ...currentState.membershipsByUserRefKey,
+        [userKey]: upsertMembership(
+          currentState.membershipsByUserRefKey[userKey] ?? [],
+          toServerMembership(membership)
+        ),
+      },
+    }),
+    ...(serverKey in currentState.membersByServerKey && {
+      membersByServerKey: {
+        ...currentState.membersByServerKey,
+        [serverKey]: upsertMember(
+          currentState.membersByServerKey[serverKey] ?? [],
+          toServerMember(membership)
+        ),
+      },
+    }),
+  }));
+}
 
 // Memberships this client is deleting, whose deletion updates can arrive
 // before the reply
