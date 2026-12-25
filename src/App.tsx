@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import { AccountSettingsPage } from "@/components/account-settings/AccountSettingsPage";
+import { AuthorizePage } from "@/components/AuthorizePage";
 import { AuthScreen } from "@/components/AuthScreen";
 import { DmMemberList } from "@/components/dms/DmMemberList";
 import { DmSidebarPanel } from "@/components/dms/DmSidebarPanel";
@@ -329,7 +330,12 @@ export function App() {
   }
 
   useEffect(() => {
-    if ((!activeAccount || !isSignedIn) && route.screen !== "auth") {
+    if (
+      (!activeAccount || !isSignedIn) &&
+      route.screen !== "auth" &&
+      // This page has its own login, for the app's host
+      route.screen !== "authorize"
+    ) {
       authReturnRouteRef.current = route;
       navigate({ screen: "auth" }, "replace");
     }
@@ -870,6 +876,11 @@ export function App() {
 
     if (route.screen === "join") {
       document.title = "Join Server | RuneLink";
+      return;
+    }
+
+    if (route.screen === "authorize") {
+      document.title = "Connect App | RuneLink";
       return;
     }
 
@@ -1680,6 +1691,14 @@ export function App() {
     if (route.screen === "join") return "hidden sm:flex";
     if (isConversationOpen) return "hidden sm:flex";
     return "flex w-full sm:w-auto";
+  }
+
+  if (route.screen === "authorize") {
+    return (
+      <div className="flex h-(--app-height) bg-background">
+        <AuthorizePage search={route.search} />
+      </div>
+    );
   }
 
   return (

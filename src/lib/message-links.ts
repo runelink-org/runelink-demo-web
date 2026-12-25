@@ -38,7 +38,7 @@ const EMOJI =
 const MARKS_AROUND_LINKS =
   /(?<=(?:^|\s)[("]?)(?:[*_]|~~|\|\|)+(?=\S)|(?<=(?:^|\s)[("]?(?:[*_]|~~|\|\|)*(?:https?:\/\/)?[\p{L}\p{N}.:-]{1,255})(?:[*_]|~~|\|\|)+(?=[!"),.:;?]*(?:\s|$))/gimu;
 
-const parseUrl = Option.liftThrowable((url: string) => new URL(url));
+export const parseUrl = Option.liftThrowable((url: string) => new URL(url));
 
 export type MessageSegment = {
   /** Its position in the body. */

@@ -16,6 +16,7 @@ import { UserAvatar } from "@/components/members/UserAvatar";
 import { UserLabel } from "@/components/members/UserLabel";
 import { TextInputDialog } from "@/components/TextInputDialog";
 import { Button } from "@/components/ui/button";
+import { appDomain } from "@/lib/app-authorization";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import {
   createLinkedAccount,
@@ -87,6 +88,7 @@ export function LoginSections() {
   const password = logins.find((login) => login.kind === "password");
   const manager = logins.find((login) => login.kind === "manager");
   const apiTokens = logins.filter((login) => login.kind === "api_token");
+  const apps = logins.filter((login) => login.kind === "app");
 
   function sessionDetail(session: LoginSession): string {
     const method =
@@ -194,6 +196,27 @@ export function LoginSections() {
       </SettingsList>
 
       <SettingsList
+        title="Connected Apps"
+        empty={apps.length === 0 ? "No connected apps." : null}
+      >
+        {apps.map((login) => (
+          <SettingsRow
+            key={login.id}
+            title={login.name ?? "Unnamed app"}
+            detail={`${appDomain(login.client_id ?? "")} · ${loginDetail(login)}`}
+          >
+            <OutlineButton
+              onClick={() => {
+                setDialog({ kind: "delete-login", login });
+              }}
+            >
+              Disconnect
+            </OutlineButton>
+          </SettingsRow>
+        ))}
+      </SettingsList>
+
+      <SettingsList
         title="Sessions"
         empty={sessions.length === 0 ? "No sessions." : null}
       >
@@ -279,6 +302,34 @@ function loginDetail(login: Login): string {
     : `${lastUsed} · Expires ${formatTimestamp(login.expires_at)}`;
 }
 
+function deleteLoginText(login: Login, isCurrent: boolean) {
+  if (login.kind === "password") {
+    return {
+      title: "Remove Password?",
+      description: `Clients that logged in with it${isCurrent ? ", including this one," : ""} will be logged out.`,
+      confirmLabel: "Remove",
+      pendingLabel: "Removing...",
+      failureTitle: "Couldn't remove the password",
+    };
+  }
+  if (login.kind === "app") {
+    return {
+      title: "Disconnect App?",
+      description: `${login.name ?? "The app"} will be logged out of this account.`,
+      confirmLabel: "Disconnect",
+      pendingLabel: "Disconnecting...",
+      failureTitle: "Couldn't disconnect the app",
+    };
+  }
+  return {
+    title: "Revoke Token?",
+    description: `Clients that use ${login.name ?? "it"} will lose access.`,
+    confirmLabel: "Revoke",
+    pendingLabel: "Revoking...",
+    failureTitle: "Couldn't revoke the token",
+  };
+}
+
 function DeleteLoginDialog({
   login,
   isCurrent,
@@ -288,25 +339,9 @@ function DeleteLoginDialog({
   isCurrent: boolean;
   onClose: () => void;
 }) {
-  const text =
-    login.kind === "password"
-      ? {
-          title: "Remove Password?",
-          description: `Clients that logged in with it${isCurrent ? ", including this one," : ""} will be logged out.`,
-          confirmLabel: "Remove",
-          pendingLabel: "Removing...",
-          failureTitle: "Couldn't remove the password",
-        }
-      : {
-          title: "Revoke Token?",
-          description: `Clients that use ${login.name ?? "it"} will lose access.`,
-          confirmLabel: "Revoke",
-          pendingLabel: "Revoking...",
-          failureTitle: "Couldn't revoke the token",
-        };
   return (
     <ConfirmDialog
-      {...text}
+      {...deleteLoginText(login, isCurrent)}
       open
       onOpenChange={onClose}
       onConfirm={() => deleteLogin(login)}

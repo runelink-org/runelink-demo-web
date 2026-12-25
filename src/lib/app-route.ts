@@ -68,6 +68,8 @@ export type AppRoute =
   | { screen: "home" }
   | { screen: "auth" }
   | { screen: "account-settings" }
+  // Where hosts send the users of apps that ask to be connected
+  | { screen: "authorize"; search: string }
   | ServerRoute
   | {
       screen: "join";
@@ -203,6 +205,10 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
     return { screen: "account-settings" };
   }
 
+  if (pathname === "/authorize" || pathname === "/authorize/") {
+    return { screen: "authorize", search };
+  }
+
   const threadMatch =
     /^\/servers\/([^/]+)\/([^/]+)\/channels\/([^/]+)\/threads\/([^/]+)(\/settings)?\/?$/u.exec(
       pathname
@@ -318,6 +324,9 @@ export function getAppRoutePath(
     }
     case "account-settings": {
       return "/settings";
+    }
+    case "authorize": {
+      return `/authorize${route.search}`;
     }
     case "server": {
       return serverPath(route.serverRef);

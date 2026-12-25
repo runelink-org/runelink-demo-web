@@ -361,7 +361,8 @@ export function useAppNavigation() {
       }
       case "auth":
       case "join":
-      case "account-settings": {
+      case "account-settings":
+      case "authorize": {
         break;
       }
     }
