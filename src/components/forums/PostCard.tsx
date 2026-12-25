@@ -1,6 +1,7 @@
 import { threadTitle } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import { CircleDot, CircleSlash, MessageSquare } from "lucide-react";
+import { HighlightedText } from "@/components/HighlightedText";
 import { NavigationLink } from "@/components/NavigationLink";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { getAppRoutePath } from "@/lib/app-route";
@@ -8,8 +9,9 @@ import type { AppRoute } from "@/lib/app-route";
 import { threadRoute } from "@/lib/conversation";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import { markdownText } from "@/lib/markdown";
-import { creatorMatch, rangeOf } from "@/lib/post-list-store";
+import { creatorMatch } from "@/lib/post-list-store";
 import type { PostListQuery } from "@/lib/post-list-store";
+import { rangeOf } from "@/lib/text-range";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useUserName } from "@/lib/use-user-name";
 import { cn } from "@/lib/utils";
@@ -37,26 +39,6 @@ export function PostStatus({
       <Icon className="size-3" />
       {isOpen ? "Open" : "Closed"}
     </span>
-  );
-}
-
-/** Text with a part of it highlighted, if any. */
-function HighlightedText({
-  text,
-  range,
-}: {
-  text: string;
-  range: { start: number; end: number } | null;
-}) {
-  if (range === null) return text;
-  return (
-    <>
-      {text.slice(0, range.start)}
-      <mark className="rounded-xs bg-amber-400/35 font-semibold text-foreground">
-        {text.slice(range.start, range.end)}
-      </mark>
-      {text.slice(range.end)}
-    </>
   );
 }
 
