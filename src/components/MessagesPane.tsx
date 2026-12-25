@@ -59,6 +59,7 @@ import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
 import { DmAvatar } from "@/components/dms/DmAvatar";
 import {
   composerPlaceholder,
+  conversationRoute,
   conversationTextChannelRef,
   conversationTitle,
 } from "@/lib/conversation";
@@ -82,17 +83,18 @@ import type { MessageScrollPosition } from "@/lib/message-scroll-store";
 import { setOpenTextChannel } from "@/lib/message-sound";
 import {
   cancelJumpToMessage,
+  createMessage,
+  deleteMessage,
+  fetchNewerMessages,
+  fetchOlderMessages,
   jumpToMessage as moveWindowToMessage,
   messagesAtom,
   noteMessagesInView,
 } from "@/lib/messages-store";
-import type {
-  MessagesInView,
-  MessageWindow,
-  MessageWindowJump,
-} from "@/lib/messages-store";
+import type { MessagesInView, MessageWindow } from "@/lib/messages-store";
 import { getState } from "@/lib/atom-registry";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { jumpTo, useOpenMessages } from "@/lib/use-open-messages";
 import { useUserName } from "@/lib/use-user-name";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageComposerForm } from "./messages/MessageComposerForm";
@@ -128,32 +130,16 @@ import { cn } from "@/lib/utils";
 
 type MessagesPaneProps = {
   conversation: Conversation | null;
-  selectedMessages: readonly Message[];
   targetMessageId: MessageId | null;
-  hasLoadedMessages: boolean;
   isSidebarLoading: boolean;
   sidebarError: string | null;
   emptyState: { header: string; title: string; description?: string };
-  isMessagesLoading: boolean;
-  messagesError: string | null;
-  messageWindow: MessageWindow | undefined;
-  messageJump: MessageWindowJump | undefined;
-  onLoadOlderMessages: () => void;
-  onLoadNewerMessages: () => void;
-  // Moves the window back to the newest messages
-  onJumpToPresent: () => void;
-  // Opens a message that isn't shown, such as a reply's older original
-  onOpenMessage: (messageId: MessageId) => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
   canDeleteChannel: boolean;
   // Goes back to the sidebar on narrow layouts
   onDeselectChannel: () => void;
-  onSendMessage: (
-    body: string,
-    replyTo: MessageId | null
-  ) => RequestEffect<void>;
   // Creates a thread from a message in the open channel, with its first
   // message, and opens it
   onStartThread: (
@@ -167,7 +153,6 @@ type MessagesPaneProps = {
   onOpenRoute: (route: AppRoute) => void;
   onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
   onEditChannel: (channel: ServerChannel) => void;
-  onDeleteMessage: (message: Message) => RequestEffect<void>;
   // Shown beside the messages when passed, which App does on wide screens
   membersPane: ReactNode;
   // Opens the full-screen members page when there is no members pane. It is
@@ -914,40 +899,42 @@ function useComposerValue<A>(
 
 export function MessagesPane({
   conversation,
-  selectedMessages,
   targetMessageId,
-  hasLoadedMessages,
   isSidebarLoading,
   sidebarError,
   emptyState,
-  isMessagesLoading,
-  messagesError,
-  messageWindow,
-  messageJump,
-  onLoadOlderMessages,
-  onLoadNewerMessages,
-  onJumpToPresent,
-  onOpenMessage,
   activeAccount,
   canModerateMessages,
   canModerateMembers,
   canDeleteChannel,
   onDeselectChannel,
-  onSendMessage,
   onStartThread,
   canManageThread,
   onOpenThreadSettings,
   onOpenRoute,
   onDeleteChannel,
   onEditChannel,
-  onDeleteMessage,
   membersPane,
   onOpenMembers,
 }: MessagesPaneProps) {
+  // By host and ID, since the conversation changes with its members too
+  const { host: textChannelHost = null, id: textChannelId = null } =
+    conversation ? conversationTextChannelRef(conversation) : {};
   const textChannelRef = useMemo(
-    () => (conversation ? conversationTextChannelRef(conversation) : null),
-    [conversation]
+    () =>
+      textChannelHost === null || textChannelId === null
+        ? null
+        : { host: textChannelHost, id: textChannelId },
+    [textChannelHost, textChannelId]
   );
+  const {
+    messages: selectedMessages,
+    messageWindow,
+    messageJump,
+    isLoading: isMessagesLoading,
+    error: messagesError,
+    openTarget,
+  } = useOpenMessages(textChannelRef, targetMessageId);
   const selectedChannelKey = textChannelRef
     ? resourceKey(textChannelRef)
     : null;
@@ -1284,6 +1271,30 @@ export function MessagesPane({
     textChannelRef,
   ]);
 
+  function loadOlderMessages() {
+    if (textChannelRef === null) return;
+    // The store shows the error above the messages.
+    void runPromise(fetchOlderMessages(textChannelRef).pipe(Effect.ignore));
+  }
+
+  function loadNewerMessages() {
+    if (textChannelRef === null) return;
+    // The store shows the error below the messages.
+    void runPromise(fetchNewerMessages(textChannelRef).pipe(Effect.ignore));
+  }
+
+  // Opens a message that isn't shown, such as a reply's original. Opening it
+  // again, such as after it unloads or fails to load, moves to it again.
+  // Stable for the memoized message rows.
+  const openMessage = useCallback(
+    (messageId: MessageId) => {
+      if (!conversation) return;
+      onOpenRoute({ ...conversationRoute(conversation), messageId });
+      openTarget(messageId);
+    },
+    [conversation, onOpenRoute, openTarget]
+  );
+
   // Whether the pane shows the channel's messages, rather than an error or
   // a loading screen
   const isShowingMessages =
@@ -1360,7 +1371,7 @@ export function MessagesPane({
     if (
       selectedChannelKey === null ||
       isMessagesLoading ||
-      (hasTarget && (!hasLoadedMessages || isFindingLinkedMessage)) ||
+      (hasTarget && (messageWindow === undefined || isFindingLinkedMessage)) ||
       hasRestoredScrollRef.current ||
       // The window moving to the first unread message, from the store since
       // it can start in this commit, restores once it lands
@@ -1445,14 +1456,14 @@ export function MessagesPane({
       element.scrollHeight - element.clientHeight + element.scrollTop <
         screensAhead
     ) {
-      onLoadOlderMessages();
+      loadOlderMessages();
     }
     if (
       messageWindow?.after != null &&
       messageWindow.newerError === null &&
       -element.scrollTop < screensAhead
     ) {
-      onLoadNewerMessages();
+      loadNewerMessages();
     }
   }
 
@@ -1491,7 +1502,7 @@ export function MessagesPane({
     }
     // Jumping past the divider ends it, though it never scrolls past
     setNewMessages(null);
-    onJumpToPresent();
+    if (textChannelRef !== null) jumpTo(textChannelRef, null);
   }
 
   // After the effects above, which may have scrolled. Every commit and scroll
@@ -1513,7 +1524,15 @@ export function MessagesPane({
   });
 
   async function handleSubmit() {
-    if (!canCompose || selectedChannelKey === null || isSending) return;
+    if (
+      !canCompose ||
+      !activeAccount ||
+      textChannelRef === null ||
+      selectedChannelKey === null ||
+      isSending
+    ) {
+      return;
+    }
     const nextBody = getComposer(selectedChannelKey).draft.trim();
     if (!nextBody) return;
 
@@ -1548,13 +1567,15 @@ export function MessagesPane({
     await runPromise(
       (attempt && targetMessage
         ? onStartThread(targetMessage, nextBody, attempt.key)
-        : onSendMessage(nextBody, targetMessage?.id ?? null)
+        : createMessage(textChannelRef, {
+            author: activeAccount,
+            body: nextBody,
+            reply_to: targetMessage?.id ?? null,
+          })
       ).pipe(
         Effect.match({
           onSuccess: () => {
-            if (textChannelRef !== null) {
-              noteMessageSent(textChannelRef);
-            }
+            noteMessageSent(textChannelRef);
             // Sent messages show at the newest, unless the reader has moved
             // to another channel since
             if (
@@ -1562,7 +1583,7 @@ export function MessagesPane({
               getState(messagesAtom).windowByTextChannelKey[selectedChannelKey]
                 ?.after != null
             ) {
-              onJumpToPresent();
+              jumpTo(textChannelRef, null);
             }
             updateChannel(selectedChannelKey, (state) =>
               state.sending === sending
@@ -1882,12 +1903,12 @@ export function MessagesPane({
           conversation={conversation}
           messages={selectedMessages}
           messageWindow={messageWindow}
-          onRetryOlderMessages={onLoadOlderMessages}
-          onRetryNewerMessages={onLoadNewerMessages}
+          onRetryOlderMessages={loadOlderMessages}
+          onRetryNewerMessages={loadNewerMessages}
           isJumpToNewestShown={!isAtPresent || isFarFromNewest}
           isJumpingToNewest={isJumpingToPresent}
           onJumpToNewest={handleJumpToNewest}
-          onOpenMessage={onOpenMessage}
+          onOpenMessage={openMessage}
           onCancelLinkJump={handleCancelLinkJump}
           scrollContainerRef={scrollContainerRef}
           contentRef={messageContentRef}
@@ -1900,7 +1921,7 @@ export function MessagesPane({
           onEditMessage={setEditing}
           onCancelEdit={focusComposer}
           onDeleteMessage={(message) =>
-            onDeleteMessage(message).pipe(
+            deleteMessage(message).pipe(
               Effect.andThen(
                 Effect.sync(() => {
                   if (editingMessage?.id === message.id) setEditing(null);

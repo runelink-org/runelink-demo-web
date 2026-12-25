@@ -38,7 +38,7 @@ import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { readPositionsAtom } from "@/lib/read-positions-store";
-import { isThreadOf, threadsAtom } from "@/lib/thread-state";
+import { threadsAtom } from "@/lib/thread-state";
 import { sameResource } from "@/lib/runelink-store-utils";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
@@ -219,7 +219,16 @@ export function Sidebar({
     dmChannelsAtom,
     (state) => state.memberships
   );
-  const threadByKey = useAtomValue(threadsAtom, (state) => state.threadByKey);
+  // The servers with unread threads. Archived ones aren't shown.
+  const unreadThreadServerKeys = useAtomValue(threadsAtom, (state) =>
+    Object.values(state.threadByKey)
+      .filter(
+        (thread) =>
+          thread.archived_at === null && isUnread(textChannelRefOf(thread))
+      )
+      .map((thread) => resourceKey(serverRefOf(thread)))
+      .join(" ")
+  );
   const effectiveSelectedServerKey =
     pendingSelection?.serverKey ?? selectedServerKey;
   // A pending selection of no channel is kept, rather than showing the
@@ -381,14 +390,7 @@ export function Sidebar({
             return unreadChannelKeys.has(resourceKey(channel));
           }
           return channel.kind === "text" && isUnread(textChannelRefOf(channel));
-        }) ||
-        // Archived threads aren't shown
-        Object.values(threadByKey).some(
-          (thread) =>
-            isThreadOf(thread, server) &&
-            thread.archived_at === null &&
-            isUnread(textChannelRefOf(thread))
-        );
+        }) || unreadThreadServerKeys.split(" ").includes(serverKey);
 
       return (
         <ServerRailButton
