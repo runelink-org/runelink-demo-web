@@ -434,3 +434,34 @@ it.effect(
       assert.equal(isStaleThread(), false);
     }).pipe(Effect.provideService(sessionTag, session))
 );
+
+it.effect("an update after a removal during a refresh is checked again", () =>
+  Effect.gen(function* () {
+    const update = {
+      text_channel_ref: general,
+      message: position(message(1, bob)),
+      marks: [],
+    };
+    registry.set(readPositions.readPositionsAtom, {
+      ...registry.get(readPositions.readPositionsAtom),
+      staleByTextChannelKey: { [resourceKey(general)]: general },
+    });
+    const refreshing = yield* Effect.forkScoped(
+      readPositions.refreshStaleReadPositions(),
+      { startImmediately: true }
+    );
+    readPositions.removeReadPositions([general]);
+    readPositions.applyReadPositions([update]);
+    requests[0].reject(
+      new RunelinkNotFoundError({ hostMessage: "Not found", details: null })
+    );
+    yield* Effect.yieldNow;
+    assert.equal(requests.length, 2);
+    requests[1].reject(
+      new RunelinkNotFoundError({ hostMessage: "Not found", details: null })
+    );
+    yield* Fiber.join(refreshing);
+    assert.equal(isStale(), false);
+    assert.equal(summary(), undefined);
+  }).pipe(Effect.provideService(sessionTag, session))
+);

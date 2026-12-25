@@ -418,7 +418,9 @@ const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
       // None, as in a thread the user isn't in
       Effect.catchTags({ RunelinkNotFoundError: () => Effect.succeed(null) })
     );
-    if (generation !== started || isRemovedSince(key, removedBefore)) return;
+    if (generation !== started) return;
+    // An update may have marked it stale again after the removal
+    if (isRemovedSince(key, removedBefore)) continue;
     if (reply === null) {
       // Marking messages read there failed, as the user isn't in it
       failedMarkKeys.delete(key);
