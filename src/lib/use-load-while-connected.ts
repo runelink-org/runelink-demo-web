@@ -1,0 +1,41 @@
+import { useAtomValue } from "@effect/atom-react";
+import * as Effect from "effect/Effect";
+import { useEffect, useEffectEvent, useState } from "react";
+import { requestFailureMessage } from "@/lib/request-failure";
+import { connectionAtom } from "@/lib/runelink-session";
+import type { RequestEffect } from "@/lib/runelink-session";
+import { runFork } from "@/lib/runtime";
+
+/**
+ * Loads something as it is shown, and again after each reconnect. Returns why
+ * it last failed.
+ */
+export function useLoadWhileConnected(
+  load: () => RequestEffect<void>
+): string | null {
+  const [error, setError] = useState<string | null>(null);
+  const isConnected = useAtomValue(
+    connectionAtom,
+    (state) => state.status === "connected"
+  );
+  const start = useEffectEvent(load);
+  useEffect(() => {
+    if (!isConnected) return undefined;
+    const fiber = runFork(
+      start().pipe(
+        Effect.match({
+          onSuccess: () => {
+            setError(null);
+          },
+          onFailure: (failure) => {
+            setError(requestFailureMessage(failure));
+          },
+        })
+      )
+    );
+    return () => {
+      fiber.interruptUnsafe();
+    };
+  }, [isConnected]);
+  return error;
+}

@@ -3,6 +3,7 @@ import { MemberActionsMenu } from "@/components/members/MemberActionsMenu";
 import type { MemberActionsMenuProps } from "@/components/members/MemberActionsMenu";
 import { MemberList } from "@/components/members/MemberList";
 import { deleteMembership, updateMembership } from "@/lib/memberships-store";
+import { createBan } from "@/lib/server-access-store";
 import { memo } from "react";
 
 type ServerMemberListProps = {
@@ -27,6 +28,12 @@ export function ServerMemberActionsMenu({
         updateMembership(serverRef, props.userRef, { role })
       }
       onRemove={() => deleteMembership(serverRef, props.userRef)}
+      onBan={() =>
+        createBan(serverRef, {
+          host: props.userRef.host,
+          user_name: props.userRef.name,
+        })
+      }
     />
   );
 }

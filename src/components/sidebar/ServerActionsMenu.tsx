@@ -2,7 +2,7 @@ import type { Server, ServerChannelKind } from "@runelink/sdk";
 import { Cog, Ellipsis, FolderPlus, Hash, LogOut } from "lucide-react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import { IdIcon } from "@/components/icons/IdIcon";
-import { getAppRoutePath } from "@/lib/app-route";
+import { getAppRoutePath, inviteLink } from "@/lib/app-route";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -97,6 +97,15 @@ export function ServerActionsMenu({
         </DropdownMenuItem>
         <CopyOtherSubmenu
           options={[
+            ...(server.visibility === "public"
+              ? [
+                  {
+                    label: "Invite Link",
+                    value: inviteLink(server),
+                    successLabel: "Copied invite link.",
+                  },
+                ]
+              : []),
             {
               label: "Server Link",
               value: new URL(

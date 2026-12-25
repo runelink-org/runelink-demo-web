@@ -10,7 +10,9 @@ import type {
   ServerChannelKind,
   ServerChannelMove,
   ServerId,
+  ServerPreview,
   ServerRef,
+  ServerVisibility,
   ServerThread,
   ServerThreadId,
   ServerWithChannels,
@@ -27,7 +29,7 @@ import { CreateChannelDialog } from "@/components/sidebar/CreateChannelDialog";
 import type { CreateChannelRequest } from "@/components/sidebar/CreateChannelDialog";
 import { ChannelSection } from "@/components/sidebar/ChannelSection";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
-import { LeaveDialog } from "@/components/LeaveDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ServerRailSettingsMenu } from "@/components/sidebar/ServerRailSettingsMenu";
 import { ServerActionsMenu } from "@/components/sidebar/ServerActionsMenu";
 import { RailLink } from "@/components/sidebar/RailLink";
@@ -70,9 +72,10 @@ type SidebarProps = {
   onCreateServer: (
     host: Host,
     title: string,
-    description: string
+    description: string,
+    visibility: ServerVisibility
   ) => RequestEffect<void>;
-  onSearchServers: (host: Host) => RequestEffect<readonly Server[]>;
+  onSearchServers: (host: Host) => RequestEffect<readonly ServerPreview[]>;
   onJoinServer: (serverRef: ServerRef) => RequestEffect<void>;
   onOpenServerSettings: (server: Server) => void;
   onLeaveServer: (serverRef: ServerRef) => RequestEffect<void>;
@@ -650,7 +653,7 @@ export function Sidebar({
         onDeleteChannel={onDeleteChannel}
       />
 
-      <LeaveDialog
+      <ConfirmDialog
         open={serverPendingLeave !== null}
         onOpenChange={(open) => {
           if (!open) {
@@ -660,8 +663,9 @@ export function Sidebar({
         title="Leave Server?"
         description={`You will leave ${serverPendingLeave?.title ?? "the selected server"} and remove it from your sidebar.`}
         confirmLabel="Leave Server"
+        pendingLabel="Leaving..."
         failureTitle="Couldn't leave server"
-        onLeave={() =>
+        onConfirm={() =>
           serverPendingLeave
             ? onLeaveServer(serverPendingLeave).pipe(
                 Effect.tap(() =>

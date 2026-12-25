@@ -36,6 +36,8 @@ function server(host: string): ServerWithChannels {
       host,
       title: host,
       description: null,
+      visibility: "public",
+      discoverable: true,
       created_at: at,
       updated_at: at,
     }),

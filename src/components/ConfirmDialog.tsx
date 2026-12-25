@@ -14,36 +14,36 @@ import type { RequestEffect } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
 import { toastFailure } from "@/lib/toast-failure";
 
-type LeaveDialogProps = {
+type ConfirmDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description: string;
-  // Such as "Leave Server"
   confirmLabel: string;
-  // Such as "Couldn't leave server"
+  pendingLabel: string;
   failureTitle: string;
-  onLeave: () => RequestEffect<void>;
+  onConfirm: () => RequestEffect<void>;
 };
 
-/** Confirms leaving a server or group. */
-export function LeaveDialog({
+/** Confirms something that can't be undone, such as leaving a server. */
+export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   description,
   confirmLabel,
+  pendingLabel,
   failureTitle,
-  onLeave,
-}: LeaveDialogProps) {
+  onConfirm,
+}: ConfirmDialogProps) {
   const [error, setError] = useState<string | null>(null);
-  const [isLeaving, setIsLeaving] = useState(false);
+  const [isPending, setIsPending] = useState(false);
 
   async function handleConfirm() {
-    setIsLeaving(true);
+    setIsPending(true);
     setError(null);
     await runPromise(
-      onLeave().pipe(
+      onConfirm().pipe(
         Effect.match({
           onSuccess: () => {
             onOpenChange(false);
@@ -54,7 +54,7 @@ export function LeaveDialog({
         })
       )
     ).finally(() => {
-      setIsLeaving(false);
+      setIsPending(false);
     });
   }
 
@@ -62,7 +62,7 @@ export function LeaveDialog({
     <AlertDialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && !isLeaving) {
+        if (!nextOpen && !isPending) {
           setError(null);
           onOpenChange(false);
         }
@@ -79,16 +79,16 @@ export function LeaveDialog({
         ) : null}
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isLeaving}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             type="button"
             variant="destructive"
-            disabled={isLeaving}
+            disabled={isPending}
             onClick={() => {
               void handleConfirm();
             }}
           >
-            {isLeaving ? "Leaving..." : confirmLabel}
+            {isPending ? pendingLabel : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

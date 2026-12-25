@@ -78,6 +78,8 @@ it.effect("concurrent channel loads of a server share one request", () =>
         host: serverRef.host,
         title: "Test",
         description: null,
+        visibility: "public" as const,
+        discoverable: true,
         created_at: "2026-11-27T12:00:00Z",
         updated_at: "2026-11-27T12:00:00Z",
       },

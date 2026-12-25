@@ -362,6 +362,8 @@ function serverSnapshot(
   const fields = {
     title: "Test",
     description: null,
+    visibility: "public" as const,
+    discoverable: true,
     created_at: message.created_at,
     updated_at: message.updated_at,
   };
