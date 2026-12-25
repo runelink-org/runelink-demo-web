@@ -11,7 +11,6 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -43,7 +42,6 @@ export type CreateChannelRequest = {
 
 type CreateChannelDialogProps = {
   request: CreateChannelRequest | null;
-  serverTitle: string | null;
   channels: readonly ServerChannel[];
   onOpenChange: (open: boolean) => void;
   onCreateChannel: (
@@ -77,36 +75,34 @@ const KINDS: Record<
   ServerChannelKind,
   {
     label: string;
+    noun: string;
     Icon: typeof Hash;
     placeholder: string;
-    describe: (serverTitle: string) => string;
   }
 > = {
   text: {
     label: "Text",
+    noun: "Channel",
     Icon: Hash,
     placeholder: "general",
-    describe: (serverTitle) => `Add a text channel to ${serverTitle}.`,
   },
   forum: {
     label: "Forum",
+    noun: "Forum",
     Icon: MessagesSquare,
     placeholder: "help",
-    describe: (serverTitle) =>
-      `Add a forum to ${serverTitle}, where each post has its own replies.`,
   },
   category: {
     label: "Category",
+    noun: "Category",
     Icon: FolderPlus,
     placeholder: "Projects",
-    describe: (serverTitle) => `Group channels in ${serverTitle}.`,
   },
 };
 const KIND_ORDER = ["text", "forum", "category"] as const;
 
 function CreateChannelDialogForm({
   request,
-  serverTitle,
   channels,
   onOpenChange,
   onCreateChannel,
@@ -132,17 +128,14 @@ function CreateChannelDialogForm({
     categories.find(({ channel }) => channel.id === parentValue)?.channel ??
     null;
   const parent = parentChannel?.id ?? ROOT_VALUE;
-  const noun = kind === "category" ? "category" : "channel";
-  const nounLabel = kind === "category" ? "Category" : "Channel";
+  const { noun, placeholder } = KINDS[kind];
 
   async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const nextTitle = title.trim();
     if (!nextTitle) {
-      setError(
-        `${noun === "category" ? "Category" : "Channel"} name is required.`
-      );
+      setError(`${noun} name is required.`);
       return;
     }
 
@@ -172,11 +165,8 @@ function CreateChannelDialogForm({
         void handleSubmit(event);
       }}
     >
-      <AlertDialogHeader>
-        <AlertDialogTitle>Create {nounLabel}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {KINDS[kind].describe(serverTitle ?? "this server")}
-        </AlertDialogDescription>
+      <AlertDialogHeader className="gap-0">
+        <AlertDialogTitle>Create {noun}</AlertDialogTitle>
       </AlertDialogHeader>
 
       <div className="grid grid-cols-3 gap-2" role="radiogroup">
@@ -189,7 +179,7 @@ function CreateChannelDialogForm({
               role="radio"
               aria-checked={kind === value}
               className={cn(
-                "justify-start gap-2",
+                "h-auto flex-col gap-1.5 py-2.5",
                 kind === value &&
                   "border-primary bg-primary/10 dark:border-primary dark:bg-primary/10 dark:hover:bg-primary/15"
               )}
@@ -198,7 +188,7 @@ function CreateChannelDialogForm({
                 setKind(value);
               }}
             >
-              <Icon className="size-4" />
+              <Icon className="size-5" />
               {label}
             </Button>
           )
@@ -213,7 +203,7 @@ function CreateChannelDialogForm({
           onChange={(event) => {
             setTitle(event.target.value);
           }}
-          placeholder={KINDS[kind].placeholder}
+          placeholder={placeholder}
           disabled={isCreating}
           autoFocus
         />
@@ -254,7 +244,7 @@ function CreateChannelDialogForm({
       <AlertDialogFooter>
         <AlertDialogCancel disabled={isCreating}>Cancel</AlertDialogCancel>
         <AlertDialogAction type="submit" disabled={isCreating}>
-          {isCreating ? "Creating..." : `Create ${nounLabel}`}
+          {isCreating ? "Creating..." : `Create ${noun}`}
         </AlertDialogAction>
       </AlertDialogFooter>
     </form>
