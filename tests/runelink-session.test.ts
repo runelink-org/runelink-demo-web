@@ -1,6 +1,7 @@
 import * as fixtures from "./fixtures.ts";
 import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as AuthStoreModule from "../src/lib/auth-store.ts";
+import type * as LoginsStoreModule from "../src/lib/logins-store.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import type * as SdkModule from "@runelink/sdk";
 import assert from "node:assert/strict";
@@ -19,6 +20,7 @@ import * as Socket from "effect/socket/Socket";
 
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
+let loginsStore: typeof LoginsStoreModule;
 let session$: typeof RunelinkSessionModule;
 let handleRunelinkUpdate: typeof RunelinkUpdatesModule.handleRunelinkUpdate;
 let presenceStore: typeof PresenceStoreModule;
@@ -153,6 +155,9 @@ beforeAll(() =>
     ({ handleRunelinkUpdate } = yield* Effect.promise(
       () => import("../src/lib/runelink-updates.ts")
     ));
+    loginsStore = yield* Effect.promise(
+      () => import("../src/lib/logins-store.ts")
+    );
     presenceStore = yield* Effect.promise(
       () => import("../src/lib/presence-store.ts")
     );
@@ -628,6 +633,71 @@ it.effect(
         refresh.socket.reply(refresh, { type: "auth_token", data: newTokens });
         yield* Fiber.join(login);
         assert.deepEqual(savedSessions(), [account, undefined]);
+      })
+    ),
+  options
+);
+
+const logOut = (
+  session: (typeof RunelinkSessionModule)["RunelinkSession"]["Service"]
+) =>
+  loginsStore
+    .logOut()
+    .pipe(
+      Effect.provideService(session$.RunelinkSession, session),
+      Effect.forkScoped({ startImmediately: true })
+    );
+
+const isLoggedIn = () =>
+  "test@localhost" in registry.get(authStore.authAtom).authCache.accounts;
+
+it.effect(
+  "logging out ends the session on the host",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* authenticate();
+        const attempt = yield* logOut(session);
+        const list = yield* waitForRequest("login_sessions_get_all");
+        const at = "2026-12-25T12:00:00Z";
+        const loginSession = (n: number, current: boolean) => ({
+          id: fixtures.uuid(n),
+          login_kind: "password",
+          name: null,
+          created_at: at,
+          last_used_at: at,
+          expires_at: at,
+          current,
+        });
+        list.socket.reply(list, {
+          type: "login_sessions_get_all",
+          data: [loginSession(1, false), loginSession(2, true)],
+        });
+        const end = yield* waitForRequest("login_sessions_delete");
+        assert.deepEqual(end.request.request, {
+          type: "login_sessions_delete",
+          data: { session_id: fixtures.uuid(2) },
+        });
+        assert.equal(isLoggedIn(), true);
+        end.socket.reply(end, { type: "login_sessions_delete" });
+        yield* Fiber.join(attempt);
+        assert.equal(isLoggedIn(), false);
+      })
+    ),
+  options
+);
+
+it.effect(
+  "logging out works when the connection drops meanwhile",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* authenticate();
+        const attempt = yield* logOut(session);
+        const list = yield* waitForRequest("login_sessions_get_all");
+        list.socket.close(4000);
+        yield* Fiber.join(attempt);
+        assert.equal(isLoggedIn(), false);
       })
     ),
   options

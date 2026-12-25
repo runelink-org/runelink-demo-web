@@ -7,10 +7,17 @@ import type {
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
-import { logoutActive } from "@/lib/auth-store";
-import { request } from "@/lib/runelink-session";
+import {
+  authAtom,
+  clearAccountAuth,
+  getActiveAccount,
+  logoutActive,
+} from "@/lib/auth-store";
+import { connectionAtom, request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import { cacheUsers } from "@/lib/users-store";
+
+const END_SESSION_TIMEOUT_MS = 3000;
 
 type LoadedLogins = {
   logins: readonly Login[];
@@ -119,6 +126,26 @@ export const deleteLoginSession = Effect.fn("Logins.deleteSession")(function* (
   changeLoaded(({ sessions }) => ({
     sessions: sessions.filter(({ id }) => id !== sessionId),
   }));
+});
+
+const endCurrentSession = Effect.fn("Logins.endCurrentSession")(function* () {
+  const { data } = yield* request({ type: "login_sessions_get_all" });
+  const session = data.find(({ current }) => current);
+  if (session) yield* deleteLoginSession(session.id);
+});
+
+/** Logs out the active account, and ends its session if the host responds. */
+export const logOut = Effect.fn("Logins.logOut")(function* () {
+  const account = authAtom.pipe(getState, getActiveAccount);
+  if (!account) return;
+  // Requests wait for a lost connection to return, but logging out shouldn't.
+  if (getState(connectionAtom).status === "connected") {
+    yield* endCurrentSession().pipe(
+      Effect.timeout(END_SESSION_TIMEOUT_MS),
+      Effect.ignore
+    );
+  }
+  clearAccountAuth(account);
 });
 
 export const createLinkedAccount = Effect.fn("Logins.createLinkedAccount")(

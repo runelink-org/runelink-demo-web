@@ -42,12 +42,13 @@ import {
   authAtom,
   getActiveAccount,
   getActiveAccountAuth,
-  logoutActive,
   removeAccount,
   selectAccount as openAccount,
 } from "@/lib/auth-store";
+import { logOut } from "@/lib/logins-store";
 import { connectionAtom } from "@/lib/runelink-session";
 import { userRefKey } from "@/lib/runelink-store-utils";
+import { runPromise } from "@/lib/runtime";
 import { usersAtom } from "@/lib/users-store";
 import { cn } from "@/lib/utils";
 
@@ -323,7 +324,9 @@ export function ProfileSelector({
           </DropdownMenuItem>
 
           <DropdownMenuItem
-            onClick={logoutActive}
+            onClick={() => {
+              void runPromise(logOut());
+            }}
             disabled={!activeAccount || !activeAuth}
           >
             <LogOut />
