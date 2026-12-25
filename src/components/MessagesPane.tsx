@@ -105,7 +105,6 @@ import { reportRunelinkFailure } from "@/lib/runelink-debug";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { runPromise } from "@/lib/runtime";
 import {
-  hasReadPosition,
   isLaterPosition,
   markRead,
   firstUnreadRequestAtom,
@@ -120,13 +119,11 @@ import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
-import { joinThread } from "@/lib/threads-store";
 import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import { ThreadStarterMessage } from "@/components/threads/ThreadStarterMessage";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { PostNavigation } from "@/components/forums/PostNavigation";
 import { PostStarter } from "@/components/forums/PostStarter";
-import { runOrToast } from "@/lib/toast-failure";
 import { cn } from "@/lib/utils";
 
 type MessagesPaneProps = {
@@ -824,7 +821,7 @@ function ConversationHeader({
 }: {
   // Shown before the title, such as a thread's parent channel
   parent?: ReactNode;
-  // Shown beside the title, such as to join a thread
+  // Shown beside the title, such as to go to the next post
   actions?: ReactNode;
   icon: ReactNode;
   title: string;
@@ -977,9 +974,6 @@ export function MessagesPane({
   const composerTarget = useComposerValue(
     selectedChannelKey,
     (state) => state.target
-  );
-  const isInThread = useAtomValue(readPositionsAtom, (state) =>
-    textChannelRef === null ? false : hasReadPosition(state, textChannelRef)
   );
   const isSending = useComposerValue(
     selectedChannelKey,
@@ -1727,7 +1721,6 @@ export function MessagesPane({
       const { thread, channel } = openConversation;
       const parentRoute = getContentRoute(serverRefOf(channel), channel.id);
       const isPost = channel.kind === "forum";
-      const noun = isPost ? "Post" : "Thread";
       return {
         parent: (
           <>
@@ -1743,39 +1736,15 @@ export function MessagesPane({
             <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
           </>
         ),
-        actions: (
-          <>
-            {
-              // Not until positions load, which tell whether the user is in it
-              isInThread || !isReadPositionsLoaded ? null : (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  aria-label={`Join ${noun}`}
-                  onClick={() => {
-                    runOrToast(
-                      `Couldn't join the ${noun.toLowerCase()}`,
-                      joinThread(thread)
-                    );
-                  }}
-                >
-                  Join
-                  <span className="max-sm:hidden">{noun}</span>
-                </Button>
-              )
-            }
-            {channel.kind === "forum" ? (
-              <PostNavigation
-                // Finding the next post is for the one it started from
-                key={resourceKey(thread)}
-                channel={channel}
-                thread={thread}
-                onOpenRoute={onOpenRoute}
-              />
-            ) : null}
-          </>
-        ),
+        actions: isPost ? (
+          <PostNavigation
+            // Finding the next post is for the one it started from
+            key={resourceKey(thread)}
+            channel={channel}
+            thread={thread}
+            onOpenRoute={onOpenRoute}
+          />
+        ) : null,
         icon: <MessageSquareText className={HEADER_ICON} />,
         title: threadTitle(thread),
         onTitleClick: canManageThread
