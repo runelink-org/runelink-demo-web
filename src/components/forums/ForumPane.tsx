@@ -10,10 +10,11 @@ import {
   Plus,
   Settings,
 } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { NavigationLink } from "@/components/NavigationLink";
 import { PostCard } from "@/components/forums/PostCard";
 import { PostListControls } from "@/components/forums/PostListControls";
+import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import {
@@ -22,6 +23,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { sameUserRef } from "@/lib/account-storage";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import {
@@ -94,6 +96,8 @@ export function ForumPane({
   onEditChannel: (channel: ServerChannel) => void;
 }) {
   const list = usePostList(channel, true);
+  const [postPendingDelete, setPostPendingDelete] =
+    useState<ServerThread | null>(null);
   const threads = useAtomValue(threadsAtom);
   const readPositions = useAtomValue(readPositionsAtom);
   const { userByRefKey } = useAtomValue(usersAtom);
@@ -176,7 +180,9 @@ export function ForumPane({
               list.query.status !== "closed" &&
               isPostRead(readPositions, channel, thread, activeAccount)
             }
+            canManage={canManage || sameUserRef(activeAccount, thread.creator)}
             onOpenRoute={onOpenRoute}
+            onDelete={setPostPendingDelete}
           />
         ))}
         {list.error === null ? null : (
@@ -298,6 +304,13 @@ export function ForumPane({
           {renderPosts()}
         </div>
       </div>
+      <DeleteThreadsDialog
+        threads={postPendingDelete === null ? null : [postPendingDelete]}
+        isPost
+        onOpenChange={(open) => {
+          if (!open) setPostPendingDelete(null);
+        }}
+      />
     </section>
   );
 }
