@@ -4,7 +4,7 @@ import type { MemberActionsMenuProps } from "@/components/members/MemberActionsM
 import { MemberList } from "@/components/members/MemberList";
 import {
   deleteDmMembership,
-  upsertDmMembership,
+  updateDmMembership,
 } from "@/lib/dm-channels-store";
 import { hasSeveralAdmins } from "@/lib/dm-display";
 
@@ -28,11 +28,7 @@ export function DmMemberActionsMenu({
       place="group"
       canMessage={isGroup}
       onChangeRole={(role) =>
-        upsertDmMembership({
-          dm_channel_ref: dmChannel,
-          user_ref: props.userRef,
-          role,
-        })
+        updateDmMembership(dmChannel, props.userRef, { role })
       }
       onRemove={() => deleteDmMembership(dmChannel, props.userRef)}
     />

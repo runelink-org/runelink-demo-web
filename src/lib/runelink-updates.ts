@@ -6,7 +6,6 @@ import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   DmChannel,
   DmChannelRef,
-  FullServerMembership,
   Message,
   ResourceKey,
   ServerChannelId,
@@ -39,15 +38,9 @@ import {
   applyChannelUpserts,
   removeChannelFromCaches,
 } from "@/lib/channels-store";
+import { removeMember, removeMembership } from "@/lib/membership-utils";
 import {
-  removeMember,
-  removeMembership,
-  toServerMember,
-  toServerMembership,
-  upsertMember,
-  upsertMembership,
-} from "@/lib/membership-utils";
-import {
+  applyMembershipUpsert,
   isDeletingMembership,
   membershipsAtom,
   noteMembershipChanged,
@@ -91,7 +84,6 @@ import { noteChannelChanged, serversAtom } from "@/lib/servers-store";
 import {
   applyUserUpsert,
   cacheMessageAuthors,
-  cacheUsers,
   markUserDeleted,
   usersAtom,
 } from "@/lib/users-store";
@@ -221,50 +213,6 @@ function handleDmMembershipDeleted(
       `You're no longer in ${dmChannelName(membership.dm_channel, userRef, getState(usersAtom).userByRefKey, members)}.`
     );
   }
-}
-
-function handleMembershipUpsert(membership: FullServerMembership): void {
-  noteMembershipChanged();
-  cacheUsers([membership.user]);
-  const state = getState(membershipsAtom);
-  const userKey = userRefKey(membership.user);
-  const serverKey = resourceKey(membership.server);
-  if (
-    !(userKey in state.membershipsByUserRefKey) &&
-    !(serverKey in state.membersByServerKey)
-  ) {
-    debugRunelink("skip membership_upserted", {
-      serverKey,
-      user: membership.user,
-    });
-    return;
-  }
-
-  debugRunelink("apply membership_upserted", {
-    serverKey,
-    user: membership.user,
-  });
-
-  setState(membershipsAtom, (currentState) => ({
-    ...(userKey in currentState.membershipsByUserRefKey && {
-      membershipsByUserRefKey: {
-        ...currentState.membershipsByUserRefKey,
-        [userKey]: upsertMembership(
-          currentState.membershipsByUserRefKey[userKey] ?? [],
-          toServerMembership(membership)
-        ),
-      },
-    }),
-    ...(serverKey in currentState.membersByServerKey && {
-      membersByServerKey: {
-        ...currentState.membersByServerKey,
-        [serverKey]: upsertMember(
-          currentState.membersByServerKey[serverKey] ?? [],
-          toServerMember(membership)
-        ),
-      },
-    }),
-  }));
 }
 
 function handleMembershipDeleted(serverRef: ServerRef, userRef: UserRef): void {
@@ -473,7 +421,7 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
       break;
     }
     case "membership_upserted": {
-      handleMembershipUpsert(update.data);
+      applyMembershipUpsert(update.data);
       break;
     }
     case "membership_deleted": {
