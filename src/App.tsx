@@ -1,6 +1,5 @@
 import {
   cancelChannelNavigationPrefetch,
-  cancelChannelNavigationPrefetchExceptFor,
   rememberChannelNavigationHints,
   startChannelNavigationPrefetch,
 } from "@/lib/channel-navigation-hints";
@@ -24,7 +23,6 @@ import type {
   ServerRef,
   ServerThread,
   ServerWithChannels,
-  TextChannelRef,
   UserRef,
 } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
@@ -60,11 +58,7 @@ import {
   deleteChannel,
   moveChannel,
 } from "@/lib/channels-store";
-import {
-  conversationRoute,
-  conversationTextChannelRef,
-  threadRoute,
-} from "@/lib/conversation";
+import { threadRoute } from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
 import {
   dmChannelsAtom,
@@ -99,17 +93,7 @@ import {
   membershipsAtom,
   upsertMembership,
 } from "@/lib/memberships-store";
-import {
-  createMessage,
-  deleteMessage,
-  cancelJumpToMessage,
-  fetchNewerMessages,
-  fetchOlderMessages,
-  jumpToMessage,
-  loadOpenedMessages,
-  messagesAtom,
-  windowMessages,
-} from "@/lib/messages-store";
+import { messagesAtom } from "@/lib/messages-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
 import {
   isParentChannel,
@@ -135,14 +119,7 @@ import { isThreadOf } from "@/lib/thread-state";
 import { createThread, loadServerThreads } from "@/lib/threads-store";
 import { sameUserRef } from "@/lib/account-storage";
 import { useIsWideLayout } from "@/lib/use-wide-layout";
-import {
-  fetchUserByRef,
-  usersAtom,
-  userName,
-  withoutDeletedAuthors,
-} from "@/lib/users-store";
-
-const EMPTY_MESSAGES: readonly Message[] = [];
+import { fetchUserByRef, usersAtom, userName } from "@/lib/users-store";
 
 function cancelPendingAuthentication() {
   runFork(cancelPendingAuthenticationEffect);
@@ -202,19 +179,6 @@ const withCreateChannelSpan = Effect.fn("App.createChannel");
 const withDeleteChannelSpan = Effect.fn("App.deleteChannel");
 const withCreateServerSpan = Effect.fn("App.createServer");
 const withJoinServerSpan = Effect.fn("App.joinServer");
-
-// Moves a text channel's window, telling the reader if it fails
-function jumpTo(textChannelRef: TextChannelRef, target: MessageId | null) {
-  void runPromise(
-    jumpToMessage(textChannelRef, target).pipe(
-      Effect.tap((error) =>
-        Effect.sync(() => {
-          if (error !== null) toast.error(error);
-        })
-      )
-    )
-  );
-}
 
 export function App() {
   const pendingMembersServerKeysRef = useRef<Set<ResourceKey<ServerId>>>(
@@ -301,7 +265,7 @@ export function App() {
     serversAtom,
     (state) => state.serverWithChannelsByKey
   );
-  const { userByRefKey, deletedUntilByRefKey } = useAtomValue(usersAtom);
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
   const dmMemberships = useAtomValue(
     dmChannelsAtom,
     (state) => state.memberships
@@ -1053,181 +1017,6 @@ export function App() {
     openDmMembership,
   ]);
 
-  // By host and ID, since the conversation changes with its members too
-  const conversationTextChannel = conversation
-    ? conversationTextChannelRef(conversation)
-    : null;
-  const selectedHost = conversationTextChannel?.host ?? null;
-  const selectedTextChannelId = conversationTextChannel?.id ?? null;
-  const selectedTextChannelRef = useMemo(
-    () =>
-      selectedHost === null || selectedTextChannelId === null
-        ? null
-        : { host: selectedHost, id: selectedTextChannelId },
-    [selectedHost, selectedTextChannelId]
-  );
-  const selectedTextChannelKey = selectedTextChannelRef
-    ? resourceKey(selectedTextChannelRef)
-    : null;
-  // Background prefetches should not rerender the selected conversation.
-  const loadedMessages =
-    useAtomValue(messagesAtom, (state) =>
-      selectedTextChannelKey === null
-        ? undefined
-        : state.messagesByTextChannelKey[selectedTextChannelKey]
-    ) ?? EMPTY_MESSAGES;
-  const messageWindow = useAtomValue(messagesAtom, (state) =>
-    selectedTextChannelKey === null
-      ? undefined
-      : state.windowByTextChannelKey[selectedTextChannelKey]
-  );
-  const messageJump = useAtomValue(messagesAtom, (state) =>
-    selectedTextChannelKey === null
-      ? undefined
-      : state.jumpByTextChannelKey[selectedTextChannelKey]
-  );
-  // Messages carry copies of their authors, who may have been deleted since
-  const selectedMessages = useMemo(
-    () =>
-      withoutDeletedAuthors(
-        deletedUntilByRefKey,
-        windowMessages(loadedMessages, messageWindow)
-      ),
-    [deletedUntilByRefKey, loadedMessages, messageWindow]
-  );
-  const isMessagesLoading = useAtomValue(messagesAtom, (state) =>
-    selectedTextChannelKey === null
-      ? false
-      : (state.isLoadingByTextChannelKey[selectedTextChannelKey] ?? false)
-  );
-  const hasFetchedSelectedMessages = messageWindow !== undefined;
-  const messagesError = useAtomValue(messagesAtom, (state) =>
-    selectedTextChannelKey === null
-      ? null
-      : (state.errorByTextChannelKey[selectedTextChannelKey] ?? null)
-  );
-
-  useEffect(() => {
-    if (selectedTextChannelRef === null || connectionStatus !== "connected") {
-      return;
-    }
-    // A prefetch for a channel the app didn't open on goes unused.
-    cancelChannelNavigationPrefetchExceptFor(selectedTextChannelRef);
-
-    void runPromise(
-      loadOpenedMessages(selectedTextChannelRef).pipe(
-        // The store shows the error in the message pane.
-        Effect.ignore
-      )
-    );
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Load the channel again once its messages are removed, such as when its server is left and joined again.
-  }, [connectionStatus, hasFetchedSelectedMessages, selectedTextChannelRef]);
-
-  // A message link opens once: moving to the message if it isn't loaded, or
-  // stopping a move elsewhere if it is. Unloading it later or rendering again
-  // doesn't move the reader back. Opening another stops moving to this one,
-  // even in another channel.
-  const openedTargetRef = useRef<{
-    textChannelRef: TextChannelRef;
-    key: string;
-  } | null>(null);
-  const openMessage = useCallback(
-    (
-      textChannelRef: TextChannelRef,
-      messageId: MessageId,
-      loaded: Message | undefined
-    ) => {
-      if (openedTargetRef.current !== null) {
-        cancelJumpToMessage(openedTargetRef.current.textChannelRef);
-      }
-      openedTargetRef.current = {
-        textChannelRef,
-        key: `${resourceKey(textChannelRef)}/${messageId}`,
-      };
-      if (loaded === undefined) {
-        jumpTo(textChannelRef, messageId);
-      } else if (loaded.deleted_at !== null) {
-        toast.error("The linked message has been deleted.");
-      }
-    },
-    []
-  );
-
-  // Opens a message that isn't shown, such as a reply's original. Opening it
-  // again, such as after it unloads or fails to load, moves to it again.
-  // Stable for the memoized message rows.
-  const handleOpenMessage = useCallback(
-    (messageId: MessageId) => {
-      if (!conversation || selectedTextChannelRef === null) return;
-      navigate({ ...conversationRoute(conversation), messageId }, "push");
-      openMessage(selectedTextChannelRef, messageId, undefined);
-    },
-    [conversation, navigate, openMessage, selectedTextChannelRef]
-  );
-
-  // A link opened by navigating, such as in a new tab or going back
-  const targetMessageId = getTargetMessageId();
-  const targetMessage =
-    targetMessageId === null
-      ? undefined
-      : selectedMessages.find((message) => message.id === targetMessageId);
-  useEffect(() => {
-    const target =
-      targetMessageId === null || selectedTextChannelRef === null
-        ? null
-        : `${resourceKey(selectedTextChannelRef)}/${targetMessageId}`;
-    // Such as going back from the link, or to another one that is still
-    // loading
-    if (
-      openedTargetRef.current !== null &&
-      openedTargetRef.current.key !== target
-    ) {
-      cancelJumpToMessage(openedTargetRef.current.textChannelRef);
-      openedTargetRef.current = null;
-    }
-    if (
-      targetMessageId === null ||
-      selectedTextChannelRef === null ||
-      connectionStatus !== "connected" ||
-      !hasFetchedSelectedMessages ||
-      openedTargetRef.current !== null
-    ) {
-      return;
-    }
-    openMessage(selectedTextChannelRef, targetMessageId, targetMessage);
-  }, [
-    connectionStatus,
-    hasFetchedSelectedMessages,
-    openMessage,
-    selectedTextChannelRef,
-    targetMessage,
-    targetMessageId,
-  ]);
-
-  function handleLoadOlderMessages() {
-    if (selectedTextChannelRef === null) return;
-    void runPromise(
-      fetchOlderMessages(selectedTextChannelRef).pipe(
-        // The store shows the error above the messages.
-        Effect.ignore
-      )
-    );
-  }
-
-  function handleLoadNewerMessages() {
-    if (selectedTextChannelRef === null) return;
-    void runPromise(
-      fetchNewerMessages(selectedTextChannelRef).pipe(
-        // The store shows the error below the messages.
-        Effect.ignore
-      )
-    );
-  }
-
-  function handleJumpToPresent() {
-    if (selectedTextChannelRef !== null) jumpTo(selectedTextChannelRef, null);
-  }
-
   const connectedAccountKey = connectedAccount
     ? `${connectedAccount.name}@${connectedAccount.host}`
     : null;
@@ -1467,20 +1256,6 @@ export function App() {
       ),
       Effect.asVoid
     );
-  }
-
-  function handleSendMessage(
-    body: string,
-    replyTo: MessageId | null
-  ): RequestEffect<void> {
-    if (!activeAccount || selectedTextChannelRef === null) {
-      return Effect.void;
-    }
-    return createMessage(selectedTextChannelRef, {
-      author: activeAccount,
-      body,
-      reply_to: replyTo,
-    }).pipe(Effect.asVoid);
   }
 
   const handleCreateChannel = withCreateChannelSpan(function* (
@@ -1747,33 +1522,21 @@ export function App() {
     return (
       <MessagesPane
         conversation={conversation}
-        selectedMessages={selectedMessages}
-        targetMessageId={targetMessageId}
-        hasLoadedMessages={hasFetchedSelectedMessages}
+        targetMessageId={getTargetMessageId()}
         isSidebarLoading={isDmView ? false : isServersLoading}
         sidebarError={isDmView ? null : serversError}
         emptyState={getEmptyState()}
-        isMessagesLoading={isMessagesLoading}
-        messagesError={messagesError}
-        messageWindow={messageWindow}
-        messageJump={messageJump}
-        onLoadOlderMessages={handleLoadOlderMessages}
-        onLoadNewerMessages={handleLoadNewerMessages}
-        onJumpToPresent={handleJumpToPresent}
-        onOpenMessage={handleOpenMessage}
         activeAccount={activeAccount}
         canModerateMessages={canModerateSelectedMessages}
         canModerateMembers={isOpenDmAdmin || canDeleteSelectedServer}
         canDeleteChannel={canDeleteSelectedServer}
         onDeselectChannel={handleDeselectChannel}
-        onSendMessage={handleSendMessage}
         onStartThread={handleStartThread}
         canManageThread={canManageSelectedThread}
         onOpenThreadSettings={handleOpenThreadSettings}
         onOpenRoute={handleOpenRoute}
         onDeleteChannel={handleDeleteChannel}
         onEditChannel={handleOpenChannelSettings}
-        onDeleteMessage={deleteMessage}
         membersPane={isWideLayout && hasMembers ? renderMemberList() : null}
         onOpenMembers={hasMembers ? handleOpenMembers : undefined}
       />

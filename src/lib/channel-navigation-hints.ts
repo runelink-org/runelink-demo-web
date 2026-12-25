@@ -109,7 +109,7 @@ export const startChannelNavigationPrefetch = Effect.fn(
   cachedMessages: Record<ResourceKey<TextChannelId>, readonly Message[]> = {}
 ) {
   cancelChannelNavigationPrefetch();
-  if (route.screen !== "channel" && route.screen !== "channel-members") return;
+  if (route.screen !== "channel") return;
   const textChannelId =
     readHints()[accountStorageKey(account)]?.[resourceKey(route.serverRef)]?.[
       route.channelId

@@ -299,7 +299,11 @@ export function adjacentPosts(
     channel,
     list
   );
-  const position = positionInList(list.query, thread);
+  // The thread given may have old activity
+  const position = positionInList(
+    list.query,
+    threads.threadByKey[resourceKey(thread)] ?? thread
+  );
   const others = posts.filter((post) => post.id !== thread.id);
   const index = others.findIndex(
     (post) =>
