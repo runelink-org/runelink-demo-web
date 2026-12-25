@@ -8,6 +8,7 @@ import {
   getAppRoutePath,
   parseAppRoute,
 } from "../src/lib/app-route.ts";
+import { parseAppAuthorization } from "../src/lib/app-authorization.ts";
 import * as fixtures from "./fixtures.ts";
 
 const serverRef = fixtures.serverRef({
@@ -253,4 +254,29 @@ it("pushed entries count their position from the one the page loaded on", () => 
   assert.equal(historyIndex(pushedHistoryState(first, "/dms", serverPath)), 2);
   // As on an entry from before entries had positions
   assert.equal(historyIndex(pushedOver(serverPath)), 0);
+});
+
+it("app authorization requests keep what the app asked for", () => {
+  const search = `?${new URLSearchParams({
+    host: "localhost:7001",
+    client_id: "https://app.example/client.json",
+    redirect_uri: "https://app.example/callback?a=b&c=d",
+    response_type: "code",
+    state: "a b&c",
+    unknown: "ignored",
+  })}&host=evil.example`;
+  // An app can't name another host than the one that sent the user here.
+  assert.deepEqual(parseAppAuthorization(search), {
+    host: "localhost:7001",
+    request: {
+      client_id: "https://app.example/client.json",
+      redirect_uri: "https://app.example/callback?a=b&c=d",
+      response_type: "code",
+      code_challenge: null,
+      code_challenge_method: null,
+      state: "a b&c",
+      resource: null,
+    },
+  });
+  assert.equal(parseAppAuthorization("?host=localhost"), null);
 });

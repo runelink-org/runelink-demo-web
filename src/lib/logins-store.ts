@@ -1,4 +1,5 @@
 import type {
+  AppAuthorizationRequest,
   Login,
   LoginSession,
   LoginSessionId,
@@ -54,7 +55,8 @@ export const loadLogins = Effect.fn("Logins.load")(function* () {
   setState(loginsAtom, {
     loaded: {
       logins: logins.data,
-      sessions: sessions.data,
+      // An app is one login, however many sessions it has
+      sessions: sessions.data.filter(({ login_kind }) => login_kind !== "app"),
       linkedAccounts: linkedAccounts.data,
     },
   });
@@ -86,7 +88,8 @@ export function isCurrentLogin(
   login: Login,
   sessions: readonly LoginSession[]
 ): boolean {
-  // An account has one password at most, and API tokens have no sessions.
+  // An account has one password at most, API tokens have no sessions, and those
+  // of apps aren't listed.
   return sessions.some(
     (session) => session.current && session.login_kind === login.kind
   );
@@ -160,6 +163,38 @@ export const createLinkedAccount = Effect.fn("Logins.createLinkedAccount")(
     }));
   }
 );
+
+/** Loads what the user needs to decide whether to connect an app. */
+export const loadAppAuthorization = Effect.fn("Logins.loadAppAuthorization")(
+  function* (appRequest: AppAuthorizationRequest) {
+    const [preview, linkedAccounts] = yield* Effect.all(
+      [
+        request({ type: "apps_preview_authorization", data: appRequest }),
+        request({ type: "linked_accounts_get_all" }),
+      ],
+      { concurrency: "unbounded" }
+    );
+    cacheUsers(linkedAccounts.data);
+    return { preview: preview.data, linkedAccounts: linkedAccounts.data };
+  }
+);
+
+/**
+ * Connects an app to the active account, or to one of its linked accounts, and
+ * sends the user back to the app.
+ */
+export const authorizeApp = Effect.fn("Logins.authorizeApp")(function* (
+  appRequest: AppAuthorizationRequest,
+  linkedAccountName: string | null
+) {
+  const { data } = yield* request({
+    type: "apps_authorize",
+    data: { request: appRequest, linked_account_name: linkedAccountName },
+  });
+  yield* Effect.sync(() => {
+    window.location.assign(data.redirect_url);
+  });
+});
 
 bindStoreToActiveAccount(() => {
   setState(loginsAtom, initialState);
