@@ -9,6 +9,7 @@ import type {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
+import { sameUserRef } from "@/lib/account-storage";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import {
   authAtom,
@@ -17,6 +18,7 @@ import {
   logoutActive,
   storeHasLoginMethod,
 } from "@/lib/auth-store";
+import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { connectionAtom, request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import { cacheUsers } from "@/lib/users-store";
@@ -30,7 +32,8 @@ type LoadedLogins = {
 };
 
 // How the active account can log in, and the accounts it manages. Hosts send
-// no updates for these, so they are loaded each time they are shown.
+// no updates for these, so they are loaded when they are shown, and again when
+// the user comes back or asks for it.
 type LoginsState = { loaded: LoadedLogins | null };
 
 const initialState: LoginsState = { loaded: null };
@@ -63,28 +66,38 @@ export const fetchLogins = Effect.fn("Logins.fetch")(function* () {
 });
 
 export const loadLogins = Effect.fn("Logins.load")(function* () {
-  const [logins, sessions, linkedAccounts] = yield* Effect.all(
-    [
-      fetchLogins(),
-      request({ type: "login_sessions_get_all" }),
-      request({ type: "linked_accounts_get_all" }),
-    ],
-    { concurrency: "unbounded" }
+  const account = authAtom.pipe(getState, getActiveAccount);
+  yield* fetchUntilCurrent(
+    // Each load and change replaces it
+    () => getState(loginsAtom).loaded,
+    () => !sameUserRef(account, authAtom.pipe(getState, getActiveAccount)),
+    Effect.all(
+      [
+        fetchLogins(),
+        request({ type: "login_sessions_get_all" }),
+        request({ type: "linked_accounts_get_all" }),
+      ],
+      { concurrency: "unbounded" }
+    ),
+    ([logins, sessions, linkedAccounts], isCurrent) => {
+      // What replaced it meanwhile is newer
+      if (!isCurrent) return;
+      cacheUsers(linkedAccounts.data);
+      setState(loginsAtom, {
+        loaded: {
+          logins,
+          // The current session first. An app is one login, however many
+          // sessions it has.
+          sessions: Arr.sortWith(
+            sessions.data.filter(({ login_kind }) => login_kind !== "app"),
+            ({ current }) => !current,
+            Order.Boolean
+          ),
+          linkedAccounts: linkedAccounts.data,
+        },
+      });
+    }
   );
-  cacheUsers(linkedAccounts.data);
-  setState(loginsAtom, {
-    loaded: {
-      logins,
-      // The current session first. An app is one login, however many sessions
-      // it has.
-      sessions: Arr.sortWith(
-        sessions.data.filter(({ login_kind }) => login_kind !== "app"),
-        ({ current }) => !current,
-        Order.Boolean
-      ),
-      linkedAccounts: linkedAccounts.data,
-    },
-  });
 });
 
 export const createPassword = Effect.fn("Logins.createPassword")(function* (
@@ -106,7 +119,10 @@ export const createApiToken = Effect.fn("Logins.createApiToken")(function* (
     type: "logins_create_api_token",
     data: newApiToken,
   });
-  changeLoaded(({ logins }) => ({ logins: [...logins, data.login] }));
+  // A load can include the token before the reply that created it arrives
+  changeLoaded(({ logins }) => ({
+    logins: [...logins.filter(({ id }) => id !== data.login.id), data.login],
+  }));
   return data;
 });
 
@@ -191,7 +207,10 @@ export const createLinkedAccount = Effect.fn("Logins.createLinkedAccount")(
     });
     cacheUsers([data]);
     changeLoaded(({ linkedAccounts }) => ({
-      linkedAccounts: [...linkedAccounts, data],
+      linkedAccounts: [
+        ...linkedAccounts.filter((user) => !sameUserRef(user, data)),
+        data,
+      ],
     }));
   }
 );

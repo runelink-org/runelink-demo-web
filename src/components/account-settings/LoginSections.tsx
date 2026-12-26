@@ -36,6 +36,7 @@ import { runOrToast } from "@/lib/toast-failure";
 import { confirmLeaving } from "@/lib/use-app-navigation";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
+import { useReturnCount } from "@/lib/use-return-count";
 
 type LoginDialog =
   | { kind: "create-password" }
@@ -47,7 +48,7 @@ type LoginDialog =
 /** How the active account can log in, and the accounts it manages. */
 export function LoginSections() {
   const isMounted = useIsMounted();
-  const error = useLoadWhileConnected(loadLogins);
+  const error = useLoadWhileConnected(loadLogins, useReturnCount());
   const loaded = useAtomValue(loginsAtom, (state) => state.loaded);
   const [dialog, setDialog] = useState<LoginDialog | null>(null);
   const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(

@@ -12,7 +12,7 @@ import { runFork } from "@/lib/runtime";
  */
 export function useLoadWhileConnected(
   load: () => RequestEffect<void>,
-  version?: string
+  version?: string | number
 ): string | null {
   const [error, setError] = useState<string | null>(null);
   const isConnected = useAtomValue(

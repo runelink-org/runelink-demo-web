@@ -4,6 +4,7 @@ import {
   DmChannelRefSchema,
   DmChannelSchema,
   HostSchema,
+  LoginSchema,
   MessageIdSchema,
   MessageSchema,
   ServerChannelIdSchema,
@@ -31,6 +32,7 @@ export const serverRef = Schema.decodeUnknownSync(ServerRefSchema);
 export const dmChannelRef = Schema.decodeUnknownSync(DmChannelRefSchema);
 export const dmChannel = Schema.decodeUnknownSync(DmChannelSchema);
 export const dmChannelMember = Schema.decodeUnknownSync(DmChannelMemberSchema);
+export const login = Schema.decodeUnknownSync(LoginSchema);
 export const server = Schema.decodeUnknownSync(ServerSchema);
 export const serverChannel = Schema.decodeUnknownSync(ServerChannelSchema);
 export const message = Schema.decodeUnknownSync(MessageSchema);
