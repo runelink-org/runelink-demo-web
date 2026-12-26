@@ -20,13 +20,13 @@ type JoinServerPageProps = {
   joinedServerError: string | null;
   onBack: () => void;
   onOpenServer: () => void;
-  onJoinServer: (
-    serverRef: ServerRef,
-    inviteCode: string | undefined
-  ) => RequestEffect<void>;
+  onJoinServer: () => RequestEffect<void>;
 };
 
-/** Where a server's invite links lead. */
+/**
+ * Where a server's invite links lead, and links to its pages for people who
+ * aren't in it.
+ */
 export function JoinServerPage({
   serverRef,
   inviteCode,
@@ -57,7 +57,7 @@ export function JoinServerPage({
     setIsJoining(true);
     setJoinError(null);
     await runPromise(
-      onJoinServer(serverRef, inviteCode).pipe(
+      onJoinServer().pipe(
         Effect.match({
           onSuccess: () => undefined,
           onFailure: (failure) => {

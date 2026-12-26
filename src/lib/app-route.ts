@@ -21,11 +21,11 @@ const decodeChannelId = Schema.decodeUnknownOption(ServerChannelIdSchema);
 const decodeMessageId = Schema.decodeUnknownOption(MessageIdSchema);
 const decodeThreadId = Schema.decodeUnknownOption(ServerThreadIdSchema);
 
-// Channels, threads, and messages are on the server's host.
-export type AppRoute =
-  | { screen: "home" }
-  | { screen: "auth" }
-  | { screen: "account-settings" }
+/**
+ * A page of a server, which only its members can open. Channels, threads, and
+ * messages are on the server's host.
+ */
+export type ServerRoute =
   | { screen: "server"; serverRef: ServerRef }
   | {
       screen: "channel";
@@ -62,9 +62,20 @@ export type AppRoute =
       channelId: ServerChannelId;
       threadId: ServerThreadId;
     }
-  | { screen: "server-settings"; serverRef: ServerRef }
-  // Where the server's invite links lead
-  | { screen: "join"; serverRef: ServerRef; inviteCode?: string }
+  | { screen: "server-settings"; serverRef: ServerRef };
+
+export type AppRoute =
+  | { screen: "home" }
+  | { screen: "auth" }
+  | { screen: "account-settings" }
+  | ServerRoute
+  | {
+      screen: "join";
+      serverRef: ServerRef;
+      inviteCode?: string;
+      // The page to open once they are in the server
+      next?: ServerRoute;
+    }
   | { screen: "dms" }
   | { screen: "dm"; dmChannelRef: DmChannelRef; messageId?: MessageId }
   | { screen: "dm-members"; dmChannelRef: DmChannelRef };
@@ -74,6 +85,10 @@ export type ConversationRoute = Extract<
   AppRoute,
   { screen: "channel" | "thread" | "dm" }
 >;
+
+export function isServerRoute(route: AppRoute): route is ServerRoute {
+  return "serverRef" in route && route.screen !== "join";
+}
 
 export function isDmRoute(route: AppRoute): boolean {
   return (
@@ -154,6 +169,18 @@ function withMessage(path: string, messageId: MessageId | undefined): string {
   return messageId != null && messageId !== ""
     ? `${path}?${new URLSearchParams({ message: messageId })}`
     : path;
+}
+
+// A page of the server by its path beneath the server's, so that a join link
+// can't lead anywhere else
+function parseNextRoute(
+  serverRef: ServerRef,
+  next: string | null
+): ServerRoute | null {
+  if (next === null) return null;
+  const [path = "", search] = next.split("?", 2);
+  const route = parseAppRoute(`${serverPath(serverRef)}${path}`, search);
+  return route !== null && isServerRoute(route) ? route : null;
 }
 
 function getChannelScreen(suffix: string | undefined) {
@@ -238,10 +265,15 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
   if (joinMatch) {
     const serverRef = parseServerRef(joinMatch[1] ?? "", joinMatch[2] ?? "");
     if (serverRef === null) return null;
-    const inviteCode = new URLSearchParams(search).get("invite");
-    return inviteCode === null || inviteCode === ""
-      ? { screen: "join", serverRef }
-      : { screen: "join", serverRef, inviteCode };
+    const params = new URLSearchParams(search);
+    const inviteCode = params.get("invite");
+    const next = parseNextRoute(serverRef, params.get("next"));
+    return {
+      screen: "join",
+      serverRef,
+      ...(inviteCode !== null && inviteCode !== "" && { inviteCode }),
+      ...(next !== null && { next }),
+    };
   }
 
   if (pathname === "/dms" || pathname === "/dms/") {
@@ -318,10 +350,15 @@ export function getAppRoutePath(
       return `${serverPath(route.serverRef)}/settings`;
     }
     case "join": {
-      const path = `${serverPath(route.serverRef)}/join`;
-      return route.inviteCode === undefined
-        ? path
-        : `${path}?${new URLSearchParams({ invite: route.inviteCode })}`;
+      const basePath = serverPath(route.serverRef);
+      const params = new URLSearchParams({
+        ...(route.inviteCode !== undefined && { invite: route.inviteCode }),
+        ...(route.next !== undefined && {
+          next: getAppRoutePath(route.next).slice(basePath.length),
+        }),
+      });
+      const search = params.toString();
+      return search === "" ? `${basePath}/join` : `${basePath}/join?${search}`;
     }
     case "dms": {
       return "/dms";

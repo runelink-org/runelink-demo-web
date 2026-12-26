@@ -42,6 +42,8 @@ import { formatTimestamp } from "@/lib/format-timestamp";
 
 type ServerSettingsPageProps = {
   server: ServerWithChannels | null;
+  // Why the servers couldn't be loaded
+  serversError: string | null;
   members: readonly ServerMember[];
   isLoadingMembers: boolean;
   membersError: string | null;
@@ -68,6 +70,7 @@ const withDeleteServerSpan = Effect.fn("ServerSettings.deleteServer");
 
 function ServerSettingsContent({
   server,
+  serversError,
   members,
   isLoadingMembers,
   membersError,
@@ -495,7 +498,7 @@ function ServerSettingsContent({
             <div className="max-w-md rounded-3xl border border-border/70 bg-background/80 p-6 text-center shadow-sm backdrop-blur">
               <h2 className="text-lg font-semibold">Server Unavailable</h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                The selected server could not be found.
+                {serversError ?? "The selected server could not be found."}
               </p>
             </div>
           </div>

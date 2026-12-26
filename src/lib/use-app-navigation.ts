@@ -18,7 +18,7 @@ import {
   getAppRoutePath,
   getContentRoute,
   historyIndex,
-  isDmRoute,
+  isServerRoute,
   parseAppRoute,
   writeAppRoute,
 } from "@/lib/app-route";
@@ -147,6 +147,9 @@ export function useAppNavigation() {
   // The history position of the route, to undo a move away from it
   const indexRef = useRef(historyIndex(window.history.state));
   const previousRouteRef = useRef(route);
+  // The servers last reconciled with, to tell one the user left from one they
+  // aren't in
+  const reconciledServersRef = useRef<readonly ServerWithChannels[]>([]);
 
   const navigate = useCallback(
     (nextRoute: AppRoute, mode: "push" | "replace") => {
@@ -187,6 +190,8 @@ export function useAppNavigation() {
 
   const reconcileServers = useCallback(
     (servers: readonly ServerWithChannels[]) => {
+      const previousServers = reconciledServersRef.current;
+      reconciledServersRef.current = servers;
       const navigationState = getState(navigationAtom);
       const { selectedServerRef } = navigationState;
       const savedChannelIds = navigationState.selectedChannelIdByServerKey;
@@ -209,6 +214,25 @@ export function useAppNavigation() {
       }
 
       const currentRoute = routeRef.current;
+      // Other routes don't depend on servers
+      if (!isServerRoute(currentRoute)) return;
+      // A link into a server the user isn't in leads there once they join
+      if (
+        ![...servers, ...previousServers].some(({ server }) =>
+          sameResource(server, currentRoute.serverRef)
+        )
+      ) {
+        const { screen, serverRef } = currentRoute;
+        navigate(
+          {
+            screen: "join",
+            serverRef,
+            ...(screen !== "server" && { next: currentRoute }),
+          },
+          "replace"
+        );
+        return;
+      }
       const isValidChannelRoute =
         currentRoute.screen === "channel" &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
@@ -232,17 +256,7 @@ export function useAppNavigation() {
           currentRoute.screen === "thread-settings") &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
         currentRoute.channelId === nextSelection.channelId;
-      // The app opens on the DMs
-      if (currentRoute.screen === "home") {
-        navigate({ screen: "dms" }, "replace");
-        return;
-      }
-      // DM and join routes don't depend on servers
       if (
-        currentRoute.screen !== "auth" &&
-        currentRoute.screen !== "join" &&
-        currentRoute.screen !== "account-settings" &&
-        !isDmRoute(currentRoute) &&
         !isValidChannelRoute &&
         !isValidSettingsRoute &&
         !isValidChannelSubroute
@@ -298,6 +312,11 @@ export function useAppNavigation() {
       window.removeEventListener("popstate", handlePopState);
     };
   }, [initialLocation.pathWasValid]);
+
+  // The app opens on the DMs
+  useEffect(() => {
+    if (route.screen === "home") navigate({ screen: "dms" }, "replace");
+  }, [navigate, route]);
 
   useLayoutEffect(() => {
     const previousRoute = previousRouteRef.current;

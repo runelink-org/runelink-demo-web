@@ -64,7 +64,10 @@ export function useOpenThread(
     toastFailure(`Couldn't open the ${noun}`, error);
   });
   useEffect(() => {
-    if (host === null || threadId === null) return undefined;
+    if (host === null || threadId === null) {
+      loadedKeyRef.current = null;
+      return undefined;
+    }
     const key = resourceKey({ host, id: threadId });
     if (isLoaded) {
       loadedKeyRef.current = key;
