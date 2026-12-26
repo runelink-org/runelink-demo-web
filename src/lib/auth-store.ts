@@ -46,6 +46,7 @@ function storeTokenState(
   auth: StoredAccountAuth
 ): BrowserAuthCache {
   return {
+    ...authCache,
     accounts: {
       ...authCache.accounts,
       [accountStorageKey(userRef)]: auth,
@@ -58,6 +59,7 @@ function clearTokenState(
   userRef: UserRef
 ): BrowserAuthCache {
   return {
+    ...authCache,
     accounts: omitRecordKey(authCache.accounts, accountStorageKey(userRef)),
   };
 }
@@ -116,6 +118,52 @@ export function isSavedAccount(userRef: UserRef): boolean {
   return hasAccount(getState(authAtom).config.accounts, userRef);
 }
 
+/**
+ * The saved accounts to choose from. Those without a login method that this
+ * client supports, such as linked accounts for agents, are only listed while
+ * active.
+ */
+export function getListedAccounts({
+  config,
+  authCache,
+}: Pick<AuthState, "config" | "authCache">): readonly UserRef[] {
+  return config.accounts.filter(
+    (account) =>
+      sameUserRef(account, config.active_account) ||
+      !authCache.without_login_method?.includes(accountStorageKey(account))
+  );
+}
+
+function withLoginMethod(
+  authCache: BrowserAuthCache,
+  userRef: UserRef,
+  hasLoginMethod: boolean
+): BrowserAuthCache {
+  const key = accountStorageKey(userRef);
+  const others = (authCache.without_login_method ?? []).filter(
+    (other) => other !== key
+  );
+  return {
+    ...authCache,
+    without_login_method: hasLoginMethod ? others : [...others, key],
+  };
+}
+
+/** Saves whether an account has a login method that this client supports. */
+export function storeHasLoginMethod(
+  userRef: UserRef,
+  hasLoginMethod: boolean
+): void {
+  const stored = loadBrowserAuthCache();
+  const hadLoginMethod = !stored.without_login_method?.includes(
+    accountStorageKey(userRef)
+  );
+  if (hadLoginMethod === hasLoginMethod) return;
+  const authCache = withLoginMethod(stored, userRef, hasLoginMethod);
+  saveBrowserAuthCache(authCache);
+  setState(authAtom, { authCache });
+}
+
 export function getActiveAccount(state: AuthState): UserRef | null {
   return state.config.active_account;
 }
@@ -169,12 +217,20 @@ export function removeAccount(
     return false;
   }
 
+  const nextAuthCache = withLoginMethod(
+    clearTokenState(loadBrowserAuthCache(), userRef),
+    userRef,
+    true
+  );
   let activeAccount = state.config.active_account;
   if (sameUserRef(activeAccount, userRef)) {
-    activeAccount = selectNext ? (accounts[0] ?? null) : null;
+    const [next = null] = getListedAccounts({
+      config: { active_account: null, accounts },
+      authCache: nextAuthCache,
+    });
+    activeAccount = selectNext ? next : null;
   }
   const nextConfig = { active_account: activeAccount, accounts };
-  const nextAuthCache = clearTokenState(loadBrowserAuthCache(), userRef);
 
   persistState(nextConfig, nextAuthCache);
   setState(authAtom, {

@@ -29,6 +29,9 @@ const BrowserAuthCacheSchema = Schema.Struct({
   accounts: Schema.Record(Schema.String, StoredAccountAuthSchema).pipe(
     Schema.withDecodingDefault(Effect.succeed({}))
   ),
+  // The accounts known to have no login method that this client supports. They
+  // stay here after logging out, so that they stay hidden.
+  without_login_method: Schema.Array(Schema.String).pipe(Schema.optional),
 });
 
 export type StoredAccountAuth = typeof StoredAccountAuthSchema.Type;
