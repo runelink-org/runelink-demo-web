@@ -107,8 +107,13 @@ export const createPassword = Effect.fn("Logins.createPassword")(function* (
   const { data } = yield* request({
     type: "logins_create_password",
     data: { password },
-  });
-  if (account) storeHasLoginMethod(account, hasSupportedLogin([data]));
+  }).pipe(
+    // Another client already created one
+    Effect.tapErrorTag("RunelinkConflictError", () =>
+      Effect.ignore(loadLogins())
+    )
+  );
+  if (account) storeHasLoginMethod(account, true);
   changeLoaded(({ logins }) => ({ logins: [...logins, data] }));
 });
 
@@ -143,10 +148,16 @@ export const deleteLogin = Effect.fn("Logins.delete")(function* (login: Login) {
   const sessions = getState(loginsAtom).loaded?.sessions ?? [];
   const isCurrent = isCurrentLogin(login, sessions);
   const account = authAtom.pipe(getState, getActiveAccount);
-  yield* request({ type: "logins_delete", data: { login_id: login.id } }).pipe(
-    // Already deleted, such as by another client
-    Effect.catchTags({ RunelinkNotFoundError: () => Effect.void })
+  const reply = yield* request({
+    type: "logins_delete",
+    data: { login_id: login.id },
+  }).pipe(
+    // Another client already deleted it, and may have replaced it
+    Effect.catchTags({
+      RunelinkNotFoundError: () => loadLogins().pipe(Effect.as(null)),
+    })
   );
+  if (reply === null) return;
   // An account has one password at most, so no supported login is left
   if (account && hasSupportedLogin([login])) {
     storeHasLoginMethod(account, false);

@@ -234,6 +234,7 @@ export function LoginSections() {
             detail={sessionDetail(session)}
           >
             <OutlineButton
+              aria-label={`Log Out ${session.name ?? "Unnamed client"}, logged in ${formatTimestamp(session.created_at)}`}
               onClick={() => {
                 if (session.current) {
                   setDialog({ kind: "log-out" });
@@ -377,6 +378,8 @@ function DeleteLoginDialog({
 }
 
 function OutlineButton(props: {
+  // Distinguishes buttons with the same text
+  "aria-label"?: string;
   onClick: () => void;
   disabled?: boolean;
   children: ReactNode;

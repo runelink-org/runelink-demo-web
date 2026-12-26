@@ -182,6 +182,14 @@ const withDeleteChannelSpan = Effect.fn("App.deleteChannel");
 const withCreateServerSpan = Effect.fn("App.createServer");
 const withJoinServerSpan = Effect.fn("App.joinServer");
 
+// Where to return to after logging in. Not to the account settings, which could
+// then be of another account.
+function authReturnRoute(route: AppRoute): AppRoute | null {
+  return route.screen === "auth" || route.screen === "account-settings"
+    ? null
+    : route;
+}
+
 export function App() {
   const pendingMembersServerKeysRef = useRef<Set<ResourceKey<ServerId>>>(
     new Set()
@@ -189,9 +197,7 @@ export function App() {
   const { route, navigate, getCurrentRoute, backOrReplace, reconcileServers } =
     useAppNavigation();
   const previousRouteRef = useRef(route);
-  const authReturnRouteRef = useRef<AppRoute | null>(
-    route.screen === "auth" ? null : route
-  );
+  const authReturnRouteRef = useRef<AppRoute | null>(authReturnRoute(route));
   const [manageSessionId, setManageSessionId] = useState(0);
   const [shouldPrefillAccount, setShouldPrefillAccount] = useState(true);
   const [manageOriginAccountKey, setManageOriginAccountKey] = useState<
@@ -337,11 +343,7 @@ export function App() {
       // This page has its own login, for the app's host
       route.screen !== "authorize"
     ) {
-      // Not to another account's settings after deleting this one
-      authReturnRouteRef.current =
-        activeAccount === null && route.screen === "account-settings"
-          ? null
-          : route;
+      authReturnRouteRef.current = authReturnRoute(route);
       navigate({ screen: "auth" }, "replace");
     }
   }, [activeAccount, isSignedIn, navigate, route]);
@@ -487,10 +489,19 @@ export function App() {
   // Learns whether to list the account once it is no longer active. Until its
   // host says, it stays listed.
   useEffect(() => {
-    if (activeAccount && isSignedIn && connectionStatus === "connected") {
-      void runPromise(fetchLogins().pipe(Effect.ignore));
+    // Not while still connected as the account before a switch
+    if (
+      activeAccount &&
+      isSignedIn &&
+      sameUserRef(connectedAccount, activeAccount)
+    ) {
+      void runPromise(
+        fetchLogins().pipe(
+          Effect.ignore({ log: "Warn", message: "Failed to load logins" })
+        )
+      );
     }
-  }, [activeAccount, isSignedIn, connectionStatus]);
+  }, [activeAccount, isSignedIn, connectedAccount]);
 
   // Each change to the stale summaries fetches them, once all have loaded
   const staleReadPositions = useAtomValue(readPositionsAtom, (state) =>
@@ -1105,7 +1116,7 @@ export function App() {
     setAuthError(null);
     const currentRoute = getCurrentRoute();
     if (currentRoute.screen !== "auth") {
-      authReturnRouteRef.current = currentRoute;
+      authReturnRouteRef.current = authReturnRoute(currentRoute);
     }
     // Not null without an account, such as after deleting it, so that selecting
     // another one returns
