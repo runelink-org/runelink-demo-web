@@ -17,7 +17,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { accountStorageKey, sameUserRef } from "@/lib/account-storage";
 import { appDomain, parseAppAuthorization } from "@/lib/app-authorization";
 import type { AppAuthorizationTarget } from "@/lib/app-authorization";
-import { authAtom, getActiveAccount, selectAccount } from "@/lib/auth-store";
+import {
+  authAtom,
+  getActiveAccount,
+  getListedAccounts,
+  selectAccount,
+} from "@/lib/auth-store";
 import { authorizeApp, loadAppAuthorization } from "@/lib/logins-store";
 import {
   cancelPendingAuthentication,
@@ -50,7 +55,7 @@ export function AuthorizePage({ search }: { search: string }) {
 /** Picks the account on `host`, logging in if there is none. */
 function AuthorizeTarget({ host, request }: AppAuthorizationTarget) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
-  const accounts = useAtomValue(authAtom, (state) => state.config.accounts);
+  const accounts = useAtomValue(authAtom, getListedAccounts);
   const authByKey = useAtomValue(authAtom, (state) => state.authCache.accounts);
   const usableAccounts = accounts.filter(
     (account) =>

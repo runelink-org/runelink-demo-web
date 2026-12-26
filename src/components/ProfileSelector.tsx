@@ -42,6 +42,7 @@ import {
   authAtom,
   getActiveAccount,
   getActiveAccountAuth,
+  getListedAccounts,
   removeAccount,
   selectAccount as openAccount,
 } from "@/lib/auth-store";
@@ -78,7 +79,7 @@ export function ProfileSelector({
   const contextMenu = useContextActionsMenu();
   const [accountPendingDelete, setAccountPendingDelete] =
     useState<UserRef | null>(null);
-  const accounts = useAtomValue(authAtom, (state) => state.config.accounts);
+  const accounts = useAtomValue(authAtom, getListedAccounts);
   const accountAuthByKey = useAtomValue(
     authAtom,
     (state) => state.authCache.accounts

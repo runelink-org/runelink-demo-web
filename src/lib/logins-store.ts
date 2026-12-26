@@ -13,6 +13,7 @@ import {
   clearAccountAuth,
   getActiveAccount,
   logoutActive,
+  storeHasLoginMethod,
 } from "@/lib/auth-store";
 import { connectionAtom, request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
@@ -42,10 +43,27 @@ function changeLoaded(
   );
 }
 
+// Whether this client can log in to an account with one of these. A manager
+// logs in from its own account's settings instead.
+function hasSupportedLogin(logins: readonly Login[]): boolean {
+  return logins.some(({ kind }) => kind === "password");
+}
+
+/**
+ * Gets the active account's logins, and saves whether this client supports any
+ * of them, which decides whether the account is listed while it isn't active.
+ */
+export const fetchLogins = Effect.fn("Logins.fetch")(function* () {
+  const account = authAtom.pipe(getState, getActiveAccount);
+  const { data } = yield* request({ type: "logins_get_all" });
+  if (account) storeHasLoginMethod(account, hasSupportedLogin(data));
+  return data;
+});
+
 export const loadLogins = Effect.fn("Logins.load")(function* () {
   const [logins, sessions, linkedAccounts] = yield* Effect.all(
     [
-      request({ type: "logins_get_all" }),
+      fetchLogins(),
       request({ type: "login_sessions_get_all" }),
       request({ type: "linked_accounts_get_all" }),
     ],
@@ -54,7 +72,7 @@ export const loadLogins = Effect.fn("Logins.load")(function* () {
   cacheUsers(linkedAccounts.data);
   setState(loginsAtom, {
     loaded: {
-      logins: logins.data,
+      logins,
       // An app is one login, however many sessions it has
       sessions: sessions.data.filter(({ login_kind }) => login_kind !== "app"),
       linkedAccounts: linkedAccounts.data,
@@ -65,10 +83,12 @@ export const loadLogins = Effect.fn("Logins.load")(function* () {
 export const createPassword = Effect.fn("Logins.createPassword")(function* (
   password: string
 ) {
+  const account = authAtom.pipe(getState, getActiveAccount);
   const { data } = yield* request({
     type: "logins_create_password",
     data: { password },
   });
+  if (account) storeHasLoginMethod(account, hasSupportedLogin([data]));
   changeLoaded(({ logins }) => ({ logins: [...logins, data] }));
 });
 
@@ -99,10 +119,15 @@ export function isCurrentLogin(
 export const deleteLogin = Effect.fn("Logins.delete")(function* (login: Login) {
   const sessions = getState(loginsAtom).loaded?.sessions ?? [];
   const isCurrent = isCurrentLogin(login, sessions);
+  const account = authAtom.pipe(getState, getActiveAccount);
   yield* request({ type: "logins_delete", data: { login_id: login.id } }).pipe(
     // Already deleted, such as by another client
     Effect.catchTags({ RunelinkNotFoundError: () => Effect.void })
   );
+  // An account has one password at most, so no supported login is left
+  if (account && hasSupportedLogin([login])) {
+    storeHasLoginMethod(account, false);
+  }
   if (isCurrent) {
     // The host only logs out the connection, which stays open
     logoutActive();

@@ -72,6 +72,7 @@ import {
   openDmChannel as openDmChannelEffect,
 } from "@/lib/dm-channels-store";
 import { dmChannelDisplay, dmGroupTitle } from "@/lib/dm-display";
+import { fetchLogins } from "@/lib/logins-store";
 import { navigationAtom } from "@/lib/navigation-store";
 import {
   loadReadPositions,
@@ -476,6 +477,14 @@ export function App() {
   useEffect(() => {
     if (activeAccount && isSignedIn && connectionStatus === "connected") {
       void runPromise(loadReadPositions());
+    }
+  }, [activeAccount, isSignedIn, connectionStatus]);
+
+  // Learns whether to list the account once it is no longer active. Until its
+  // host says, it stays listed.
+  useEffect(() => {
+    if (activeAccount && isSignedIn && connectionStatus === "connected") {
+      void runPromise(fetchLogins().pipe(Effect.ignore));
     }
   }, [activeAccount, isSignedIn, connectionStatus]);
 
