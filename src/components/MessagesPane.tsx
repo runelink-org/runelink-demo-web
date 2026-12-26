@@ -116,6 +116,7 @@ import {
   readPositionsAtom,
 } from "@/lib/read-positions-store";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
+import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { NavigationLink } from "@/components/NavigationLink";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
@@ -844,13 +845,7 @@ function ConversationHeader({
           className="truncate text-xl font-semibold text-foreground"
         >
           {onTitleClick ? (
-            <button
-              type="button"
-              className="block w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              onClick={onTitleClick}
-            >
-              {title}
-            </button>
+            <HeaderTitleButton title={title} onClick={onTitleClick} />
           ) : (
             title
           )}

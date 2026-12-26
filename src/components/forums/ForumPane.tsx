@@ -11,6 +11,7 @@ import {
   Settings,
 } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { NavigationLink } from "@/components/NavigationLink";
 import { PostCard } from "@/components/forums/PostCard";
 import { PostListControls } from "@/components/forums/PostListControls";
@@ -233,7 +234,12 @@ export function ForumPane({
             </Button>
             <MessagesSquare className="size-5 shrink-0 text-muted-foreground" />
             <h1 className="truncate text-xl font-semibold text-foreground">
-              {channel.title}
+              <HeaderTitleButton
+                title={channel.title}
+                onClick={() => {
+                  onEditChannel(channel);
+                }}
+              />
             </h1>
           </div>
           <div className="flex shrink-0 items-center gap-1">
