@@ -410,7 +410,6 @@ export function App() {
               if (!isCancelled) {
                 reportRunelinkFailure("warn", "Failed to load servers", error);
                 setSidebarError(requestFailureMessage(error));
-                reconcileServers([]);
               }
             })
           ),
@@ -432,13 +431,7 @@ export function App() {
       prefetch.interruptUnsafe();
       cancelChannelNavigationPrefetch();
     };
-  }, [
-    activeAccount,
-    isSignedIn,
-    connectionStatus,
-    getCurrentRoute,
-    reconcileServers,
-  ]);
+  }, [activeAccount, isSignedIn, connectionStatus, getCurrentRoute]);
 
   useEffect(() => {
     if (activeAccount && isSignedIn && connectionStatus === "connected") {
@@ -501,6 +494,7 @@ export function App() {
   const activeMemberships = activeAccount
     ? membershipsByUserRefKey[userRefKey(activeAccount)]
     : undefined;
+  const areMembershipsLoaded = activeMemberships !== undefined;
 
   const hydratedServers = useMemo(
     () =>
@@ -589,7 +583,8 @@ export function App() {
       isSidebarLoading ||
       activeAccountKey == null ||
       activeAccountKey === "" ||
-      resolvedSidebarAccountKey !== activeAccountKey
+      resolvedSidebarAccountKey !== activeAccountKey ||
+      !areMembershipsLoaded
     ) {
       return;
     }
@@ -604,6 +599,7 @@ export function App() {
     reconcileServers(hydratedServers);
   }, [
     activeAccountKey,
+    areMembershipsLoaded,
     hydratedServers,
     isSidebarLoading,
     reconcileServers,
@@ -672,7 +668,9 @@ export function App() {
   const selectedForum =
     selectedParentChannel?.kind === "forum" ? selectedParentChannel : undefined;
   const threadRouteOpen =
-    route.screen === "thread" || route.screen === "thread-settings"
+    (route.screen === "thread" || route.screen === "thread-settings") &&
+    // Until the user joins its server, a thread can't load
+    resourceKey(route.serverRef) in hydratedServerByKey
       ? route
       : null;
   const openThread = useOpenThread(
@@ -835,21 +833,10 @@ export function App() {
     serverSettingsServerKey == null
       ? false
       : (isLoadingMembersByServerKey[serverSettingsServerKey] ?? false);
-  function getServerSettingsMembersError() {
-    if (
-      isServerSettingsOpen &&
-      !isLoadingServerSettingsMembers &&
-      !serverSettingsServer
-    ) {
-      return "Failed to load the selected server.";
-    }
-    if (serverSettingsServerKey != null) {
-      return membersErrorByServerKey[serverSettingsServerKey] ?? null;
-    }
-    return null;
-  }
-
-  const serverSettingsMembersError = getServerSettingsMembersError();
+  const serverSettingsMembersError =
+    serverSettingsServerKey == null
+      ? null
+      : (membersErrorByServerKey[serverSettingsServerKey] ?? null);
   const membersServerKey = serverSettingsServerKey ?? selectedServerKey;
   const isConversationOpen = conversation !== null || forumScreen !== null;
   // Wide layouts show members beside the channel instead of on their own page
@@ -1366,7 +1353,8 @@ export function App() {
 
   const handleJoinServer = withJoinServerSpan(function* (
     serverRef: ServerRef,
-    inviteCode?: string
+    inviteCode?: string,
+    next?: AppRoute
   ) {
     if (!activeAccount) return;
     const startPath = getAppRoutePath(getCurrentRoute());
@@ -1390,14 +1378,18 @@ export function App() {
     });
     // Unless the user switched accounts or left the page meanwhile
     const currentAccount = authAtom.pipe(getState, getActiveAccount);
+    const currentRoute = getCurrentRoute();
     if (
       currentAccount === null ||
       !sameUserRef(currentAccount, activeAccount) ||
-      getAppRoutePath(getCurrentRoute()) !== startPath
+      getAppRoutePath(currentRoute) !== startPath
     ) {
       return;
     }
-    navigate({ screen: "server", serverRef }, "push");
+    navigate(
+      next ?? { screen: "server", serverRef },
+      currentRoute.screen === "join" ? "replace" : "push"
+    );
   });
 
   function handleLeaveServer(serverRef: ServerRef): RequestEffect<void> {
@@ -1426,7 +1418,7 @@ export function App() {
       );
     }
     if (route.screen === "join") {
-      const { serverRef, inviteCode } = route;
+      const { serverRef, inviteCode, next } = route;
       return (
         <JoinServerPage
           key={`${activeAccountKey}:${getAppRoutePath(route)}`}
@@ -1434,16 +1426,17 @@ export function App() {
           inviteCode={inviteCode}
           joinedServer={
             hydratedServerByKey[resourceKey(serverRef)]?.server ??
-            (activeMemberships === undefined ? undefined : null)
+            (areMembershipsLoaded ? null : undefined)
           }
           joinedServerError={serversError}
           onBack={() => {
             backOrReplace({ screen: "home" });
           }}
           onOpenServer={() => {
-            handleSelectServer(serverRef);
+            if (next === undefined) handleSelectServer(serverRef);
+            else navigate(next, "push");
           }}
-          onJoinServer={handleJoinServer}
+          onJoinServer={() => handleJoinServer(serverRef, inviteCode, next)}
         />
       );
     }
@@ -1522,6 +1515,7 @@ export function App() {
       return (
         <ServerSettingsPage
           server={serverSettingsServer}
+          serversError={serversError}
           members={serverSettingsMembers}
           isLoadingMembers={isLoadingServerSettingsMembers}
           membersError={serverSettingsMembersError}
