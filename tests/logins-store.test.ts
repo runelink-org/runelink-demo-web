@@ -4,6 +4,7 @@ import type * as LoginsStoreModule from "../src/lib/logins-store.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
+import { RunelinkNotFoundError } from "@runelink/sdk";
 import type { Login, UserRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -117,5 +118,33 @@ it.effect("a slow load is dropped once another account is active", () =>
     yield* Fiber.join(load);
     assert.equal(loadedLogins(), undefined);
     assert.equal(requests.length, 0);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("removing a replaced password loads the new one", () =>
+  Effect.gen(function* () {
+    const old = { ...apiToken(1), kind: "password" as const };
+    const replacement = { ...apiToken(2), kind: "password" as const };
+    registry.set(logins.loginsAtom, {
+      loaded: { logins: [old], sessions: [], linkedAccounts: [] },
+    });
+    // Known in this tab only, since nothing is saved here
+    authStore.storeHasLoginMethod(ana, false);
+    const remove = yield* Effect.forkScoped(logins.deleteLogin(old), {
+      startImmediately: true,
+    });
+    requests
+      .pop()
+      ?.reject(
+        new RunelinkNotFoundError({ hostMessage: "Not found", details: null })
+      );
+    yield* Effect.yieldNow;
+    replyToLoad([replacement]);
+    yield* Fiber.join(remove);
+    assert.deepEqual(loadedLogins(), [replacement]);
+    assert.deepEqual(
+      registry.get(authStore.authAtom).authCache.without_login_method ?? [],
+      []
+    );
   }).pipe(Effect.provideService(sessionTag, session))
 );

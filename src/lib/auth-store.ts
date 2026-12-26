@@ -1,6 +1,7 @@
 import { omitRecordKey } from "./record";
 import type { TokenResponse, UserRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import type * as Scope from "effect/Scope";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import {
@@ -19,6 +20,7 @@ import type {
   BrowserAuthCache,
   StoredAccountAuth,
 } from "@/lib/account-storage";
+import { reportRunelinkFailure } from "@/lib/runelink-debug";
 
 type AuthState = {
   config: BrowserAppConfig;
@@ -158,9 +160,19 @@ export function storeHasLoginMethod(
   const hadLoginMethod = !stored.without_login_method?.includes(
     accountStorageKey(userRef)
   );
-  if (hadLoginMethod === hasLoginMethod) return;
   const authCache = withLoginMethod(stored, userRef, hasLoginMethod);
-  saveBrowserAuthCache(authCache);
+  // Such as when storage is full. It still applies to this tab.
+  const saved = Result.try(() => {
+    if (hadLoginMethod !== hasLoginMethod) saveBrowserAuthCache(authCache);
+  });
+  if (Result.isFailure(saved)) {
+    reportRunelinkFailure(
+      "warn",
+      "Failed to save whether the account has a login method",
+      saved.failure
+    );
+  }
+  // Even if nothing was saved, since an earlier change may not have been
   setState(authAtom, { authCache });
 }
 

@@ -51,6 +51,7 @@ import {
   persistAuthenticatedAccount,
   selectAccount,
   storeAccountToken,
+  storeHasLoginMethod,
 } from "@/lib/auth-store";
 import type {
   HostTransportError,
@@ -969,6 +970,7 @@ function* make(
       // fails, as before.
       yield* saveSession(() => {
         persistAuthenticatedAccount(userRef, tokenResponse, clientId);
+        storeHasLoginMethod(userRef, true);
       });
     });
   }
