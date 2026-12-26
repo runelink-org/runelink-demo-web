@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 export function SettingsLayout({
   title,
   noun,
+  action,
   onBack,
   children,
 }: {
   // None while it loads
   title?: string;
   noun: string;
+  action?: ReactNode;
   onBack: () => void;
   children: ReactNode;
 }) {
@@ -39,6 +41,7 @@ export function SettingsLayout({
               </>
             )}
           </h1>
+          {action}
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-5 sm:px-6">

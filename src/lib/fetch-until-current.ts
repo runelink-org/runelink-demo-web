@@ -15,7 +15,7 @@ const MAX_FETCHES = 3;
  * @returns the list applied, or none if it was discarded.
  */
 export function fetchUntilCurrent<A, E, R>(
-  generation: () => number,
+  generation: () => unknown,
   isDiscarded: () => boolean,
   fetch: Effect.Effect<A, E, R>,
   apply: (result: A, isCurrent: boolean) => void,
