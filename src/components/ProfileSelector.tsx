@@ -133,6 +133,20 @@ export function ProfileSelector({
     <TriangleAlert className={warning.color} />
   ) : null;
 
+  const isConnecting =
+    connectionStatus === "connecting" ||
+    connectionStatus === "authenticating" ||
+    connectionStatus === "reconnecting";
+  // The status picker already shows that a healthy connection is up.
+  const showsConnectionStatus =
+    !activeAuth || warning !== null || connectionStatus !== "connected";
+  let connectionIcon = <CircleDashed />;
+  if (activeAuth && warningIcon) {
+    connectionIcon = warningIcon;
+  } else if (activeAuth && isConnecting) {
+    connectionIcon = <LoaderCircle className="animate-spin" />;
+  }
+
   const activeKey = activeAccount ? accountStorageKey(activeAccount) : "";
 
   function selectAccount(account: UserRef) {
@@ -209,17 +223,13 @@ export function ProfileSelector({
             {activeAccount ? <UserLabel userRef={activeAccount} /> : "Accounts"}
           </DropdownMenuLabel>
 
-          {activeAccount ? (
+          {activeAccount && showsConnectionStatus ? (
             // Warnings stay readable instead of dimmed like other status text.
             <DropdownMenuItem
               disabled
               className={warning ? "data-disabled:opacity-100" : undefined}
             >
-              {activeAuth ? (
-                (warningIcon ?? <CheckCircle2 />)
-              ) : (
-                <CircleDashed />
-              )}
+              {connectionIcon}
               <div className="flex min-w-0 flex-col">
                 <span>
                   {activeAuth
@@ -256,11 +266,6 @@ export function ProfileSelector({
                 isActive &&
                 connectionStatus === "connected" &&
                 Boolean(storedAuth);
-              const isChecking =
-                isActive &&
-                (connectionStatus === "connecting" ||
-                  connectionStatus === "authenticating" ||
-                  connectionStatus === "reconnecting");
 
               let icon = <CircleDashed />;
               if (isActive && warning) {
@@ -272,7 +277,7 @@ export function ProfileSelector({
                 );
               } else if (isLoggedIn) {
                 icon = <CheckCircle2 />;
-              } else if (isChecking) {
+              } else if (isActive && isConnecting) {
                 icon = <LoaderCircle className="animate-spin" />;
               }
               return (
