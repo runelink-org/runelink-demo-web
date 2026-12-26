@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { SubmitEvent } from "react";
+import { DangerZone, DangerZoneAction } from "@/components/DangerZone";
 import { SettingsLayout } from "@/components/SettingsLayout";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { Button } from "@/components/ui/button";
@@ -163,30 +164,16 @@ function ThreadSettingsForm({
           </form>
         </section>
         {canDelete ? (
-          <section>
-            <h2 className="text-base font-semibold text-destructive">
-              Danger Zone
-            </h2>
-            <div className="mt-5 overflow-hidden rounded-2xl border border-destructive/20 bg-destructive/5">
-              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
-                <p className="text-sm font-medium text-destructive">
-                  Delete {noun}
-                </p>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="shrink-0"
-                  disabled={isSaving}
-                  onClick={() => {
-                    setIsDeleteOpen(true);
-                  }}
-                >
-                  <Trash2 className="size-4" />
-                  Delete {noun}
-                </Button>
-              </div>
-            </div>
-          </section>
+          <DangerZone>
+            <DangerZoneAction
+              icon={Trash2}
+              label={`Delete ${noun}`}
+              disabled={isSaving}
+              onClick={() => {
+                setIsDeleteOpen(true);
+              }}
+            />
+          </DangerZone>
         ) : null}
         <DeleteThreadsDialog
           threads={isDeleteOpen ? [thread] : null}

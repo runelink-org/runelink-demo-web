@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmLeaving, leaveWithoutAsking } from "@/lib/use-app-navigation";
 import { DeleteServerDialog } from "@/components/sidebar/DeleteServerDialog";
+import { DangerZone, DangerZoneAction } from "@/components/DangerZone";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
@@ -439,59 +440,26 @@ function ServerSettingsContent({
               <ServerBansSection serverRef={server.server} />
             ) : null}
 
-            <section>
-              <div>
-                <h2 className="text-base font-semibold text-destructive">
-                  Danger Zone
-                </h2>
-              </div>
-
-              <div className="mt-5 overflow-hidden rounded-2xl border border-destructive/20 bg-destructive/5">
-                <div className="grid gap-0 divide-y divide-destructive/15">
-                  <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-destructive">
-                        Leave Server
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      className="shrink-0"
-                      disabled={isSaving}
-                      onClick={() => {
-                        setIsLeaveDialogOpen(true);
-                      }}
-                    >
-                      <LogOut className="size-4" />
-                      Leave Server
-                    </Button>
-                  </div>
-
-                  {canModerateMembers ? (
-                    <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-destructive">
-                          Delete Server
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        className="shrink-0"
-                        disabled={isSaving}
-                        onClick={() => {
-                          setIsDeleteDialogOpen(true);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                        Delete Server
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </section>
+            <DangerZone>
+              <DangerZoneAction
+                icon={LogOut}
+                label="Leave Server"
+                disabled={isSaving}
+                onClick={() => {
+                  setIsLeaveDialogOpen(true);
+                }}
+              />
+              {canModerateMembers ? (
+                <DangerZoneAction
+                  icon={Trash2}
+                  label="Delete Server"
+                  disabled={isSaving}
+                  onClick={() => {
+                    setIsDeleteDialogOpen(true);
+                  }}
+                />
+              ) : null}
+            </DangerZone>
           </div>
         ) : (
           <div className="flex h-full items-center justify-center">

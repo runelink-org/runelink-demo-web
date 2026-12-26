@@ -155,8 +155,5 @@ export function useContextActionsMenu(moveThreshold = 10) {
     hasOpenedMenu,
     openMenuAbove,
     buttonProps,
-    closeMenu: () => {
-      setMenuOpen(false);
-    },
   };
 }
