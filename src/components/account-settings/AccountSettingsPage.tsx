@@ -1,9 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { User, UserRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { SubmitEvent } from "react";
 import { LoginSections } from "@/components/account-settings/LoginSections";
+import { DangerZone, DangerZoneAction } from "@/components/DangerZone";
+import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
 import { SettingsLayout } from "@/components/SettingsLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +34,7 @@ export function AccountSettingsPage({
     usersAtom,
     (state): User | undefined => state.userByRefKey[userRefKey(account)]
   );
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   return (
     <SettingsLayout
@@ -43,6 +47,19 @@ export function AccountSettingsPage({
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         {user ? <DisplayNameForm user={user} /> : null}
         <LoginSections />
+        <DangerZone>
+          <DangerZoneAction
+            icon={Trash2}
+            label="Delete Account"
+            onClick={() => {
+              setIsDeleteOpen(true);
+            }}
+          />
+        </DangerZone>
+        <DeleteAccountDialog
+          account={isDeleteOpen ? account : null}
+          onOpenChange={setIsDeleteOpen}
+        />
       </div>
     </SettingsLayout>
   );

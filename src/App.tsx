@@ -337,7 +337,11 @@ export function App() {
       // This page has its own login, for the app's host
       route.screen !== "authorize"
     ) {
-      authReturnRouteRef.current = route;
+      // Not to another account's settings after deleting this one
+      authReturnRouteRef.current =
+        activeAccount === null && route.screen === "account-settings"
+          ? null
+          : route;
       navigate({ screen: "auth" }, "replace");
     }
   }, [activeAccount, isSignedIn, navigate, route]);
@@ -1053,7 +1057,7 @@ export function App() {
   // a different account is ready.
   const switchedToReadyAccount =
     route.screen === "auth" &&
-    Boolean(manageOriginAccountKey) &&
+    manageOriginAccountKey !== null &&
     Boolean(activeAccount) &&
     isSignedIn &&
     (shouldPrefillAccount || activeAccountKey !== manageOriginAccountKey) &&
@@ -1103,7 +1107,9 @@ export function App() {
     if (currentRoute.screen !== "auth") {
       authReturnRouteRef.current = currentRoute;
     }
-    setManageOriginAccountKey(activeAccountKey);
+    // Not null without an account, such as after deleting it, so that selecting
+    // another one returns
+    setManageOriginAccountKey(activeAccountKey ?? "");
     setShouldPrefillAccount(prefillAccount);
     setManageSessionId((value) => value + 1);
     navigate({ screen: "auth" }, "push");

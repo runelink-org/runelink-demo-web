@@ -6,16 +6,12 @@ import {
   MoreHorizontal,
   Plus,
   SlidersHorizontal,
-  Trash2,
   TriangleAlert,
   UserCircle2,
   X,
 } from "lucide-react";
 import type { UserRef } from "@runelink/sdk";
-import { useState } from "react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
-import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
 import {
   initials,
   PRESENCE_STATUS_DISPLAY,
@@ -77,8 +73,6 @@ export function ProfileSelector({
   onOpenAccountSettings,
 }: ProfileSelectorProps) {
   const contextMenu = useContextActionsMenu();
-  const [accountPendingDelete, setAccountPendingDelete] =
-    useState<UserRef | null>(null);
   const accounts = useAtomValue(authAtom, getListedAccounts);
   const accountAuthByKey = useAtomValue(
     authAtom,
@@ -141,15 +135,7 @@ export function ProfileSelector({
 
   const activeKey = activeAccount ? accountStorageKey(activeAccount) : "";
 
-  // Close the dialog if its account loses its session or is removed.
-  if (
-    accountPendingDelete &&
-    accountAuthByKey[accountStorageKey(accountPendingDelete)] == null
-  ) {
-    setAccountPendingDelete(null);
-  }
-
-  function selectAccount(account: UserRef, onSelected?: () => void) {
+  function selectAccount(account: UserRef) {
     // The active account with a session is already open, unless the auth
     // screen is covering it, in which case selecting it returns to it.
     if (
@@ -162,7 +148,6 @@ export function ProfileSelector({
     confirmLeaving(() => {
       onSelectAccount();
       openAccount(account);
-      onSelected?.();
     });
   }
 
@@ -176,192 +161,159 @@ export function ProfileSelector({
     });
   }
 
-  function handleDeleteAccount(account: UserRef) {
-    contextMenu.closeMenu();
-    const askToDelete = () => {
-      // Deleting requires a session, so the confirmation is only shown once
-      // the account can be used, and never twice.
-      if (accountAuthByKey[accountStorageKey(account)] == null) {
-        toast("Log in to delete this account.");
-      } else {
-        setAccountPendingDelete(account);
-      }
-    };
-    if (sameUserRef(account, activeAccount)) {
-      askToDelete();
-    } else {
-      selectAccount(account, askToDelete);
-    }
-  }
-
   return (
-    <>
-      <DropdownMenu {...contextMenu.menuProps}>
-        <DropdownMenuTrigger
-          {...contextMenu.targetProps}
-          render={
-            <Button
-              variant="outline"
-              className="relative size-12 rounded-2xl p-0"
-              title={[
-                activeAccount
-                  ? `${activeAccount.name}@${activeAccount.host}`
-                  : "Account",
-                warning?.label,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            />
-          }
-        >
-          {activeAccount ? (
-            <span className="text-sm font-semibold">
-              {initials(activeUser?.display_name ?? activeAccount.name)}
-            </span>
-          ) : (
-            <UserCircle2 className="size-7" />
-          )}
-          {warning ? (
-            <span
-              className={`border-background absolute top-1 right-1 size-2.5 rounded-full border-2 bg-current ${warning.color}`}
-              aria-hidden
-            />
-          ) : null}
-          {activeAccount ? (
-            <AccountPresenceStatus account={activeAccount} />
-          ) : null}
-        </DropdownMenuTrigger>
+    <DropdownMenu {...contextMenu.menuProps}>
+      <DropdownMenuTrigger
+        {...contextMenu.targetProps}
+        render={
+          <Button
+            variant="outline"
+            className="relative size-12 rounded-2xl p-0"
+            title={[
+              activeAccount
+                ? `${activeAccount.name}@${activeAccount.host}`
+                : "Account",
+              warning?.label,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+        }
+      >
+        {activeAccount ? (
+          <span className="text-sm font-semibold">
+            {initials(activeUser?.display_name ?? activeAccount.name)}
+          </span>
+        ) : (
+          <UserCircle2 className="size-7" />
+        )}
+        {warning ? (
+          <span
+            className={`border-background absolute top-1 right-1 size-2.5 rounded-full border-2 bg-current ${warning.color}`}
+            aria-hidden
+          />
+        ) : null}
+        {activeAccount ? (
+          <AccountPresenceStatus account={activeAccount} />
+        ) : null}
+      </DropdownMenuTrigger>
 
-        <DropdownMenuContent
-          side="right"
-          align="end"
-          sideOffset={4}
-          className="w-64"
-        >
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>
-              {activeAccount ? (
-                <UserLabel userRef={activeAccount} />
+      <DropdownMenuContent
+        side="right"
+        align="end"
+        sideOffset={4}
+        className="w-64"
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>
+            {activeAccount ? <UserLabel userRef={activeAccount} /> : "Accounts"}
+          </DropdownMenuLabel>
+
+          {activeAccount ? (
+            // Warnings stay readable instead of dimmed like other status text.
+            <DropdownMenuItem
+              disabled
+              className={warning ? "data-disabled:opacity-100" : undefined}
+            >
+              {activeAuth ? (
+                (warningIcon ?? <CheckCircle2 />)
               ) : (
-                "Accounts"
+                <CircleDashed />
               )}
-            </DropdownMenuLabel>
-
-            {activeAccount ? (
-              // Warnings stay readable instead of dimmed like other status text.
-              <DropdownMenuItem
-                disabled
-                className={warning ? "data-disabled:opacity-100" : undefined}
-              >
-                {activeAuth ? (
-                  (warningIcon ?? <CheckCircle2 />)
-                ) : (
-                  <CircleDashed />
-                )}
-                <div className="flex min-w-0 flex-col">
-                  <span>
-                    {activeAuth
-                      ? (warning?.label ?? statusLabels[connectionStatus])
-                      : "Login Required"}
+              <div className="flex min-w-0 flex-col">
+                <span>
+                  {activeAuth
+                    ? (warning?.label ?? statusLabels[connectionStatus])
+                    : "Login Required"}
+                </span>
+                {activeAuth && warning ? (
+                  <span className="text-muted-foreground text-xs wrap-anywhere">
+                    {warning.detail}
                   </span>
-                  {activeAuth && warning ? (
-                    <span className="text-muted-foreground text-xs wrap-anywhere">
-                      {warning.detail}
-                    </span>
-                  ) : null}
-                </div>
-              </DropdownMenuItem>
-            ) : null}
+                ) : null}
+              </div>
+            </DropdownMenuItem>
+          ) : null}
 
-            <PresenceStatusSubmenu />
-            {activeAuth ? (
-              <DropdownMenuItem onClick={onOpenAccountSettings}>
-                <SlidersHorizontal />
-                Account Settings
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
+          <PresenceStatusSubmenu />
+          {activeAuth ? (
+            <DropdownMenuItem onClick={onOpenAccountSettings}>
+              <SlidersHorizontal />
+              Account Settings
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
 
-          <DropdownMenuSeparator />
+        <DropdownMenuSeparator />
 
-          {accounts.length > 0 ? (
-            <DropdownMenuRadioGroup value={activeKey}>
-              {accounts.map((account) => {
-                const key = accountStorageKey(account);
-                const storedAuth = accountAuthByKey[key];
-                const isActive = sameUserRef(account, activeAccount);
-                const isLoggedIn =
-                  isActive &&
-                  connectionStatus === "connected" &&
-                  Boolean(storedAuth);
-                const isChecking =
-                  isActive &&
-                  (connectionStatus === "connecting" ||
-                    connectionStatus === "authenticating" ||
-                    connectionStatus === "reconnecting");
+        {accounts.length > 0 ? (
+          <DropdownMenuRadioGroup value={activeKey}>
+            {accounts.map((account) => {
+              const key = accountStorageKey(account);
+              const storedAuth = accountAuthByKey[key];
+              const isActive = sameUserRef(account, activeAccount);
+              const isLoggedIn =
+                isActive &&
+                connectionStatus === "connected" &&
+                Boolean(storedAuth);
+              const isChecking =
+                isActive &&
+                (connectionStatus === "connecting" ||
+                  connectionStatus === "authenticating" ||
+                  connectionStatus === "reconnecting");
 
-                let icon = <CircleDashed />;
-                if (isActive && warning) {
-                  icon = (
-                    <>
-                      {warningIcon}
-                      <span className="sr-only">{warning.label}</span>
-                    </>
-                  );
-                } else if (isLoggedIn) {
-                  icon = <CheckCircle2 />;
-                } else if (isChecking) {
-                  icon = <LoaderCircle className="animate-spin" />;
-                }
-                return (
-                  <AccountMenuItem
-                    key={key}
-                    account={account}
-                    icon={icon}
-                    onSelect={() => {
-                      selectAccount(account);
-                    }}
-                    onRemove={() => {
-                      handleRemoveAccount(account);
-                    }}
-                    onDelete={() => {
-                      handleDeleteAccount(account);
-                    }}
-                  />
+              let icon = <CircleDashed />;
+              if (isActive && warning) {
+                icon = (
+                  <>
+                    {warningIcon}
+                    <span className="sr-only">{warning.label}</span>
+                  </>
                 );
-              })}
-            </DropdownMenuRadioGroup>
-          ) : (
-            <DropdownMenuItem disabled>No Stored Accounts Yet</DropdownMenuItem>
-          )}
+              } else if (isLoggedIn) {
+                icon = <CheckCircle2 />;
+              } else if (isChecking) {
+                icon = <LoaderCircle className="animate-spin" />;
+              }
+              return (
+                <AccountMenuItem
+                  key={key}
+                  account={account}
+                  icon={icon}
+                  onSelect={() => {
+                    selectAccount(account);
+                  }}
+                  onRemove={() => {
+                    handleRemoveAccount(account);
+                  }}
+                />
+              );
+            })}
+          </DropdownMenuRadioGroup>
+        ) : (
+          <DropdownMenuItem disabled>No Stored Accounts Yet</DropdownMenuItem>
+        )}
 
-          <DropdownMenuSeparator />
+        <DropdownMenuSeparator />
 
-          <DropdownMenuItem onClick={onManageAccounts}>
-            <Plus />
-            Add or Log In Account
-          </DropdownMenuItem>
+        <DropdownMenuItem onClick={onManageAccounts}>
+          <Plus />
+          Add or Log In Account
+        </DropdownMenuItem>
 
-          <DropdownMenuItem
-            onClick={() => {
-              confirmLeaving(() => {
-                void runPromise(logOut());
-              });
-            }}
-            disabled={!activeAccount || !activeAuth}
-          >
-            <LogOut />
-            Log Out Current Account
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DeleteAccountDialog
-        account={accountPendingDelete}
-        onOpenChange={(open) => {
-          if (!open) setAccountPendingDelete(null);
-        }}
-      />
-    </>
+        <DropdownMenuItem
+          onClick={() => {
+            confirmLeaving(() => {
+              void runPromise(logOut());
+            });
+          }}
+          disabled={!activeAccount || !activeAuth}
+        >
+          <LogOut />
+          Log Out Current Account
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -392,7 +344,6 @@ type AccountMenuItemProps = {
   icon: ReactNode;
   onSelect: () => void;
   onRemove: () => void;
-  onDelete: () => void;
 };
 
 function AccountMenuItem({
@@ -400,7 +351,6 @@ function AccountMenuItem({
   icon,
   onSelect,
   onRemove,
-  onDelete,
 }: AccountMenuItemProps) {
   const contextMenu = useContextActionsMenu();
   const isActionsOpen = contextMenu.menuProps.open;
@@ -466,17 +416,6 @@ function AccountMenuItem({
           >
             <X />
             Remove Saved Account
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            className="whitespace-nowrap"
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
-          >
-            <Trash2 />
-            Delete Account...
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
