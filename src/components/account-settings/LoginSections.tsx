@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { UserAvatar } from "@/components/members/UserAvatar";
 import { UserLabel } from "@/components/members/UserLabel";
 import { TextInputDialog } from "@/components/TextInputDialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { appDomain } from "@/lib/app-authorization";
 import { formatTimestamp } from "@/lib/format-timestamp";
@@ -26,10 +27,13 @@ import {
   isCurrentLogin,
   loadLogins,
   loginsAtom,
+  logOut,
 } from "@/lib/logins-store";
 import { logInLinkedAccount } from "@/lib/runelink-session";
 import { userRefKey } from "@/lib/runelink-store-utils";
+import { runPromise } from "@/lib/runtime";
 import { runOrToast } from "@/lib/toast-failure";
+import { confirmLeaving } from "@/lib/use-app-navigation";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
 
@@ -37,7 +41,8 @@ type LoginDialog =
   | { kind: "create-password" }
   | { kind: "create-linked-account" }
   | { kind: "create-token" }
-  | { kind: "delete-login"; login: Login };
+  | { kind: "delete-login"; login: Login }
+  | { kind: "log-out" };
 
 /** How the active account can log in, and the accounts it manages. */
 export function LoginSections() {
@@ -96,7 +101,7 @@ export function LoginSections() {
         ? `Linked account (${manager?.manager_name ?? "unknown"})`
         : "Password";
     return session.current
-      ? `This session · ${method}`
+      ? method
       : `${method} · Logged in ${formatTimestamp(session.created_at)} · Last used ${formatTimestamp(session.last_used_at)}`;
   }
 
@@ -224,20 +229,23 @@ export function LoginSections() {
           <SettingsRow
             key={session.id}
             title={session.name ?? "Unnamed client"}
+            badge={session.current ? "This session" : undefined}
             detail={sessionDetail(session)}
           >
-            {session.current ? null : (
-              <OutlineButton
-                onClick={() => {
-                  runOrToast(
-                    "Couldn't log out the session",
-                    deleteLoginSession(session.id)
-                  );
-                }}
-              >
-                Log Out
-              </OutlineButton>
-            )}
+            <OutlineButton
+              onClick={() => {
+                if (session.current) {
+                  setDialog({ kind: "log-out" });
+                  return;
+                }
+                runOrToast(
+                  "Couldn't log out the session",
+                  deleteLoginSession(session.id)
+                );
+              }}
+            >
+              Log Out
+            </OutlineButton>
           </SettingsRow>
         ))}
       </SettingsList>
@@ -278,6 +286,24 @@ export function LoginSections() {
           login={dialog.login}
           isCurrent={isCurrentLogin(dialog.login, sessions)}
           onClose={closeDialog}
+        />
+      ) : null}
+      {dialog?.kind === "log-out" ? (
+        <ConfirmDialog
+          open
+          onOpenChange={closeDialog}
+          title="Log Out?"
+          description="You are using this session now."
+          confirmLabel="Log Out"
+          pendingLabel="Logging out..."
+          failureTitle="Couldn't log out"
+          onConfirm={() =>
+            Effect.sync(() => {
+              confirmLeaving(() => {
+                void runPromise(logOut());
+              });
+            })
+          }
         />
       ) : null}
       {createdToken === null ? null : (
@@ -388,10 +414,12 @@ function SettingsList({
 
 function SettingsRow({
   title,
+  badge,
   detail,
   children,
 }: {
   title: string;
+  badge?: string;
   detail: string;
   // The row's button, if any
   children: ReactNode;
@@ -399,7 +427,14 @@ function SettingsRow({
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-foreground">{title}</p>
+        <div className="flex items-center gap-2">
+          <p className="truncate text-sm font-medium text-foreground">
+            {title}
+          </p>
+          {badge === undefined ? null : (
+            <Badge variant="secondary">{badge}</Badge>
+          )}
+        </div>
         <p className="text-xs text-muted-foreground">{detail}</p>
       </div>
       {children}
