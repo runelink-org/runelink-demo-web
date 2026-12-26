@@ -6,7 +6,9 @@ import type {
   NewApiToken,
   User,
 } from "@runelink/sdk";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Order from "effect/Order";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import {
   authAtom,
@@ -73,8 +75,13 @@ export const loadLogins = Effect.fn("Logins.load")(function* () {
   setState(loginsAtom, {
     loaded: {
       logins,
-      // An app is one login, however many sessions it has
-      sessions: sessions.data.filter(({ login_kind }) => login_kind !== "app"),
+      // The current session first. An app is one login, however many sessions
+      // it has.
+      sessions: Arr.sortWith(
+        sessions.data.filter(({ login_kind }) => login_kind !== "app"),
+        ({ current }) => !current,
+        Order.Boolean
+      ),
       linkedAccounts: linkedAccounts.data,
     },
   });
