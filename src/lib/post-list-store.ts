@@ -342,6 +342,9 @@ export function setPostQuery(
   channel: ChannelOfList,
   query: PostListQuery
 ): void {
+  const current = postListOf(getState(postListsAtom), channel).query;
+  // Such as on choosing the sort it has, which would load nothing
+  if (JSON.stringify(query) === JSON.stringify(current)) return;
   storeQuery(channel, query);
   startLoad(listKey(channel));
   scrollByKey.delete(listKey(channel));
