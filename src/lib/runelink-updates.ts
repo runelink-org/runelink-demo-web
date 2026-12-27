@@ -7,11 +7,8 @@ import type {
   DmChannel,
   DmChannelRef,
   Message,
-  ResourceKey,
   ServerChannelId,
-  ServerId,
   ServerRef,
-  TextChannelId,
   TextChannelRef,
   Server,
   ServerChannel,
@@ -34,6 +31,7 @@ import {
   removeDmChannelState,
 } from "@/lib/dm-channels-store";
 import { dmChannelName } from "@/lib/dm-display";
+import { removeDocuments } from "@/lib/documents-store";
 import {
   applyChannelUpserts,
   removeChannelFromCaches,
@@ -103,30 +101,18 @@ function isLoadedServer(serverRef: ServerRef): boolean {
   return key in state.serverByKey || key in state.serverWithChannelsByKey;
 }
 
-function getKnownTextChannelKeysForServer(
-  serverKey: ResourceKey<ServerId>
-): ResourceKey<TextChannelId>[] {
-  return [
-    ...new Set(
-      [
-        ...(getState(channelsAtom).channelsByServerKey[serverKey] ?? []),
-        ...(getState(serversAtom).serverWithChannelsByKey[serverKey]
-          ?.channels ?? []),
-      ].flatMap((channel) => {
-        const textChannelRef = ownedTextChannelRefOf(channel);
-        return textChannelRef ? [resourceKey(textChannelRef)] : [];
-      })
-    ),
-  ];
-}
-
 /**
  * Removes a server and everything loaded for it. Deleting it does this on the
  * reply, so that the update, which may come later, has nothing left to do.
  */
 export function removeServerState(serverRef: ServerRef): void {
   const serverKey = resourceKey(serverRef);
-  const deletedTextChannelKeys = getKnownTextChannelKeysForServer(serverKey);
+  // A channel in both stores is listed twice
+  const deletedChannels = [
+    ...(getState(channelsAtom).channelsByServerKey[serverKey] ?? []),
+    ...(getState(serversAtom).serverWithChannelsByKey[serverKey]?.channels ??
+      []),
+  ];
 
   setState(membershipsAtom, (state) => ({
     membershipsByUserRefKey: Object.fromEntries(
@@ -143,7 +129,13 @@ export function removeServerState(serverRef: ServerRef): void {
       serverKey
     ),
   }));
-  removeTextChannelState(deletedTextChannelKeys);
+  removeTextChannelState(
+    deletedChannels.flatMap((channel) => {
+      const textChannelRef = ownedTextChannelRefOf(channel);
+      return textChannelRef ? [resourceKey(textChannelRef)] : [];
+    })
+  );
+  removeDocuments(deletedChannels.map(resourceKey));
   removeThreadsOf(serverRef);
   setState(channelsAtom, (state) => ({
     channelsByServerKey: omitRecordKey(state.channelsByServerKey, serverKey),
@@ -322,10 +314,9 @@ export function removeChannelState(
   }
 
   const serverKey = resourceKey(serverRef);
+  const channelKey = resourceKey(channelRefOf(serverRef, channelId));
   const channel =
-    getState(channelsAtom).channelByKey[
-      resourceKey(channelRefOf(serverRef, channelId))
-    ] ??
+    getState(channelsAtom).channelByKey[channelKey] ??
     getState(serversAtom).serverWithChannelsByKey[serverKey]?.channels.find(
       (matchedChannel) => matchedChannel.id === channelId
     );
@@ -333,6 +324,7 @@ export function removeChannelState(
   if (textChannelRef) {
     removeTextChannelState([resourceKey(textChannelRef)]);
   }
+  removeDocuments([channelKey]);
   removeThreadsOf(serverRef, channelId);
   removeChannelFromCaches(serverRef, channelId);
   setState(navigationAtom, (state) => ({
