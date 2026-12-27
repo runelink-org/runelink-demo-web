@@ -20,7 +20,9 @@ function hasMoved(from: Point, to: { clientX: number; clientY: number }) {
   );
 }
 
-function isInsideTarget(event: SyntheticEvent<HTMLElement>): boolean {
+/** False for events of dialogs and menus opened from the element, which React
+ * also passes on. */
+export function isInsideTarget(event: SyntheticEvent<HTMLElement>): boolean {
   return (
     event.target instanceof Node && event.currentTarget.contains(event.target)
   );

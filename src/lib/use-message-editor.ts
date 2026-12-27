@@ -1,10 +1,13 @@
+import { textChannelRefOf } from "@runelink/sdk";
 import type { ActiveMessage, ResourceKey, TextChannelId } from "@runelink/sdk";
 import type { KeyboardEvent, SubmitEvent } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { sameUserRef } from "@/lib/account-storage";
 import { getState } from "@/lib/atom-registry";
+import { sendWithFiles } from "@/lib/assets-store";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { attachFilesToEdit } from "@/lib/file-input";
 import { messageComposerAtom, updateEdit } from "@/lib/message-composer-store";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { request } from "@/lib/runelink-session";
@@ -32,7 +35,8 @@ export function useMessageEditor({
     (byChannelKey) => byChannelKey[channelKey]?.editing ?? null
   );
   if (editing === null) return null;
-  const { session, message, body, selection, isSaving, error } = editing;
+  const { session, message, body, attachments, selection, isSaving, error } =
+    editing;
 
   function updateBody(input: HTMLTextAreaElement) {
     const nextSelection = readTextareaSelection(input);
@@ -48,6 +52,16 @@ export function useMessageEditor({
     });
   }
 
+  function handleRemoveAttachment(index: number) {
+    updateEdit(channelKey, session, {
+      attachments: attachments.filter((_, other) => other !== index),
+    });
+  }
+
+  function handleAttach(added: readonly File[]) {
+    attachFilesToEdit(channelKey, added);
+  }
+
   function handleCancel() {
     if (isSaving) return;
     updateEdit(channelKey, session, null);
@@ -57,34 +71,53 @@ export function useMessageEditor({
   function save() {
     const account = authAtom.pipe(getState, getActiveAccount);
     if (!account || isSaving) return;
-    if (!body.trim()) {
+    if (!body.trim() && attachments.length === 0) {
       onDelete(message);
       return;
     }
     updateEdit(channelKey, session, { isSaving: true, error: null });
+    const added = attachments.filter((file) => file instanceof File);
+    const keptIds = attachments.flatMap((file) =>
+      file instanceof File ? [] : [file.id]
+    );
     void runPromise(
-      request({
-        type: "messages_update",
-        data: {
-          message_ref: { host: message.host, id: message.id },
-          message_update: { body, expected_updated_at: message.updated_at },
-        },
-      }).pipe(
+      sendWithFiles(textChannelRefOf(message), added, (assetIds) =>
+        request({
+          type: "messages_update",
+          data: {
+            message_ref: { host: message.host, id: message.id },
+            message_update: {
+              // Only spaces would be shown as a blank line
+              body: body.trim() === "" ? "" : body,
+              // Omitted if unchanged, since the message may list a file that
+              // was deleted with another message, which the host would refuse
+              attachments:
+                attachments === message.attachments
+                  ? undefined
+                  : [...keptIds, ...assetIds],
+              expected_updated_at: message.updated_at,
+            },
+          },
+        }).pipe(Effect.map((reply) => reply.data))
+      ).pipe(
         Effect.match({
-          onSuccess: (reply) => {
+          onSuccess: (updated) => {
             if (
               sameUserRef(account, authAtom.pipe(getState, getActiveAccount))
             ) {
               handleRunelinkUpdate({
                 type: "message_upserted",
-                data: reply.data,
+                data: updated,
               });
             }
             updateEdit(channelKey, session, null);
           },
           onFailure: (failure) => {
             updateEdit(channelKey, session, {
-              error: requestFailureMessage(failure),
+              error:
+                failure._tag === "RunelinkConflictError"
+                  ? "The message changed since you opened the editor. Cancel and reopen it to load the latest version."
+                  : requestFailureMessage(failure),
             });
           },
         }),
@@ -116,12 +149,12 @@ export function useMessageEditor({
   return {
     session,
     body,
+    attachments,
     isSaving,
-    error:
-      error === null
-        ? null
-        : `${error} Your draft has been kept. Cancel and reopen the editor to load the latest version.`,
+    error,
     updateBody,
+    handleRemoveAttachment,
+    handleAttach,
     handleCancel,
     handleSubmit,
     handleKeyDown,

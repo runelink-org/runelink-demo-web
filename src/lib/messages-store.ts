@@ -778,6 +778,7 @@ export const createMessage = Effect.fn("Messages.create")(function* (
   );
 
   storeMessages(resourceKey(textChannelRef), [message]);
+  return message;
 });
 
 // Messages this client is deleting, whose deletion updates can arrive before

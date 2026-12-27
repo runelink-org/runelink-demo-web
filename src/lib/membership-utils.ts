@@ -134,6 +134,7 @@ export function removeMember<M extends Member>(
 export function toServerMember(membership: FullServerMembership): ServerMember {
   return {
     user: membership.user,
+    profile: membership.profile,
     role: membership.role,
     joined_at: membership.joined_at,
     updated_at: membership.updated_at,

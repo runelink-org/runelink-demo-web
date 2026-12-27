@@ -10,7 +10,7 @@ import type { AppRoute } from "@/lib/app-route";
 import { threadRoute } from "@/lib/conversation";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
-import { markdownText } from "@/lib/markdown";
+import { messageText } from "@/lib/message-preview";
 import { creatorMatch } from "@/lib/post-list-store";
 import type { PostListQuery } from "@/lib/post-list-query";
 import { rangeOf } from "@/lib/text-range";
@@ -105,7 +105,7 @@ export function PostCard({
           {starter === null || starter.body === null ? (
             <span className="italic">The message was deleted</span>
           ) : (
-            markdownText(starter.body)
+            messageText(starter.body)
           )}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

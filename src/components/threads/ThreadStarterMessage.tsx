@@ -84,7 +84,8 @@ export function ThreadStarterMessage({
           {link}
         </div>
         <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90">
-          <MessageText body={starter.body} />
+          {/* Previews leave out attachments */}
+          <MessageText body={starter.body.trim() || "Attachment"} />
         </div>
       </div>
     </div>

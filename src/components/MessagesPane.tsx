@@ -14,7 +14,7 @@ import type {
   DmChannel,
   Message,
   MessageId,
-  MessageIdempotencyKey,
+  NewMessage,
   MessagePosition,
   ResourceKey,
   ServerChannel,
@@ -99,7 +99,10 @@ import {
 } from "@/lib/messages-store";
 import type { MessagesInView, MessageWindow } from "@/lib/messages-store";
 import { getState } from "@/lib/atom-registry";
-import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import {
+  isInsideTarget,
+  useContextActionsMenu,
+} from "@/lib/use-context-actions-menu";
 import { jumpTo, useOpenMessages } from "@/lib/use-open-messages";
 import { useUserName } from "@/lib/use-user-name";
 import { ComposerNotice } from "./messages/ComposerNotice";
@@ -111,6 +114,8 @@ import { noteMessageSent } from "@/lib/typing-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
+import { sendWithFiles } from "@/lib/assets-store";
+import { attachFiles, attachFilesToEdit, droppedFiles } from "@/lib/file-input";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { runPromise } from "@/lib/runtime";
 import {
@@ -153,9 +158,8 @@ type MessagesPaneProps = {
   // message, and opens it
   onStartThread: (
     starter: Message,
-    body: string,
-    key: MessageIdempotencyKey
-  ) => RequestEffect<void>;
+    firstMessage: NewMessage
+  ) => RequestEffect<Message | null>;
   // Whether the user started the open thread or can edit its parent channel
   canManageThread: boolean;
   onOpenThreadSettings: (thread: ServerThread) => void;
@@ -1024,6 +1028,7 @@ export function MessagesPane({
                 session: {},
                 message,
                 body: message.body,
+                attachments: message.attachments,
                 selection: null,
                 isSaving: false,
                 error: null,
@@ -1561,16 +1566,20 @@ export function MessagesPane({
     ) {
       return;
     }
-    const composer = getComposer(selectedChannelKey);
-    const nextBody = composer.draft.trim();
-    if (!nextBody) return;
+    const {
+      draft,
+      files,
+      attempt: lastAttempt,
+    } = getComposer(selectedChannelKey);
+    const nextBody = draft.trim();
+    if (!nextBody && files.length === 0) return;
 
     if (isReplyDeleted) {
       setSendError(deletedTargetHint);
       return;
     }
     const sending = {};
-    const attempt = nextAttempt(composer.attempt, nextBody, composerTarget);
+    const attempt = nextAttempt(lastAttempt, nextBody, files, composerTarget);
     updateChannel(selectedChannelKey, (state) => ({
       ...state,
       attempt,
@@ -1588,14 +1597,23 @@ export function MessagesPane({
       );
     }
     await runPromise(
-      (isStartingThread && targetMessage
-        ? onStartThread(targetMessage, nextBody, attempt.key)
-        : createMessage(textChannelRef, {
+      sendWithFiles(
+        textChannelRef,
+        files,
+        (attachments): RequestEffect<Message | null> => {
+          const message = {
             author: activeAccount,
             body: nextBody,
-            reply_to: targetMessage?.id ?? null,
+            attachments,
             idempotency_key: attempt.key,
-          })
+          };
+          return isStartingThread && targetMessage
+            ? onStartThread(targetMessage, message)
+            : createMessage(textChannelRef, {
+                ...message,
+                reply_to: targetMessage?.id ?? null,
+              });
+        }
       ).pipe(
         Effect.match({
           onSuccess: () => {
@@ -1615,6 +1633,7 @@ export function MessagesPane({
                     ...state,
                     draft: "",
                     selection: null,
+                    files: [],
                     target: null,
                     attempt: null,
                     sending: null,
@@ -2014,13 +2033,43 @@ export function MessagesPane({
         <div
           className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
           onContextMenu={(event) => {
-            event.preventDefault();
+            // Not in dialogs opened from messages, such as of an image
+            if (isInsideTarget(event)) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            const dropped = droppedFiles(event);
+            if (
+              dropped.length === 0 ||
+              !canCompose ||
+              selectedChannelKey === null
+            ) {
+              return;
+            }
+            // With touch input, the composer shows an open edit
+            if (isTouchInput && editingMessage) {
+              attachFilesToEdit(selectedChannelKey, dropped);
+            } else {
+              attachFiles(selectedChannelKey, dropped);
+            }
+            focusComposer();
           }}
         >
           {renderConversation()}
 
           {canCompose && textChannelRef !== null ? (
             <div className="relative border-t border-border/70 bg-background px-4 py-2 sm:px-6">
+              {sendError != null && sendError !== "" ? (
+                <div className="pointer-events-none absolute right-4 bottom-full mb-2 z-10 sm:right-6">
+                  <div className="pointer-events-auto max-w-sm rounded-2xl border border-destructive/25 bg-background/95 px-4 py-3 shadow-lg backdrop-blur">
+                    <p className="text-sm font-semibold text-destructive">
+                      Unable to send message
+                    </p>
+                    <p className="mt-1 text-sm break-words text-muted-foreground">
+                      {sendError}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
               <TypingIndicator
                 textChannelRef={textChannelRef}
                 activeAccount={activeAccount}
@@ -2085,19 +2134,6 @@ export function MessagesPane({
                 onSubmit={handleFormSubmit}
                 onDeleteMessage={setMessagePendingDelete}
               />
-            </div>
-          ) : null}
-
-          {sendError != null && sendError !== "" ? (
-            <div className="pointer-events-none absolute bottom-24 right-4 z-10 sm:right-6">
-              <div className="pointer-events-auto max-w-sm rounded-2xl border border-destructive/25 bg-background/95 px-4 py-3 shadow-lg backdrop-blur">
-                <p className="text-sm font-semibold text-destructive">
-                  Unable to send message
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {sendError}
-                </p>
-              </div>
             </div>
           ) : null}
         </div>

@@ -10,6 +10,7 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import { MessageActionsMenu } from "./MessageActionsMenu";
+import { MessageAttachments } from "./MessageAttachments";
 import { MessageText } from "./MessageText";
 import { DmMemberActionsMenu } from "@/components/dms/DmMemberList";
 import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
@@ -122,6 +123,23 @@ function AuthorActionsMenu({
   );
 }
 
+function EditedMarker({
+  className,
+  timestamp,
+}: {
+  className?: string;
+  timestamp: string;
+}) {
+  return (
+    <span
+      className={cn("text-xs text-muted-foreground", className)}
+      title={`Edited ${timestamp}`}
+    >
+      (edited)
+    </span>
+  );
+}
+
 // Memoized, so a page of messages landing renders only its own rows
 export const MessageListItem = memo(MessageListItemContent);
 
@@ -152,7 +170,10 @@ function MessageListItemContent({
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
   const isEditedInRow = editedIn === "row";
-  const isOneLine = !message.body.includes("\n");
+  const isEditedShownInline =
+    editedTimestamp !== null && message.attachments.length === 0;
+  const isOneLine =
+    !message.body.includes("\n") && message.attachments.length === 0;
   // The original of a reply as it is now, unless the host sent none
   const replyPreview = message.reply_preview;
   const authorName = useUserName(message.author);
@@ -331,28 +352,43 @@ function MessageListItemContent({
             )}
             {isEditedInRow ? (
               <InlineMessageEditor
+                host={message.host}
                 channelKey={resourceKey(
                   conversationTextChannelRef(conversation)
                 )}
                 onDelete={onDeleteMessage}
                 onCancel={onCancelEdit}
               />
-            ) : (
+            ) : null}
+            {isEditedInRow ||
+            (message.body === "" && !isEditedShownInline) ? null : (
               <div
                 className={`whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90 ${
                   isCompact ? "" : "mt-1"
                 }`}
               >
                 <MessageText body={message.body} />
-                {editedTimestamp === null ? null : (
-                  <span
-                    className="ml-2 text-xs text-muted-foreground"
-                    title={`Edited ${editedTimestamp}`}
-                  >
-                    (edited)
-                  </span>
-                )}
+                {isEditedShownInline ? (
+                  <EditedMarker
+                    className={message.body === "" ? undefined : "ml-2"}
+                    timestamp={editedTimestamp}
+                  />
+                ) : null}
               </div>
+            )}
+            {isEditedInRow || message.attachments.length === 0 ? null : (
+              <>
+                <MessageAttachments
+                  host={message.host}
+                  attachments={message.attachments}
+                />
+                {editedTimestamp === null ? null : (
+                  <EditedMarker
+                    className="mt-1 block w-fit"
+                    timestamp={editedTimestamp}
+                  />
+                )}
+              </>
             )}
             {channel ? (
               <ThreadStarterCard

@@ -1,6 +1,7 @@
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   ActiveMessage,
+  Asset,
   Message,
   MessageId,
   MessageIdempotencyKey,
@@ -20,6 +21,8 @@ type MessageEditState = {
   session: object;
   message: ActiveMessage;
   body: string;
+  // The ones it keeps, then new files, which are uploaded once it is saved
+  attachments: readonly (Asset | File)[];
   selection: TextareaSelection | null;
   isSaving: boolean;
   error: string | null;
@@ -35,6 +38,7 @@ export type ComposerTarget = {
 type SendAttempt = {
   key: MessageIdempotencyKey;
   body: string;
+  files: readonly File[];
   targetKind: ComposerTarget["kind"] | null;
   targetId: MessageId | null;
 };
@@ -43,6 +47,8 @@ export type ChannelComposerState = {
   focusedInput: "draft" | "edit";
   draft: string;
   selection: TextareaSelection | null;
+  // Uploaded once the draft is sent
+  files: readonly File[];
   // Kept current by updates, since the window may move away from it
   target: ComposerTarget | null;
   // Kept if sending fails, until the draft is emptied, since the host may have
@@ -57,6 +63,7 @@ export const EMPTY_COMPOSER: ChannelComposerState = {
   focusedInput: "draft",
   draft: "",
   selection: null,
+  files: [],
   target: null,
   attempt: null,
   editing: null,
@@ -100,27 +107,32 @@ export function updateDraft(
           draft,
           selection,
           // What is written next is another message, even with the same text
-          attempt: draft.trim() === "" ? null : state.attempt,
+          attempt:
+            draft.trim() === "" && state.files.length === 0
+              ? null
+              : state.attempt,
         }
   );
 }
 
 /**
- * The attempt to send a body with. A retry of the previous one keeps its key,
- * so that the host doesn't store the message twice.
+ * The attempt to send a body and files with. A retry of the previous one keeps
+ * its key, so that the host doesn't store the message twice.
  */
 export function nextAttempt(
   previous: SendAttempt | null,
   body: string,
+  files: readonly File[],
   target: ComposerTarget | null
 ): SendAttempt {
   const targetKind = target?.kind ?? null;
   const targetId = target?.message.id ?? null;
   return previous?.body === body &&
+    previous.files === files &&
     previous.targetKind === targetKind &&
     previous.targetId === targetId
     ? previous
-    : { key: newIdempotencyKey(), body, targetKind, targetId };
+    : { key: newIdempotencyKey(), body, files, targetKind, targetId };
 }
 
 export function updateEdit(

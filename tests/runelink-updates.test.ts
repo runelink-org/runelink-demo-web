@@ -96,12 +96,15 @@ function message(host: Host, body = "hello"): ActiveMessage {
     host,
     text_channel_id: textChannelId,
     author: null,
+    profile: null,
     reply_to: null,
     reply_preview: null,
     thread_id: null,
     body,
+    attachments: [],
     deleted_at: null,
     edited_at: null,
+    displayed_created_at: null,
     created_at: at,
     updated_at: at,
   };
@@ -126,6 +129,7 @@ const groupKey = resourceKey(group);
 const groupTextChannelKey = resourceKey(textChannelRefOf(group));
 const bobMember = {
   user: bob,
+  profile: null,
   role: "member" as const,
   joined_at: at,
   updated_at: at,
@@ -214,9 +218,7 @@ beforeEach(() => {
   registry.set(memberships.membershipsAtom, {
     membershipsByUserRefKey: {},
     areMembershipsStale: false,
-    membersByServerKey: entries(() => [
-      { user: bob, role: "member" as const, joined_at: at, updated_at: at },
-    ]),
+    membersByServerKey: entries(() => [bobMember]),
     hasFetchedMembersByServerKey: entries(() => true),
     isLoadingByServerKey: {},
   });
@@ -288,6 +290,7 @@ it("deleting a message closes only its own host's edit", () => {
         session: {},
         message: message(host),
         body: "draft",
+        attachments: [],
         selection: null,
         isSaving: false,
         error: null,
@@ -319,6 +322,7 @@ it("deleting a post's starter closes its edit in the post", () => {
       session: {},
       message: starter,
       body: "draft",
+      attachments: [],
       selection: null,
       isSaving: false,
       error: null,
@@ -677,6 +681,7 @@ it.effect("a server deleted while its reply waits isn't added", () =>
 
 it("servers follow the order they're moved to, with ones joined later last", () => {
   const membership = {
+    profile: null,
     role: "member" as const,
     joined_at: at,
     updated_at: at,
