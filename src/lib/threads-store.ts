@@ -132,7 +132,7 @@ export function applyThreadUpsert(thread: ServerThread): void {
 }
 
 // The most threads a page lists, which is the host's maximum
-const THREAD_PAGE_LIMIT = 100;
+export const THREAD_PAGE_LIMIT = 100;
 
 /** Loads every thread beneath a channel, archived ones included. */
 export const loadChannelThreads = Effect.fn("Threads.loadChannel")(function* (

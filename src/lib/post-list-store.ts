@@ -10,6 +10,7 @@ import type {
   ResourceKey,
   ServerChannelId,
   ServerThread,
+  ServerThreadPage,
   ServerThreadPageCursor,
   UserRef,
 } from "@runelink/sdk";
@@ -20,9 +21,11 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import { sameUserRef } from "@/lib/account-storage";
 import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
+import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import {
   hasReadPosition,
   isReadAt,
+  loadReadPositions,
   readPositionsAtom,
   summaryPosition,
 } from "@/lib/read-positions-store";
@@ -37,9 +40,17 @@ import {
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { rangeOf } from "@/lib/text-range";
 import type { TextRange } from "@/lib/text-range";
-import { isThreadOf, threadsAtom } from "@/lib/thread-state";
+import {
+  isThreadOf,
+  threadsAtom,
+  unloadedThreadActivityAtom,
+} from "@/lib/thread-state";
 import type { ThreadsState } from "@/lib/thread-state";
-import { checkMissingThreads, storeThreads } from "@/lib/threads-store";
+import {
+  THREAD_PAGE_LIMIT,
+  checkMissingThreads,
+  storeThreads,
+} from "@/lib/threads-store";
 import { userName, usersAtom } from "@/lib/users-store";
 import type { UsersState } from "@/lib/users-store";
 
@@ -58,6 +69,11 @@ const PostListQuerySchema = Schema.Struct({
   creator: Schema.String,
   // Whether the creator is a whole one of those, or an `@host`
   isCreatorExact: Schema.Boolean,
+  // Whether unread posts come before the others. Queries stored before this
+  // was added leave it out.
+  isUnreadFirst: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true))
+  ),
 });
 
 /** How a forum's list is sorted and filtered. */
@@ -71,6 +87,7 @@ const DEFAULT_QUERY: PostListQuery = {
   title: "",
   creator: "",
   isCreatorExact: false,
+  isUnreadFirst: true,
 };
 
 const decodeStoredQuery = Schema.decodeUnknownOption(
@@ -83,8 +100,15 @@ type PostList = {
   isLoaded: boolean;
   // Where the page after those loaded starts, unless they reach the end
   next: ServerThreadPageCursor | null;
+  // The count of activity in unloaded threads that the pages are current with,
+  // or null if they may not be
+  activity: number | null;
   isLoading: boolean;
   error: string | null;
+  // The read positions when a post was first opened since the list was last
+  // shown. Moving between posts goes by them, so that reading posts doesn't
+  // move them.
+  openedReadPositions: ReadPositionsState | null;
 };
 
 export const postListsAtom = stateAtom<
@@ -121,7 +145,15 @@ function storeQuery(channel: ChannelOfList, query: PostListQuery): void {
 }
 
 function initialList(query: PostListQuery): PostList {
-  return { query, isLoaded: false, next: null, isLoading: false, error: null };
+  return {
+    query,
+    isLoaded: false,
+    next: null,
+    activity: null,
+    isLoading: false,
+    error: null,
+    openedReadPositions: null,
+  };
 }
 
 /** A channel's list, or a new one with its remembered query. */
@@ -184,14 +216,15 @@ function sortTimeOf(thread: ServerThread, sort: PostListQuery["sort"]): string {
 }
 
 /**
- * Orders sort positions as a list with this query does, first to last: by
- * time, then ID, as hosts order them.
+ * Orders sort positions as a list with this query does, first to last: unread
+ * ones first, then by time, then ID, as hosts order them.
  */
 function compareInList(
   query: PostListQuery,
   a: ServerThreadPageCursor,
   b: ServerThreadPageCursor
 ): number {
+  if (a.after_unread !== b.after_unread) return a.after_unread ? -1 : 1;
   const byTime = compareTimestamps(a.after_time, b.after_time);
   const [aId, bId] = [a.after_id.toLowerCase(), b.after_id.toLowerCase()];
   const ascending =
@@ -199,22 +232,36 @@ function compareInList(
   return query.direction === "ascending" ? ascending : -ascending;
 }
 
-// Whichever of the ends of two loaded ranges reaches further, where null is
-// the end of the list
-function furtherCursor(
-  query: PostListQuery,
-  a: ServerThreadPageCursor | null,
-  b: ServerThreadPageCursor | null
-): ServerThreadPageCursor | null {
-  if (a === null || b === null) return null;
-  return compareInList(query, a, b) > 0 ? a : b;
+/** Whether what's unread in a forum is known, from its read position. */
+export function isUnreadKnown(
+  readPositions: ReadPositionsState,
+  channel: ChannelOfList
+): boolean {
+  return (
+    resourceKey(textChannelRefOf(channel)) in
+    readPositions.summaryByTextChannelKey
+  );
 }
 
+// Where a post is in a list
 function positionInList(
+  readPositions: ReadPositionsState,
+  channel: ChannelOfList,
   query: PostListQuery,
   thread: ServerThread
 ): ServerThreadPageCursor {
-  return { after_time: sortTimeOf(thread, query.sort), after_id: thread.id };
+  return {
+    after_time: sortTimeOf(thread, query.sort),
+    after_id: thread.id,
+    after_unread:
+      query.isUnreadFirst &&
+      !isPostRead(
+        readPositions,
+        channel,
+        thread,
+        authAtom.pipe(getState, getActiveAccount)
+      ),
+  };
 }
 
 function matchesQuery(
@@ -248,35 +295,30 @@ export function listedPosts(
   if (!list.isLoaded) return [];
   const { query, next } = list;
   const serverRef = serverRefOf(channel);
-  return Arr.sort(
-    Object.values(threads.threadByKey).filter(
-      (thread) =>
-        isThreadOf(thread, serverRef, channel.id) &&
-        matchesQuery(
-          query,
-          userByRefKey,
-          thread,
-          hasReadPosition(readPositions, textChannelRefOf(thread))
-        ) &&
-        (next === null ||
-          compareInList(query, positionInList(query, thread), next) <= 0)
-    ),
-    Order.make<ServerThread>((a, b) =>
-      Order.Number(
-        compareInList(
-          query,
-          positionInList(query, a),
-          positionInList(query, b)
-        ),
-        0
-      )
-    )
+  const positionOf = (thread: ServerThread) =>
+    positionInList(readPositions, channel, query, thread);
+  const listed = Object.values(threads.threadByKey).filter(
+    (thread) =>
+      isThreadOf(thread, serverRef, channel.id) &&
+      matchesQuery(
+        query,
+        userByRefKey,
+        thread,
+        hasReadPosition(readPositions, textChannelRefOf(thread))
+      ) &&
+      (next === null || compareInList(query, positionOf(thread), next) <= 0)
+  );
+  return Arr.sortWith(
+    listed,
+    positionOf,
+    Order.make((a, b) => Order.Number(compareInList(query, a, b), 0))
   );
 }
 
 /**
  * The posts before and after one in a forum's list, which needn't be in it,
- * as when filters leave it out.
+ * as when filters leave it out. Neither is known for one after the loaded
+ * pages.
  */
 export function adjacentPosts(
   threads: ThreadsState,
@@ -286,22 +328,21 @@ export function adjacentPosts(
   list: PostList,
   thread: ServerThread
 ): { previous: ServerThread | undefined; next: ServerThread | undefined } {
-  const posts = listedPosts(
-    threads,
-    readPositions,
-    userByRefKey,
-    channel,
-    list
-  );
+  const { query } = list;
+  const positions = list.openedReadPositions ?? readPositions;
+  const posts = listedPosts(threads, positions, userByRefKey, channel, list);
+  const positionOf = (post: ServerThread) =>
+    positionInList(positions, channel, query, post);
   // The thread given may have old activity
-  const position = positionInList(
-    list.query,
+  const position = positionOf(
     threads.threadByKey[resourceKey(thread)] ?? thread
   );
+  if (list.next !== null && compareInList(query, position, list.next) > 0) {
+    return { previous: undefined, next: undefined };
+  }
   const others = posts.filter((post) => post.id !== thread.id);
   const index = others.findIndex(
-    (post) =>
-      compareInList(list.query, positionInList(list.query, post), position) > 0
+    (post) => compareInList(query, positionOf(post), position) > 0
   );
   const after = index === -1 ? others.length : index;
   return { previous: others[after - 1], next: others[after] };
@@ -311,6 +352,8 @@ export function adjacentPosts(
 // another query or account, or from before reloading, is dropped
 let loads = 0;
 const loadTokenByKey = new Map<ResourceKey<ServerChannelId>, number>();
+// The tokens of lists being loaded again
+const refreshingTokens = new Set<number>();
 // Lists loaded before the connection dropped, until they load again
 const missedKeys = new Set<string>();
 // Where the reader was in a list, by channel key: the sort position of the
@@ -351,38 +394,20 @@ export function setPostQuery(
   updateList(channel, () => initialList(query));
 }
 
-/**
- * Loads the first page of a channel's list, as on opening it, or the page
- * after those loaded. Loading the first or next page checks the stored
- * posts it was expected to list, which may have been closed or deleted
- * meanwhile. Refreshing loads the first page again, for posts that moved into
- * it, and keeps the pages after it.
- */
-export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
+// A page of a channel's list, after a cursor or from its start
+function requestPage(
   channel: ChannelOfList,
-  page: "first" | "next" | "refresh"
+  query: PostListQuery,
+  after: ServerThreadPageCursor | null,
+  limit: number
 ) {
-  const key = listKey(channel);
-  const list = postListOf(getState(postListsAtom), channel);
-  if (page === "next" && (list.next === null || list.isLoading)) return;
-  if (page === "refresh" && !list.isLoaded) return;
-  if (page === "first") startLoad(key);
-  const token = loadTokenByKey.get(key);
-  const isCurrent = () => loadTokenByKey.get(key) === token;
-  const { query } = list;
-  if (page !== "refresh") {
-    updateList(channel, (current) => ({
-      ...current,
-      isLoading: true,
-      error: null,
-    }));
-  }
-  const reply = yield* request({
+  return request({
     type: "threads_get_by_channel",
     data: {
       channel_ref: { host: channel.host, id: channel.id },
       sort: query.sort,
       direction: query.direction,
+      unread_first: query.isUnreadFirst,
       ...(query.status !== "all" && { archived: query.status === "closed" }),
       ...(query.joined !== "any" && { joined: query.joined === "joined" }),
       ...(query.title !== "" && { title: query.title }),
@@ -390,13 +415,97 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
         creator: query.creator,
         creator_exact: query.isCreatorExact,
       }),
-      ...(page === "next" && list.next),
-      limit: POST_PAGE_LIMIT,
+      ...after,
+      limit,
     },
+  });
+}
+
+/**
+ * Loads a channel's list again as far as it's loaded, unless it's current, for
+ * posts that moved into that range, which can be anywhere in it: a reply may
+ * put a post last among the unread ones, or first among the read ones. One
+ * call at a time does so for a list. Activity meanwhile, or a failure, leaves
+ * it behind.
+ */
+export const refreshPostList = Effect.fn("PostList.refresh")(function* (
+  channel: ChannelOfList
+) {
+  const key = listKey(channel);
+  const token = loadTokenByKey.get(key);
+  const listNow = () => postListOf(getState(postListsAtom), channel);
+  const { query, isLoaded, activity: known } = listNow();
+  // What the pages being loaded will be current with
+  const activity = getState(unloadedThreadActivityAtom);
+  if (
+    token === undefined ||
+    refreshingTokens.has(token) ||
+    !isLoaded ||
+    known === activity
+  ) {
+    return;
+  }
+  refreshingTokens.add(token);
+  const reloaded = yield* Effect.gen(function* () {
+    let after: ServerThreadPageCursor | null = null;
+    for (;;) {
+      const page: ServerThreadPage = (yield* requestPage(
+        channel,
+        query,
+        after,
+        THREAD_PAGE_LIMIT
+      )).data;
+      if (loadTokenByKey.get(key) !== token) return null;
+      storeThreads(page.threads);
+      const { next: end } = listNow();
+      after = page.next;
+      if (after === null) return { next: null };
+      if (end !== null && compareInList(query, after, end) >= 0) return {};
+    }
   }).pipe(
     Effect.catch((error) =>
+      Effect.logWarning("Failed to refresh a post list", error).pipe(
+        Effect.as(null)
+      )
+    ),
+    Effect.ensuring(Effect.sync(() => refreshingTokens.delete(token)))
+  );
+  if (reloaded === null) return;
+  const current = { ...reloaded, activity, error: null };
+  updateList(channel, (list) => ({ ...list, ...current }));
+});
+
+/**
+ * Loads the first page of a channel's list, as on opening it, or the page
+ * after those loaded. This checks the stored posts it was expected to list,
+ * which may have been closed or deleted meanwhile.
+ */
+export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
+  channel: ChannelOfList,
+  page: "first" | "next"
+) {
+  const key = listKey(channel);
+  const list = postListOf(getState(postListsAtom), channel);
+  if (page === "next" && (list.next === null || list.isLoading)) return;
+  if (page === "first") startLoad(key);
+  const token = loadTokenByKey.get(key);
+  const isCurrent = () => loadTokenByKey.get(key) === token;
+  const activity = getState(unloadedThreadActivityAtom);
+  const { query } = list;
+  updateList(channel, (current) => ({
+    ...current,
+    isLoading: true,
+    error: null,
+  }));
+  const reply = yield* requestPage(
+    channel,
+    query,
+    page === "next" ? list.next : null,
+    POST_PAGE_LIMIT
+  ).pipe(
+    Effect.catch((error) =>
       Effect.sync(() => {
-        if (isCurrent() && page !== "refresh") {
+        if (isCurrent()) {
           updateList(channel, (current) => ({
             ...current,
             isLoading: false,
@@ -411,54 +520,74 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
   const { threads, next } = reply.data;
   // Stored posts in the new page's range that it didn't return, as ones
   // changed while disconnected, before storing it changes them
+  const readPositions = getState(readPositionsAtom);
   const after = page === "next" ? list.next : null;
-  const expected =
-    page === "refresh"
-      ? []
-      : listedPosts(
-          getState(threadsAtom),
-          getState(readPositionsAtom),
-          getState(usersAtom).userByRefKey,
-          channel,
-          { ...list, isLoaded: true, next }
-        ).filter(
-          (thread) =>
-            (after === null ||
-              compareInList(query, positionInList(query, thread), after) > 0) &&
-            !threads.some((listed) => listed.id === thread.id)
-        );
+  const expected = listedPosts(
+    getState(threadsAtom),
+    readPositions,
+    getState(usersAtom).userByRefKey,
+    channel,
+    { ...list, isLoaded: true, next }
+  ).filter(
+    (thread) =>
+      (after === null ||
+        compareInList(
+          query,
+          positionInList(readPositions, channel, query, thread),
+          after
+        ) > 0) &&
+      !threads.some((listed) => listed.id === thread.id)
+  );
   storeThreads(threads);
   if (page === "first") missedKeys.delete(key);
-  updateList(channel, (current) =>
-    page === "refresh"
-      ? {
-          ...current,
-          next: furtherCursor(query, current.next, next),
-          error: null,
-        }
-      : { ...current, isLoaded: true, next, isLoading: false }
-  );
+  updateList(channel, (current) => ({
+    ...current,
+    isLoaded: true,
+    next,
+    // The page may predate a message that moved a post into its range
+    activity:
+      page === "first" || current.activity === activity ? activity : null,
+    isLoading: false,
+  }));
   yield* checkMissingThreads(expected);
 });
 
 /**
- * Loads a channel's list on showing it: its first page, or, if `reload`
- * and it's loaded, that page again, keeping the pages after it, so that the
- * reader keeps their place. A list loaded before the connection dropped,
- * which may have missed changes, loads from its first page, and so loses the
- * reader's place past it.
+ * Loads the first page of a channel's list on showing it. If it's loaded,
+ * `reload` has it refreshed instead, so that the reader keeps their place. A
+ * list loaded before the connection dropped, which may have missed changes,
+ * loads from its first page, and so loses the reader's place past it.
  */
 export const loadPostList = Effect.fn("PostList.load")(function* (
   channel: ChannelOfList,
   reload: boolean
 ) {
   const list = getState(postListsAtom)[listKey(channel)];
+  if (reload && list !== undefined) {
+    updateList(channel, (current) => ({
+      ...current,
+      activity: null,
+      openedReadPositions: null,
+    }));
+  }
   if (!list?.isLoaded || missedKeys.has(listKey(channel))) {
     yield* loadPostPage(channel, "first");
-  } else if (reload) {
-    yield* loadPostPage(channel, "refresh");
+  }
+  // Read positions leave out hosts that couldn't be reached
+  const readPositions = getState(readPositionsAtom);
+  if (readPositions.isLoaded && !isUnreadKnown(readPositions, channel)) {
+    yield* loadReadPositions();
   }
 });
+
+/** Keeps the order of a list's posts for moving between them, on opening one. */
+export function keepPostOrder(channel: ChannelOfList): void {
+  updateList(channel, (list) => ({
+    ...list,
+    openedReadPositions:
+      list.openedReadPositions ?? getState(readPositionsAtom),
+  }));
+}
 
 /** Notes where the reader is in a list, at a post in view, or the top. */
 export function setPostScroll(
@@ -472,7 +601,12 @@ export function setPostScroll(
   }
   const { query } = postListOf(getState(postListsAtom), channel);
   scrollByKey.set(key, {
-    position: positionInList(query, top.thread),
+    position: positionInList(
+      getState(readPositionsAtom),
+      channel,
+      query,
+      top.thread
+    ),
     offset: top.offset,
   });
 }
@@ -488,9 +622,14 @@ export function postScrollOf(
   const saved = scrollByKey.get(listKey(channel));
   if (saved === undefined) return null;
   const { query } = postListOf(getState(postListsAtom), channel);
+  const readPositions = getState(readPositionsAtom);
   const index = posts.findIndex(
     (thread) =>
-      compareInList(query, positionInList(query, thread), saved.position) >= 0
+      compareInList(
+        query,
+        positionInList(readPositions, channel, query, thread),
+        saved.position
+      ) >= 0
   );
   return index === -1 ? null : { index, offset: saved.offset };
 }

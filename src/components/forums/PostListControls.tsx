@@ -4,6 +4,7 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -104,7 +105,7 @@ function SortMenu({
             type="button"
             variant="ghost"
             className="@max-md:size-8 @max-md:px-0"
-            aria-label={`Sort: ${sort}, ${direction?.toLowerCase()}`}
+            aria-label={`Sort: ${sort}, ${direction?.toLowerCase()}${query.isUnreadFirst ? ", unread first" : ""}`}
           />
         }
       >
@@ -138,6 +139,15 @@ function SortMenu({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem
+          checked={query.isUnreadFirst}
+          onCheckedChange={(isUnreadFirst) => {
+            onChange({ isUnreadFirst });
+          }}
+        >
+          Unread first
+        </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

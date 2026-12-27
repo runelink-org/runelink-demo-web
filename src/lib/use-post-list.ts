@@ -3,9 +3,9 @@ import { resourceKey } from "@runelink/sdk";
 import { useEffect, useEffectEvent, useMemo } from "react";
 import {
   loadPostList,
-  loadPostPage,
   postListOf,
   postListsAtom,
+  refreshPostList,
 } from "@/lib/post-list-store";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { connectionAtom } from "@/lib/runelink-session";
@@ -42,10 +42,12 @@ export function usePostList(
   }, [key, queryKey, isConnected]);
   const activity = useAtomValue(unloadedThreadActivityAtom);
   const refresh = useEffectEvent(() => {
-    if (isConnected) void runPromise(loadPostPage(channel, "refresh"));
+    if (isConnected) void runPromise(refreshPostList(channel));
   });
+  // Also after a refresh or page that activity meanwhile left behind
   useEffect(() => {
-    if (activity > 0) refresh();
-  }, [activity]);
+    refresh();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Checks again as any of these change.
+  }, [key, activity, list.activity, list.next]);
   return list;
 }
