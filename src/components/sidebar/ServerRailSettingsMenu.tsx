@@ -23,6 +23,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Menu } from "@base-ui/react/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,11 @@ const MESSAGE_SOUNDS = [
   { value: "off", label: "Off" },
 ];
 
+const TIME_FORMATS = [
+  { value: "h12", label: "12H" },
+  { value: "h23", label: "24H" },
+];
+
 export function ServerRailSettingsMenu() {
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const contextMenu = useContextActionsMenu();
@@ -61,6 +67,7 @@ export function ServerRailSettingsMenu() {
   const hourCycle = useAtomValue(hourCycleAtom);
   const messageSounds = useAtomValue(messageSoundsAtom);
   const messageSoundVolume = useAtomValue(messageSoundVolumeAtom);
+  const timeFormatLabelId = useId();
   const volumeLabelId = useId();
 
   const effectiveTheme = resolveTheme(selectedTheme, systemTheme);
@@ -171,16 +178,30 @@ export function ServerRailSettingsMenu() {
               <span className="font-medium">Dark Mode</span>
             </DropdownMenuCheckboxItem>
 
-            <DropdownMenuCheckboxItem
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              checked={hourCycle === "h23"}
-              onCheckedChange={(checked) => {
-                setHourCycle(checked ? "h23" : "h12");
-              }}
+            <DropdownMenuRadioGroup
+              aria-labelledby={timeFormatLabelId}
+              className="flex items-center gap-3 px-3 py-1 text-sm"
+              value={hourCycle}
+              onValueChange={setHourCycle}
             >
               <Clock className="size-4" />
-              <span className="font-medium">24-Hour Time</span>
-            </DropdownMenuCheckboxItem>
+              <span id={timeFormatLabelId} className="font-medium">
+                Time Format
+              </span>
+              {/* Looks like a ToggleGroup, but its items are the menu's, so
+                  that the arrow keys reach them */}
+              <div className="ml-auto flex rounded-lg bg-muted p-0.5">
+                {TIME_FORMATS.map(({ value, label }) => (
+                  <Menu.RadioItem
+                    key={value}
+                    value={value}
+                    className="inline-flex h-6 cursor-pointer items-center rounded-md px-2.5 text-[0.8rem] font-medium text-muted-foreground transition-all outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-checked:bg-background data-checked:text-foreground data-checked:shadow-sm dark:data-checked:bg-input/50"
+                  >
+                    {label}
+                  </Menu.RadioItem>
+                ))}
+              </div>
+            </DropdownMenuRadioGroup>
 
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="cursor-pointer gap-3 rounded-xl px-3 py-2">
