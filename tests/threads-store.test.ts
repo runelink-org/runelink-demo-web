@@ -302,7 +302,12 @@ it.effect(
       // Its starter was edited while disconnected
       const current = {
         ...archived,
-        starter_preview: { author: null, body: "Edited", deleted_at: null },
+        starter_preview: {
+          author: null,
+          profile: null,
+          body: "Edited",
+          deleted_at: null,
+        },
       };
       requests[1].resolve({
         type: "threads_get_by_channel",

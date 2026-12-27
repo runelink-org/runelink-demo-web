@@ -77,9 +77,10 @@ export function mergeMessages(
 }
 
 export function replyPreview(original: Message): MessageReplyPreview {
-  return original.deleted_at === null
-    ? { author: original.author, body: original.body, deleted_at: null }
-    : { author: original.author, body: null, deleted_at: original.deleted_at };
+  const { author, profile, body, deleted_at } = original;
+  return deleted_at === null
+    ? { author, profile, body, deleted_at }
+    : { author, profile, body: null, deleted_at };
 }
 
 function samePreview(
@@ -91,6 +92,7 @@ function samePreview(
     current.body === next.body &&
     current.deleted_at === next.deleted_at &&
     current.author?.name === next.author?.name &&
-    current.author?.host === next.author?.host
+    current.author?.host === next.author?.host &&
+    current.profile?.id === next.profile?.id
   );
 }

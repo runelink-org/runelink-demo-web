@@ -112,15 +112,17 @@ export function MessageActionsMenu({
             <span className="font-medium">Create Thread</span>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          onClick={() => {
-            void copyToClipboard(message.body, "Copied message text.");
-          }}
-        >
-          <Copy className="size-4" />
-          <span className="font-medium">Copy Text</span>
-        </DropdownMenuItem>
+        {message.body === "" ? null : (
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              void copyToClipboard(message.body, "Copied message text.");
+            }}
+          >
+            <Copy className="size-4" />
+            <span className="font-medium">Copy Text</span>
+          </DropdownMenuItem>
+        )}
         <CopyOtherSubmenu
           options={[
             {

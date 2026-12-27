@@ -10,7 +10,7 @@ import type {
   DmChannel,
   Host,
   Message,
-  MessageIdempotencyKey,
+  NewMessage,
   MessageId,
   NewDmChannel,
   ResourceKey,
@@ -1390,11 +1390,7 @@ export function App() {
     navigate({ ...threadRoute(thread), screen: "thread-settings" }, "push");
   }
 
-  function handleStartThread(
-    starter: Message,
-    body: string,
-    key: MessageIdempotencyKey
-  ) {
+  function handleStartThread(starter: Message, firstMessage: NewMessage) {
     // Fails so that the draft is kept
     if (!activeAccount || conversation?.kind !== "channel") {
       return Effect.fail(new NotConnectedError());
@@ -1402,7 +1398,7 @@ export function App() {
     const { channel } = conversation;
     return createThread(channel, {
       starter_message_id: starter.id,
-      first_message: { author: activeAccount, body, idempotency_key: key },
+      first_message: firstMessage,
     }).pipe(
       Effect.tap(({ thread }) =>
         Effect.sync(() => {
@@ -1417,7 +1413,7 @@ export function App() {
           }
         })
       ),
-      Effect.asVoid
+      Effect.map((created) => created.first_message)
     );
   }
 

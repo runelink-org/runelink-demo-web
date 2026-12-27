@@ -80,7 +80,12 @@ it("replies follow edits and deletion of their originals", () => {
     id: fixtures.uuid(3),
     body: "reply",
     reply_to: active.id,
-    reply_preview: { author: null, body: active.body, deleted_at: null },
+    reply_preview: {
+      author: null,
+      profile: null,
+      body: active.body,
+      deleted_at: null,
+    },
     created_at: "2026-10-19T12:02:00Z",
   });
   const edited = {
@@ -91,11 +96,13 @@ it("replies follow edits and deletion of their originals", () => {
   };
   assert.deepEqual(mergeMessages([reply], [edited])[1]?.reply_preview, {
     author: null,
+    profile: null,
     body: "edited",
     deleted_at: null,
   });
   assert.deepEqual(mergeMessages([reply], [deleted])[1]?.reply_preview, {
     author: null,
+    profile: null,
     body: null,
     deleted_at: deleted.deleted_at,
   });
@@ -109,12 +116,18 @@ it("replies arriving late can't bring back a deleted original's text", () => {
     id: fixtures.uuid(3),
     body: "reply",
     reply_to: active.id,
-    reply_preview: { author: null, body: active.body, deleted_at: null },
+    reply_preview: {
+      author: null,
+      profile: null,
+      body: active.body,
+      deleted_at: null,
+    },
     created_at: "2026-10-19T12:02:00Z",
   });
   // With the original loaded, the reply shows it.
   assert.deepEqual(mergeMessages([deleted], [reply])[1]?.reply_preview, {
     author: null,
+    profile: null,
     body: null,
     deleted_at: deleted.deleted_at,
   });
@@ -123,6 +136,7 @@ it("replies arriving late can't bring back a deleted original's text", () => {
   assert.ok(shown !== undefined);
   assert.deepEqual(mergeMessages([shown], [reply])[0]?.reply_preview, {
     author: null,
+    profile: null,
     body: null,
     deleted_at: deleted.deleted_at,
   });
@@ -136,6 +150,7 @@ it("a deleted preview stays deleted beside an older active original", () => {
     reply_to: active.id,
     reply_preview: {
       author: null,
+      profile: null,
       body: null,
       deleted_at: deleted.deleted_at,
     },
@@ -143,6 +158,7 @@ it("a deleted preview stays deleted beside an older active original", () => {
   });
   const tombstone = {
     author: null,
+    profile: null,
     body: null,
     deleted_at: deleted.deleted_at,
   };
@@ -174,7 +190,12 @@ it("a reply keeps its host's word that the original's author is deleted", () => 
     id: fixtures.uuid(3),
     body: "reply",
     reply_to: active.id,
-    reply_preview: { author: null, body: active.body, deleted_at: null },
+    reply_preview: {
+      author: null,
+      profile: null,
+      body: active.body,
+      deleted_at: null,
+    },
     created_at: "2026-10-19T12:02:00Z",
   });
   assert.equal(

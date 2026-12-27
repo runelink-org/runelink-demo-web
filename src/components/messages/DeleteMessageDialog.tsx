@@ -83,8 +83,8 @@ export function DeleteMessageDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete Message?</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently clears the message text. Replies to it will show
-            that the original message was deleted.
+            This permanently deletes the message&apos;s text and any files.
+            Replies to it will show that the original message was deleted.
           </AlertDialogDescription>
         </AlertDialogHeader>
 

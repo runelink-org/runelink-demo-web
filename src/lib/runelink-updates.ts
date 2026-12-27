@@ -454,6 +454,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
       handleMessageUpsert(update.data);
       break;
     }
+    case "profile_upserted": {
+      // Profiles aren't shown yet
+      break;
+    }
     case "dm_channel_upserted": {
       handleDmChannelUpsert(update.data);
       break;

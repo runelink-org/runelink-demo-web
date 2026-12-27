@@ -8,12 +8,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { HostTransportDialog } from "@/components/HostTransportDialog";
 import { AppAtomRegistryProvider } from "@/lib/atom-registry";
 import { initializeCollapsedCategories } from "@/lib/collapsed-categories";
+import { handleFileDrops } from "@/lib/file-input";
 import { initializeHourCycle } from "@/lib/hour-cycle";
 import { copyMarkdown } from "@/lib/markdown-copy";
 import { initializeMessageSound } from "@/lib/message-sound";
 import { initializeThemeStore } from "@/lib/theme";
 import { trackVisualViewport } from "@/lib/visual-viewport";
 
+handleFileDrops();
 initializeThemeStore();
 initializeHourCycle();
 initializeMessageSound();

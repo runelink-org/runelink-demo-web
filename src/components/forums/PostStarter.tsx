@@ -23,12 +23,16 @@ function previewedStarter(thread: ServerThread): ActiveMessage | null {
     // The forum's isn't known here, and nothing shown needs it
     text_channel_id: thread.text_channel_id,
     author: preview.author,
+    profile: preview.profile,
     body: preview.body,
+    // Previews leave them out
+    attachments: [],
     reply_to: null,
     reply_preview: null,
     thread_id: thread.id,
     edited_at: null,
     created_at: createdAt,
+    displayed_created_at: null,
     updated_at: createdAt,
     deleted_at: null,
   };

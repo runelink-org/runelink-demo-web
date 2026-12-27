@@ -1,3 +1,4 @@
+import { textChannelRefOf } from "@runelink/sdk";
 import type {
   MessageIdempotencyKey,
   ServerThread,
@@ -5,12 +6,18 @@ import type {
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { SubmitEvent } from "react";
+import {
+  AttachedFiles,
+  AttachFilesButton,
+} from "@/components/messages/AttachedFiles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { sendWithFiles } from "@/lib/assets-store";
+import { droppedFiles, takePastedFiles, withFiles } from "@/lib/file-input";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { requestFailureMessage } from "@/lib/request-failure";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
@@ -32,6 +39,7 @@ export function NewPostPage({
 }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [files, setFiles] = useState<readonly File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   // A retry of the same post keeps its key, so it isn't created twice
@@ -39,42 +47,63 @@ export function NewPostPage({
     key: MessageIdempotencyKey;
     title: string;
     body: string;
+    files: readonly File[];
   } | null>(null);
   const isMounted = useIsMounted();
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+
+  function addFiles(added: readonly File[]) {
+    if (added.length === 0 || isCreating) return;
+    setFiles(withFiles(files, added));
+    bodyRef.current?.focus();
+  }
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextTitle = title.trim();
     const nextBody = body.trim();
-    if (nextTitle === "" || nextBody === "") {
-      setError("A post needs a title and a body.");
+    if (nextTitle === "") {
+      setError("Add a title.");
+      return;
+    }
+    if (nextBody === "" && files.length === 0) {
+      setError("Add a body or a file.");
       return;
     }
     if (activeAccount === null || isCreating) return;
     const key =
-      attempt?.title === nextTitle && attempt.body === nextBody
+      attempt?.title === nextTitle &&
+      attempt.body === nextBody &&
+      attempt.files === files
         ? attempt.key
         : newIdempotencyKey();
-    setAttempt({ key, title: nextTitle, body: nextBody });
+    setAttempt({ key, title: nextTitle, body: nextBody, files });
     setIsCreating(true);
     setError(null);
     await runPromise(
-      createThread(channel, {
-        title: nextTitle,
-        starter_message: {
-          author: activeAccount,
-          body: nextBody,
-          idempotency_key: key,
-        },
-      }).pipe(
-        Effect.match({
-          onSuccess: ({ thread }) => {
-            if (isMounted()) onCreated(thread);
+      sendWithFiles(textChannelRefOf(channel), files, (attachments) =>
+        createThread(channel, {
+          title: nextTitle,
+          starter_message: {
+            author: activeAccount,
+            body: nextBody,
+            attachments,
+            idempotency_key: key,
           },
-          onFailure: (failure) => {
-            if (isMounted()) setError(requestFailureMessage(failure));
-          },
-        })
+        }).pipe(
+          Effect.tap(({ thread }) =>
+            Effect.sync(() => {
+              if (isMounted()) onCreated(thread);
+            })
+          ),
+          Effect.map((created) => created.starter_message)
+        )
+      ).pipe(
+        Effect.catch((error_) =>
+          Effect.sync(() => {
+            if (isMounted()) setError(requestFailureMessage(error_));
+          })
+        )
       )
     ).finally(() => {
       if (isMounted()) setIsCreating(false);
@@ -82,7 +111,12 @@ export function NewPostPage({
   }
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <section
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      onDrop={(event) => {
+        addFiles(droppedFiles(event));
+      }}
+    >
       <header className="border-b border-border/70 bg-background/80 px-4 py-4 backdrop-blur sm:px-6">
         <div className="flex min-h-9 min-w-0 items-center gap-3">
           <Button
@@ -126,6 +160,7 @@ export function NewPostPage({
           <div className="space-y-2">
             <Label htmlFor="post-body">Body</Label>
             <Textarea
+              ref={bodyRef}
               id="post-body"
               value={body}
               onChange={(event) => {
@@ -133,10 +168,29 @@ export function NewPostPage({
               }}
               disabled={isCreating}
               className="min-h-40"
+              onPaste={(event) => {
+                addFiles(takePastedFiles(event));
+              }}
             />
+            <div className="flex items-start gap-2">
+              <AttachFilesButton
+                className="-ml-2 shrink-0"
+                disabled={isCreating}
+                isDefault
+                onAttach={addFiles}
+              />
+              <AttachedFiles
+                files={files}
+                isUploading={isCreating}
+                onRemove={(index) => {
+                  setFiles(files.filter((_, other) => other !== index));
+                  bodyRef.current?.focus();
+                }}
+              />
+            </div>
           </div>
           {error === null ? null : (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm break-words text-destructive">
               {error}
             </p>
           )}

@@ -655,6 +655,7 @@ it.effect(
             session: {},
             message: target,
             body: "draft",
+            attachments: [],
             selection: null,
             isSaving: false,
             error: null,
@@ -1454,8 +1455,9 @@ it.effect("only a retry of the same message keeps its idempotency key", () =>
     };
     const lastAttempt = () => composer.getComposer(channelKey).attempt;
     const replying = { kind: "reply", message } as const;
+    const files = [new File(["text"], "notes.txt")];
     type("hello");
-    const first = nextAttempt(lastAttempt(), "hello", replying);
+    const first = nextAttempt(lastAttempt(), "hello", files, replying);
     composer.updateComposer(channelKey, (state) => ({
       ...state,
       attempt: first,
@@ -1464,23 +1466,40 @@ it.effect("only a retry of the same message keeps its idempotency key", () =>
     // Edited and changed back
     type("hello!");
     type("hello ");
-    assert.equal(nextAttempt(lastAttempt(), "hello", { ...replying }), first);
+    assert.equal(
+      nextAttempt(lastAttempt(), "hello", files, { ...replying }),
+      first
+    );
 
-    for (const [body, target] of [
-      ["hello!", replying],
-      ["hello", null],
-      ["hello", { ...replying, kind: "thread" }],
-      ["hello", { ...replying, message: pagedMessage(1) }],
+    for (const [body, sentFiles, target] of [
+      ["hello!", files, replying],
+      ["hello", [], replying],
+      ["hello", files, null],
+      ["hello", files, { ...replying, kind: "thread" }],
+      ["hello", files, { ...replying, message: pagedMessage(1) }],
     ] as const) {
-      assert.notEqual(nextAttempt(lastAttempt(), body, target).key, first.key);
+      assert.notEqual(
+        nextAttempt(lastAttempt(), body, sentFiles, target).key,
+        first.key
+      );
     }
 
     // Given up, so the same text written later is another message
     type("");
     type("hello");
     assert.notEqual(
-      nextAttempt(lastAttempt(), "hello", replying).key,
+      nextAttempt(lastAttempt(), "hello", files, replying).key,
       first.key
     );
+
+    // Unless it is still sent with files, which need no text
+    const filesOnly = nextAttempt(null, "", files, null);
+    composer.updateComposer(channelKey, (state) => ({
+      ...state,
+      files,
+      attempt: filesOnly,
+    }));
+    type("");
+    assert.equal(nextAttempt(lastAttempt(), "", files, null), filesOnly);
   })
 );

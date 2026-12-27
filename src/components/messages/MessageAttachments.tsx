@@ -1,0 +1,205 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { Asset, AssetRef, Host } from "@runelink/sdk";
+import { resourceKey } from "@runelink/sdk";
+import * as Effect from "effect/Effect";
+import { Download, FileIcon } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  assetUrlsAtom,
+  fetchAssetUrl,
+  forgetAssetUrl,
+  isImage,
+  loadAssetUrls,
+} from "@/lib/assets-store";
+import { formatSize } from "@/lib/format-size";
+import { runOrToast } from "@/lib/toast-failure";
+import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
+import { cn } from "@/lib/utils";
+
+function downloadAsset(assetRef: AssetRef): void {
+  runOrToast(
+    "Couldn't download the file",
+    fetchAssetUrl(assetRef).pipe(
+      Effect.tap((url) =>
+        Effect.sync(() => {
+          if (url === null) {
+            toast.error("The file was deleted");
+            return;
+          }
+          const link = document.createElement("a");
+          link.href = url;
+          // Closes at once, unless the host responds with something other than
+          // a file to save, which must not replace the app
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.click();
+        })
+      )
+    )
+  );
+}
+
+function FileAttachment({ host, asset }: { host: Host; asset: Asset }) {
+  return (
+    <button
+      type="button"
+      className="flex max-w-sm min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-left text-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`Download ${asset.name}`}
+      onClick={() => {
+        downloadAsset({ host, id: asset.id });
+      }}
+    >
+      <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0">
+        <span className="block truncate font-medium text-foreground">
+          {asset.name}
+        </span>
+        <span className="block text-xs text-muted-foreground">
+          {formatSize(asset.size)}
+        </span>
+      </span>
+      <Download className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
+// Its height never depends on the image, so that messages don't move as
+// images load.
+function ImageAttachment({
+  host,
+  asset,
+  isAlone,
+  canLoad,
+}: {
+  host: Host;
+  asset: Asset;
+  isAlone: boolean;
+  canLoad: boolean;
+}) {
+  const assetRef = { host, id: asset.id };
+  // Undefined until it has loaded
+  const url = useAtomValue(
+    assetUrlsAtom,
+    (urls) => urls[resourceKey(assetRef)]
+  );
+  // Since it last loaded. The first may be because its URL expired.
+  const [failures, setFailures] = useState(0);
+
+  // Such as if it was deleted or isn't the image it claims to be
+  if (url === null || failures > 1 || (url === undefined && !canLoad)) {
+    return <FileAttachment host={host} asset={asset} />;
+  }
+  const image = (className: string) => (
+    <img
+      src={url}
+      alt={asset.name}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className={className}
+      onLoad={() => {
+        setFailures(0);
+      }}
+      onError={() => {
+        if (url === undefined) return;
+        setFailures(failures + 1);
+        forgetAssetUrl(assetRef, url);
+      }}
+    />
+  );
+  return (
+    <div className={isAlone ? "h-64 w-full" : "size-40 rounded-xl bg-muted"}>
+      <Dialog>
+        {url === undefined ? null : (
+          <DialogTrigger
+            className={cn(
+              "block max-w-full cursor-pointer overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              !isAlone && "size-full"
+            )}
+            aria-label={`Open ${asset.name}`}
+          >
+            {image(isAlone ? "max-h-64 max-w-full" : "size-full object-cover")}
+          </DialogTrigger>
+        )}
+        <DialogContent className="w-max min-w-40 sm:max-w-[calc(100%-2rem)]">
+          <DialogTitle className="w-0 min-w-full truncate pr-16 leading-normal">
+            {asset.name}
+          </DialogTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-2 right-10"
+            aria-label={`Download ${asset.name}`}
+            onClick={() => {
+              downloadAsset(assetRef);
+            }}
+          >
+            <Download />
+          </Button>
+          {image(
+            "mx-auto max-h-[calc(100dvh-8rem)] max-w-full rounded-lg object-contain"
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** A message's attachments, with previews of images. */
+export function MessageAttachments({
+  host,
+  attachments,
+}: {
+  host: Host;
+  attachments: readonly Asset[];
+}) {
+  const images = attachments.filter(isImage);
+  const files = attachments.filter((asset) => !isImage(asset));
+  const missingUrls = useAtomValue(assetUrlsAtom, (urls) =>
+    images
+      .filter(({ id }) => urls[resourceKey({ host, id })] === undefined)
+      .map(({ id }) => id)
+      .join(",")
+  );
+  const error = useLoadWhileConnected(
+    () =>
+      loadAssetUrls(
+        host,
+        images.map(({ id }) => id)
+      ),
+    missingUrls
+  );
+  return (
+    <div className="mt-1.5 space-y-2">
+      {images.length === 0 ? null : (
+        <div className="flex flex-wrap items-start gap-2">
+          {images.map((asset) => (
+            <ImageAttachment
+              key={asset.id}
+              host={host}
+              asset={asset}
+              isAlone={images.length === 1}
+              canLoad={error === null}
+            />
+          ))}
+        </div>
+      )}
+      {files.length === 0 ? null : (
+        <div className="flex flex-wrap gap-2">
+          {files.map((asset) => (
+            <FileAttachment key={asset.id} host={host} asset={asset} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
