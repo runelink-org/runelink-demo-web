@@ -411,3 +411,30 @@ it.effect("a message in a thread not loaded yet fetches lists again", () =>
     yield* Fiber.join(fetching);
   }).pipe(Effect.provideService(sessionTag, session))
 );
+
+it.effect("checks for missing threads stop on switching accounts", () =>
+  Effect.gen(function* () {
+    // One more than are checked at a time
+    const missing = [0, 1, 2, 3, 4].map((n) =>
+      fixtures.thread({ ...thread, id: fixtures.uuid(50 + n) })
+    );
+    const checking = yield* Effect.forkScoped(
+      threads
+        .checkMissingThreads(missing)
+        .pipe(Effect.provideService(sessionTag, session))
+    );
+    yield* Effect.yieldNow;
+    assert.equal(requests.length, 4);
+    const bo = fixtures.userRef({ name: "bo", host: "b.example" });
+    registry.set(authStore.authAtom, {
+      config: { active_account: bo, accounts: [ana, bo] },
+      authCache: { accounts: {} },
+      authError: null,
+    });
+    for (const [index, pending] of requests.entries()) {
+      pending.resolve({ type: "threads_get_by_id", data: missing[index] });
+    }
+    yield* Fiber.join(checking);
+    assert.equal(requests.length, 4);
+  })
+);
