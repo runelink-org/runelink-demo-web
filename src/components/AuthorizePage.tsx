@@ -239,7 +239,7 @@ function AuthorizeApp({
       </p>
       <RadioGroup
         aria-label="Account"
-        className="gap-0 divide-y divide-border/60 rounded-2xl border border-border/70"
+        className="grid-cols-1 gap-0 divide-y divide-border/60 rounded-2xl border border-border/70"
         value={selectedName}
         disabled={isAuthorizing}
         onValueChange={setSelectedName}
