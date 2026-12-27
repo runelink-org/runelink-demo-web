@@ -1,10 +1,25 @@
+import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as PostListStoreModule from "../src/lib/post-list-store.ts";
+import type * as ReadPositionsStoreModule from "../src/lib/read-positions-store.ts";
+import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
+import type * as ThreadStateModule from "../src/lib/thread-state.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, it, vi } from "@effect/vitest";
+import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as fixtures from "./fixtures.ts";
+import { controlledSession } from "./session-fixture.ts";
+import type { PendingRequest } from "./session-fixture.ts";
 
+let registry: typeof AtomRegistryModule.appAtomRegistry;
 let postList: typeof PostListStoreModule;
+let readPositionsStore: typeof ReadPositionsStoreModule;
+let SessionChangedError: typeof RunelinkSessionModule.SessionChangedError;
+let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
+let threadState: typeof ThreadStateModule;
+const requests: PendingRequest[] = [];
+const session = controlledSession(requests);
 
 beforeAll(() =>
   Effect.gen(function* () {
@@ -13,6 +28,17 @@ beforeAll(() =>
     });
     postList = yield* Effect.promise(
       () => import("../src/lib/post-list-store.ts")
+    );
+    ({ appAtomRegistry: registry } = yield* Effect.promise(
+      () => import("../src/lib/atom-registry.ts")
+    ));
+    readPositionsStore = yield* Effect.promise(
+      () => import("../src/lib/read-positions-store.ts")
+    );
+    ({ RunelinkSession: sessionTag, SessionChangedError } =
+      yield* Effect.promise(() => import("../src/lib/runelink-session.ts")));
+    threadState = yield* Effect.promise(
+      () => import("../src/lib/thread-state.ts")
     );
   }).pipe(Effect.runPromise)
 );
@@ -72,3 +98,286 @@ it("creator filters match the parts of names that hosts match", () => {
     }
   }
 });
+
+const time = (n: number) => `2026-01-0${n}T00:00:00Z`;
+
+const host = "a.example";
+const channel = {
+  host: fixtures.host(host),
+  id: fixtures.serverChannelId(fixtures.uuid(1)),
+  server_id: fixtures.serverId(fixtures.uuid(2)),
+  text_channel_id: fixtures.textChannelId(fixtures.uuid(3)),
+};
+// Posts 1 to 5, from the oldest to the newest, the same for each test
+const posts = [1, 2, 3, 4, 5].map((n) =>
+  fixtures.thread({
+    id: fixtures.uuid(10 + n),
+    host,
+    server_id: fixtures.uuid(2),
+    parent_channel_id: fixtures.uuid(1),
+    text_channel_id: fixtures.uuid(20 + n),
+    starter_message_id: fixtures.uuid(30 + n),
+    starter_created_at: time(n),
+    starter_preview: null,
+    title: `Post ${n}`,
+    creator: {
+      name: "bo",
+      host,
+      role: "user",
+      created_at: time(1),
+      updated_at: time(1),
+      synced_at: null,
+    },
+    archived_at: null,
+    message_count: 0,
+    latest_message: null,
+    created_at: time(n),
+    updated_at: time(n),
+  })
+);
+
+const threads = {
+  threadByKey: Object.fromEntries(
+    posts.map((post) => [resourceKey(post), post])
+  ),
+};
+// With the starter messages of these posts read
+const readPositions = (read: number[]) => ({
+  isLoaded: true,
+  staleByTextChannelKey: {},
+  summaryByTextChannelKey: {
+    [resourceKey(textChannelRefOf(channel))]: {
+      text_channel_ref: textChannelRefOf(channel),
+      channel_id: channel.id,
+      thread_id: null,
+      read_message: null,
+      read_marks: read.map((n) => ({
+        id: fixtures.messageId(fixtures.uuid(30 + n)),
+        created_at: time(n),
+      })),
+      latest_message: null,
+      unread_count: 5 - read.length,
+    },
+  },
+});
+
+// The posts listed with these read, up to where the pages end
+const listedTitles = (
+  read: number[],
+  next: { after_unread: boolean; after: number } | null,
+  isUnreadFirst = true
+) => {
+  const list = postList.postListOf({}, channel);
+  return postList
+    .listedPosts(threads, readPositions(read), {}, channel, {
+      ...list,
+      query: { ...list.query, isUnreadFirst },
+      isLoaded: true,
+      next: next && {
+        after_time: time(next.after),
+        after_id: posts[next.after - 1].id,
+        after_unread: next.after_unread,
+      },
+    })
+    .map((post) => post.title);
+};
+
+it("lists unread posts first, up to where its pages end", () => {
+  const read = [2, 4, 5];
+  assert.deepEqual(listedTitles(read, null), [
+    "Post 3",
+    "Post 1",
+    "Post 5",
+    "Post 4",
+    "Post 2",
+  ]);
+  // Every unread post is before the read one that the pages end at
+  assert.deepEqual(listedTitles(read, { after_unread: false, after: 4 }), [
+    "Post 3",
+    "Post 1",
+    "Post 5",
+    "Post 4",
+  ]);
+  assert.deepEqual(listedTitles(read, { after_unread: true, after: 3 }), [
+    "Post 3",
+  ]);
+  assert.deepEqual(
+    listedTitles(read, { after_unread: false, after: 4 }, false),
+    ["Post 5", "Post 4"]
+  );
+});
+
+it("lists a page that ends at an unread post before read positions load", () => {
+  const listed = postList.listedPosts(
+    threads,
+    { ...readPositions([]), summaryByTextChannelKey: {} },
+    {},
+    channel,
+    {
+      ...postList.postListOf({}, channel),
+      isLoaded: true,
+      next: { after_time: time(4), after_id: posts[3].id, after_unread: true },
+    }
+  );
+  assert.deepEqual(
+    listed.map((post) => post.title),
+    ["Post 5", "Post 4"]
+  );
+});
+
+it("moving between posts keeps their order from when one was opened", () => {
+  // Opened, and so read, post 3 still comes before post 1
+  const { previous, next } = postList.adjacentPosts(
+    threads,
+    readPositions([2, 3, 4, 5]),
+    {},
+    channel,
+    {
+      ...postList.postListOf({}, channel),
+      isLoaded: true,
+      openedReadPositions: readPositions([2, 4, 5]),
+    },
+    posts[2]
+  );
+  assert.deepEqual([previous?.title, next?.title], [undefined, "Post 1"]);
+});
+
+it("posts after the loaded pages have no known neighbors", () => {
+  const list = {
+    ...postList.postListOf({}, channel),
+    isLoaded: true,
+    next: { after_time: time(4), after_id: posts[3].id, after_unread: false },
+  };
+  const around = (n: number) =>
+    postList.adjacentPosts(
+      threads,
+      readPositions([1, 2, 3, 4, 5]),
+      {},
+      channel,
+      list,
+      posts[n - 1]
+    );
+  assert.equal(around(4).previous?.title, "Post 5");
+  assert.deepEqual(around(2), { previous: undefined, next: undefined });
+});
+
+it.effect(
+  "refreshing finds posts that moved anywhere in the loaded pages",
+  () =>
+    Effect.gen(function* () {
+      requests.length = 0;
+      registry.set(threadState.threadsAtom, threadState.initialThreadsState);
+      registry.set(
+        readPositionsStore.readPositionsAtom,
+        readPositions([1, 2, 3, 4])
+      );
+      const cursor = (n: number, after_unread: boolean) => ({
+        after_time: time(n),
+        after_id: posts[n - 1].id,
+        after_unread,
+      });
+      const reply = (
+        index: number,
+        listed: number[],
+        next: ReturnType<typeof cursor> | null
+      ) => {
+        requests[index].resolve({
+          type: "threads_get_by_channel",
+          data: { threads: listed.map((n) => posts[n - 1]), next },
+        });
+      };
+      const noteActivity = () => {
+        registry.update(
+          threadState.unloadedThreadActivityAtom,
+          (count) => count + 1
+        );
+      };
+      const listed = () =>
+        postList
+          .listedPosts(
+            registry.get(threadState.threadsAtom),
+            registry.get(readPositionsStore.readPositionsAtom),
+            {},
+            channel,
+            postList.postListOf(registry.get(postList.postListsAtom), channel)
+          )
+          .map((post) => post.title);
+      const loading = yield* Effect.forkScoped(
+        postList.loadPostPage(channel, "first"),
+        { startImmediately: true }
+      );
+      // While it loads, post 2 turns unread, which the page may predate
+      registry.set(
+        readPositionsStore.readPositionsAtom,
+        readPositions([1, 3, 4])
+      );
+      noteActivity();
+      reply(0, [5, 4, 3], cursor(3, false));
+      yield* Fiber.join(loading);
+      assert.deepEqual(listed(), ["Post 5", "Post 4", "Post 3"]);
+      const refresh = Effect.forkScoped(postList.refreshPostList(channel), {
+        startImmediately: true,
+      });
+      // So the list is loaded again, up to where it ended
+      const first = yield* refresh;
+      reply(1, [5], cursor(5, true));
+      yield* Effect.yieldNow;
+      const second = requests[2]?.request;
+      assert.ok(second?.type === "threads_get_by_channel");
+      assert.equal(second.data.after_id, posts[4].id);
+      reply(2, [2, 4, 3], cursor(3, false));
+      yield* Fiber.join(first);
+      assert.equal(requests.length, 3);
+      assert.deepEqual(listed(), ["Post 5", "Post 2", "Post 4", "Post 3"]);
+      // Not again until there's more activity
+      yield* postList.refreshPostList(channel);
+      assert.equal(requests.length, 3);
+      noteActivity();
+      const refreshing = yield* refresh;
+      // Activity meanwhile leaves the list behind, as failing does
+      noteActivity();
+      yield* postList.refreshPostList(channel);
+      assert.equal(requests.length, 4);
+      reply(3, [5, 2, 4, 3, 1], cursor(1, false));
+      yield* Fiber.join(refreshing);
+      const failing = yield* refresh;
+      requests[4].reject(new SessionChangedError());
+      yield* Fiber.join(failing);
+      assert.equal(requests.length, 5);
+      const again = yield* refresh;
+      reply(5, [5, 2, 4, 3, 1], cursor(1, false));
+      yield* Fiber.join(again);
+      // Pages that reach further don't move the end
+      assert.deepEqual(listed(), ["Post 5", "Post 2", "Post 4", "Post 3"]);
+      // A next page may predate activity that a refresh meanwhile didn't
+      const next = yield* Effect.forkScoped(
+        postList.loadPostPage(channel, "next"),
+        { startImmediately: true }
+      );
+      noteActivity();
+      const meanwhile = yield* refresh;
+      reply(7, [5, 2, 4, 3], cursor(3, false));
+      yield* Fiber.join(meanwhile);
+      reply(6, [1], null);
+      yield* Fiber.join(next);
+      const last = yield* refresh;
+      assert.equal(requests.length, 9);
+      reply(8, [5, 2, 4, 3, 1], null);
+      yield* Fiber.join(last);
+      assert.equal(listed().length, 5);
+      // Choosing the query it has keeps the list
+      const { query } = postList.postListOf(
+        registry.get(postList.postListsAtom),
+        channel
+      );
+      postList.setPostQuery(channel, { ...query });
+      assert.equal(listed().length, 5);
+      // Refreshing stops once another query, as another account, has the list
+      noteActivity();
+      const stopped = yield* refresh;
+      postList.setPostQuery(channel, { ...query, sort: "created" });
+      reply(9, [5], cursor(5, true));
+      yield* Fiber.join(stopped);
+      assert.equal(requests.length, 10);
+    }).pipe(Effect.provideService(sessionTag, session))
+);

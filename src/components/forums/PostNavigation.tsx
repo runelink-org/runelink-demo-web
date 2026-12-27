@@ -2,13 +2,15 @@ import { useAtomValue } from "@effect/atom-react";
 import type { ServerThread } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getState } from "@/lib/atom-registry";
 import type { AppRoute } from "@/lib/app-route";
 import { threadRoute } from "@/lib/conversation";
 import {
   adjacentPosts,
+  isUnreadKnown,
+  keepPostOrder,
   loadPostPage,
   postListOf,
   postListsAtom,
@@ -40,6 +42,11 @@ export function PostNavigation({
   const { userByRefKey } = useAtomValue(usersAtom);
   const [isFinding, setIsFinding] = useState(false);
   const isMounted = useIsMounted();
+  // In a layout effect, to come before the post is marked read
+  const isKnown = isUnreadKnown(readPositions, channel);
+  useLayoutEffect(() => {
+    if (isKnown) keepPostOrder(channel);
+  }, [channel, isKnown]);
   const { previous, next } = adjacentPosts(
     threads,
     readPositions,
