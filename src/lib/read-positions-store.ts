@@ -20,6 +20,7 @@ import type {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
+import * as Rec from "effect/Record";
 import { sameUserRef } from "@/lib/account-storage";
 import {
   appAtomRegistry,
@@ -36,9 +37,12 @@ import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import { findThreadOfTextChannel, threadsAtom } from "@/lib/thread-state";
 
 export type ReadPositionsState = {
-  // Whether the summaries loaded since the account last connected. Until
-  // then, updates mark their channels stale instead.
+  // Whether the summaries are loaded, and not loading again. While they
+  // aren't, updates mark their channels stale instead.
   isLoaded: boolean;
+  // Whether to load every summary again, since the account's host connected
+  // to one whose channels it may have left out or missed updates from
+  isReloadNeeded: boolean;
   summaryByTextChannelKey: Record<
     ResourceKey<TextChannelId>,
     ReadPositionSummary
@@ -50,6 +54,7 @@ export type ReadPositionsState = {
 
 const initialState: ReadPositionsState = {
   isLoaded: false,
+  isReloadNeeded: false,
   summaryByTextChannelKey: {},
   staleByTextChannelKey: {},
 };
@@ -144,14 +149,16 @@ export function selectForumUnreadCount(
 
 /**
  * Orders DMs by their latest message, newest first, as the host lists them
- * until the summaries load. One without messages, or without a summary, goes
- * by when it was created.
+ * until the summaries first load. One without messages, or without a summary,
+ * goes by when it was created.
  */
 export function sortByLatestMessage(
   memberships: readonly DmChannelMembership[],
   state: ReadPositionsState
 ): readonly DmChannelMembership[] {
-  if (!state.isLoaded) return memberships;
+  if (Rec.isEmptyRecord(state.summaryByTextChannelKey)) {
+    return memberships;
+  }
   const latestAt = ({ dm_channel: dmChannel }: DmChannelMembership) =>
     state.summaryByTextChannelKey[resourceKey(textChannelRefOf(dmChannel))]
       ?.latest_message?.created_at ?? dmChannel.created_at;
@@ -360,6 +367,11 @@ function isRemovedSince(key: ResourceKey<TextChannelId>, since: number) {
   return (removedAtByKey.get(key) ?? 0) > since;
 }
 
+/** Has every summary loaded again, after any load in progress. */
+export function markReadPositionsForReload(): void {
+  setState(readPositionsAtom, { isReloadNeeded: true });
+}
+
 /**
  * Loads every summary, as when the account connects, replacing those it had,
  * since leaving drops positions. Channels that change meanwhile are fetched
@@ -368,7 +380,11 @@ function isRemovedSince(key: ResourceKey<TextChannelId>, since: number) {
 export const loadReadPositions = Effect.fn("ReadPositions.load")(function* () {
   const started = generation;
   const removedBefore = removals;
-  setState(readPositionsAtom, { isLoaded: false, staleByTextChannelKey: {} });
+  setState(readPositionsAtom, {
+    isLoaded: false,
+    isReloadNeeded: false,
+    staleByTextChannelKey: {},
+  });
   const reply = yield* request({ type: "read_positions_get_all" }).pipe(
     Effect.catch((error) =>
       Effect.sync(() => {
@@ -396,7 +412,9 @@ export const loadReadPositions = Effect.fn("ReadPositions.load")(function* () {
 
 /**
  * Fetches a stale summary until updates stop marking it stale meanwhile, so
- * an older reply never replaces a newer one.
+ * an older reply never replaces a newer one. Stops while every summary loads,
+ * since it would fetch over and over until then; one still stale is fetched
+ * after.
  */
 const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
   textChannelRef: TextChannelRef,
@@ -406,7 +424,7 @@ const refreshSummary = Effect.fn("ReadPositions.refreshSummary")(function* (
   const isStillStale = () =>
     generation === started &&
     key in getState(readPositionsAtom).staleByTextChannelKey;
-  while (isStillStale()) {
+  while (getState(readPositionsAtom).isLoaded && isStillStale()) {
     setState(readPositionsAtom, (state) => ({
       staleByTextChannelKey: omitRecordKeys(state.staleByTextChannelKey, [key]),
     }));

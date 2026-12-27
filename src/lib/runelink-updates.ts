@@ -67,6 +67,7 @@ import {
 } from "@/lib/runelink-store-utils";
 import {
   applyReadPositions,
+  markReadPositionsForReload,
   noteMessageForReadPositions,
   removeReadPositions,
 } from "@/lib/read-positions-store";
@@ -479,6 +480,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "read_positions_deleted": {
       removeReadPositions(update.data.text_channel_refs);
+      break;
+    }
+    case "read_positions_stale": {
+      markReadPositionsForReload();
       break;
     }
     case "thread_upserted": {

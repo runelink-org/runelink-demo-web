@@ -100,6 +100,7 @@ beforeEach(() => {
   // Read up to message 1 of 2
   registry.set(readPositions.readPositionsAtom, {
     isLoaded: true,
+    isReloadNeeded: false,
     summaryByTextChannelKey: {
       [resourceKey(general)]: {
         text_channel_ref: general,
@@ -264,6 +265,47 @@ it("updates while the summaries load fetch their channels again after", () => {
   assert.equal(summary()?.unread_count, 1);
   assert.equal(isStale(), true);
 });
+
+it.effect("a host reached while the summaries load has them load again", () =>
+  Effect.gen(function* () {
+    const loading = yield* Effect.forkScoped(
+      readPositions.loadReadPositions(),
+      { startImmediately: true }
+    );
+    // The load may have failed to reach it before
+    readPositions.markReadPositionsForReload();
+    requests[0].resolve({ type: "read_positions_get_all", data: [] });
+    yield* Fiber.join(loading);
+    const { isReloadNeeded } = registry.get(readPositions.readPositionsAtom);
+    assert.equal(isReloadNeeded, true);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "a refresh stops while every summary loads, leaving its channel stale",
+  () =>
+    Effect.gen(function* () {
+      registry.set(readPositions.readPositionsAtom, {
+        ...registry.get(readPositions.readPositionsAtom),
+        staleByTextChannelKey: { [resourceKey(general)]: general },
+      });
+      const refreshing = yield* Effect.forkScoped(
+        readPositions.refreshStaleReadPositions(),
+        { startImmediately: true }
+      );
+      yield* Effect.forkScoped(readPositions.loadReadPositions(), {
+        startImmediately: true,
+      });
+      const current = summary();
+      requests[0].resolve({
+        type: "read_positions_get_by_text_channel",
+        data: current,
+      });
+      yield* Fiber.join(refreshing);
+      assert.equal(isStale(), true);
+      assert.equal(requests.length, 2);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
 
 it.effect("a failed mark goes back to the host's position", () =>
   Effect.gen(function* () {

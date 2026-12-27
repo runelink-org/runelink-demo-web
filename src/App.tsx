@@ -556,18 +556,31 @@ export function App() {
     );
   }, [activeAccount, activeMemberships, serverWithChannelsByKey]);
 
+  // Once a host that may have been unreachable is back, loads what may lack it:
+  // read positions, and servers that failed to load, whose unread badges need
+  // their channels. Not while either loads, since that load may still fail to
+  // reach the host.
+  const areReadPositionsOutdated = useAtomValue(
+    readPositionsAtom,
+    (state) => state.isLoaded && state.isReloadNeeded
+  );
+  const shouldReloadAfterOutage = areReadPositionsOutdated && !isSidebarLoading;
+
   useEffect(() => {
     if (!activeAccount || connectionStatus !== "connected") {
       pendingServerDetails.clear();
       return;
     }
 
-    // A server that failed to load is tried again when it's opened
+    // A server that failed to load is tried again when it's opened, or once
+    // its host may be back
     const membershipsToFetch = missingMembershipServers.filter((membership) => {
       const key = resourceKey(membership.server);
       return (
         !pendingServerDetails.has(key) &&
-        (key === selectedServerKey || !(key in serverErrorByKey))
+        (shouldReloadAfterOutage ||
+          key === selectedServerKey ||
+          !(key in serverErrorByKey))
       );
     });
 
@@ -586,7 +599,19 @@ export function App() {
     connectionStatus,
     missingMembershipServers,
     selectedServerKey,
+    shouldReloadAfterOutage,
   ]);
+
+  useEffect(() => {
+    if (
+      shouldReloadAfterOutage &&
+      connectionStatus === "connected" &&
+      // Reconnecting may have just started the load
+      getState(readPositionsAtom).isReloadNeeded
+    ) {
+      void runPromise(loadReadPositions());
+    }
+  }, [shouldReloadAfterOutage, connectionStatus]);
 
   // Only whether it's loaded, since message authors fill the cache often
   const hasActiveUser =

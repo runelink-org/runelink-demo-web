@@ -115,6 +115,7 @@ beforeEach(() => {
   });
   registry.set(readPositions.readPositionsAtom, {
     isLoaded: true,
+    isReloadNeeded: false,
     summaryByTextChannelKey: {},
     staleByTextChannelKey: {},
   });
@@ -163,6 +164,7 @@ it("messages in threads the user isn't in aren't unread", () => {
   for (const isLoaded of [true, false]) {
     registry.set(readPositions.readPositionsAtom, {
       isLoaded,
+      isReloadNeeded: false,
       summaryByTextChannelKey: {},
       staleByTextChannelKey: {},
     });
@@ -193,6 +195,7 @@ it("removing a thread drops its read position, for good", () => {
   const textChannelRef = textChannelRefOf(removed);
   registry.set(readPositions.readPositionsAtom, {
     isLoaded: true,
+    isReloadNeeded: false,
     summaryByTextChannelKey: {
       [resourceKey(textChannelRef)]: {
         text_channel_ref: textChannelRef,
