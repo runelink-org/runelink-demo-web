@@ -186,8 +186,10 @@ beforeEach(() => {
       },
     },
   };
-  // The session reloads the stored tokens when it starts.
+  const config = { active_account: account, accounts: [account, other] };
+  // The session reloads the stored accounts and tokens when it starts.
   const storage = new Map([
+    ["runelink.demo.app-config", JSON.stringify(config)],
     ["runelink.demo.auth-cache", JSON.stringify(authCache)],
   ]);
   vi.stubGlobal(
@@ -203,7 +205,7 @@ beforeEach(() => {
   vi.stubGlobal("document", new EventTarget());
   globalThis.fetch = () => Promise.resolve(new Response("", { status: 200 }));
   registry.set(authStore.authAtom, {
-    config: { active_account: account, accounts: [account, other] },
+    config,
     authCache,
     authError: null,
   });

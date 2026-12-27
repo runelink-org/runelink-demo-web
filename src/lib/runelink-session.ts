@@ -114,16 +114,6 @@ class ConnectionCancelledError extends Schema.TaggedError<ConnectionCancelledErr
   }
 }
 
-// Storage can throw, such as when it is full.
-class SessionStorageError extends Schema.TaggedError<SessionStorageError>()(
-  "SessionStorageError",
-  { cause: Schema.Defect() }
-) {
-  override get message(): string {
-    return "Unable to save the session";
-  }
-}
-
 // An account name or host that cannot be used to sign in
 class InvalidAccountError extends Schema.TaggedError<InvalidAccountError>()(
   "InvalidAccountError",
@@ -143,7 +133,6 @@ export type AuthFailure =
   | HostUnreachableError
   | HostTransportError
   | ConnectionCancelledError
-  | SessionStorageError
   | InvalidAccountError;
 
 type AccountCredentials = {
@@ -171,7 +160,7 @@ export class RunelinkSession extends Context.Service<
     // session if the host still accepts it, or else a new one.
     readonly logInLinkedAccount: (
       userRef: UserRef
-    ) => Effect.Effect<void, RequestFailure | SessionStorageError>;
+    ) => Effect.Effect<void, RequestFailure>;
     // Cancels a login or signup that is still connecting.
     readonly cancelPendingAuthentication: Effect.Effect<void>;
   }
@@ -374,9 +363,7 @@ const authenticateWithRefreshToken = Effect.fn(
   if (!isActiveSession(userRef, auth)) {
     return yield* new SessionChangedError();
   }
-  yield* saveSession(() => {
-    storeAccountToken(userRef, tokens, clientId);
-  });
+  storeAccountToken(userRef, tokens, clientId);
   // The host replaces the refresh token, so the session continues with the
   // new one.
   return { ...auth, refresh_token: tokens.refresh_token };
@@ -386,13 +373,6 @@ const authenticateWithRefreshToken = Effect.fn(
 function failureMessage(cause: Cause.Cause<unknown>, fallback: string): string {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : fallback;
-}
-
-function saveSession(save: () => void) {
-  return Effect.try({
-    try: save,
-    catch: (cause) => new SessionStorageError({ cause }),
-  });
 }
 
 // An unexpected error in a listener is logged rather than stopping it.
@@ -966,12 +946,8 @@ function* make(
           })
         )
       );
-      // Outside the attempt, so the connection stays signed in if saving
-      // fails, as before.
-      yield* saveSession(() => {
-        persistAuthenticatedAccount(userRef, tokenResponse, clientId);
-        storeHasLoginMethod(userRef, true);
-      });
+      persistAuthenticatedAccount(userRef, tokenResponse, clientId);
+      storeHasLoginMethod(userRef, true);
     });
   }
 
@@ -1022,15 +998,11 @@ function* make(
           typeof refreshed === "object" &&
           savedAuth()?.refresh_token === auth.refresh_token
         ) {
-          yield* saveSession(() => {
-            storeAccountToken(userRef, refreshed.tokens, refreshed.clientId);
-          });
+          storeAccountToken(userRef, refreshed.tokens, refreshed.clientId);
         }
         if (isAbandoned()) return;
         if (refreshed !== "rejected") {
-          yield* saveSession(() => {
-            selectAccount(userRef);
-          });
+          selectAccount(userRef);
           return;
         }
       }
@@ -1045,9 +1017,7 @@ function* make(
         },
       });
       if (isAbandoned()) return;
-      yield* saveSession(() => {
-        persistAuthenticatedAccount(userRef, reply.data, clientId);
-      });
+      persistAuthenticatedAccount(userRef, reply.data, clientId);
     }
   );
 

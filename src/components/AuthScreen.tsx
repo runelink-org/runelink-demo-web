@@ -67,7 +67,6 @@ function authFailureMessage(error: AuthFailure, mode: AuthMode): string {
     case "HostTransportError":
     case "InvalidAccountError":
     case "ConnectionCancelledError":
-    case "SessionStorageError":
     case "RunelinkIncompatibleHostError": {
       return error.message;
     }
@@ -133,7 +132,6 @@ export function AuthScreen({
             return false;
           },
         }),
-        // Such as storage that throws
         Effect.catchDefect((defect) =>
           Effect.sync(() => {
             reportRunelinkFailure(

@@ -54,7 +54,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { sameUserRef } from "@/lib/account-storage";
+import { sameUserRef, tryGetItem, trySetItem } from "@/lib/account-storage";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
 import { DmAvatar } from "@/components/dms/DmAvatar";
 import {
@@ -208,7 +208,7 @@ function MembersPaneToggle({ isOpen, onToggle }: MembersPaneToggleProps) {
 }
 
 function loadStoredMembersPaneOpen(): boolean {
-  return window.localStorage.getItem(MEMBERS_PANE_OPEN_KEY) !== "false";
+  return tryGetItem(MEMBERS_PANE_OPEN_KEY) !== "false";
 }
 
 function clampMembersPaneWidth(value: number): number {
@@ -219,7 +219,7 @@ function clampMembersPaneWidth(value: number): number {
 }
 
 function loadStoredMembersPaneWidth(): number {
-  const storedWidth = window.localStorage.getItem(MEMBERS_PANE_WIDTH_KEY);
+  const storedWidth = tryGetItem(MEMBERS_PANE_WIDTH_KEY);
   if (storedWidth == null || storedWidth === "") {
     return DEFAULT_MEMBERS_PANE_WIDTH;
   }
@@ -1135,10 +1135,7 @@ export function MessagesPane({
   ]);
 
   useEffect(() => {
-    window.localStorage.setItem(
-      MEMBERS_PANE_WIDTH_KEY,
-      String(membersPaneWidth)
-    );
+    trySetItem(MEMBERS_PANE_WIDTH_KEY, String(membersPaneWidth));
   }, [membersPaneWidth]);
 
   useLayoutEffect(() => {

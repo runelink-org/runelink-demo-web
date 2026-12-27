@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
 
-const APP_CONFIG_STORAGE_KEY = "runelink.demo.app-config";
+export const APP_CONFIG_STORAGE_KEY = "runelink.demo.app-config";
 export const AUTH_CACHE_STORAGE_KEY = "runelink.demo.auth-cache";
 
 const StoredAccountAuthSchema = Schema.Struct({
@@ -45,12 +45,14 @@ const decodeBrowserAuthCache = Schema.decodeUnknownOption(
   Schema.fromJsonString(BrowserAuthCacheSchema)
 );
 
-function canUseStorage(): boolean {
-  return typeof window !== "undefined" && window.localStorage !== undefined;
+/** Gets a value, or null if there is none or storage is blocked. */
+export function tryGetItem(key: string): string | null {
+  const getItem = Option.liftThrowable(() => window.localStorage.getItem(key));
+  return Option.getOrNull(getItem());
 }
 
-// Such as when storage is full
-const trySetItem = Option.liftThrowable((key: string, value: string) => {
+/** Saves a value, or returns none if it can't, such as when storage is full. */
+export const trySetItem = Option.liftThrowable((key: string, value: string) => {
   window.localStorage.setItem(key, value);
 });
 
@@ -74,16 +76,13 @@ function tryBackUp(key: string, value: string): Option.Option<string> {
 }
 
 // Data that doesn't decode, such as data saved by an older version, isn't
-// migrated. It is moved to a `.bak` key and replaced with the fallback.
+// migrated. It is moved to a `.bak` key and replaced with the fallback. Throws
+// if storage is blocked.
 export function loadStoredJson<T>(
   key: string,
   decode: (input: unknown) => Option.Option<T>,
   fallback: T
 ): T {
-  if (!canUseStorage()) {
-    return fallback;
-  }
-
   const rawValue = window.localStorage.getItem(key);
   if (rawValue == null || rawValue === "") return fallback;
 
@@ -104,10 +103,6 @@ export function loadStoredJson<T>(
 }
 
 function saveStoredJson(key: string, value: unknown): void {
-  if (!canUseStorage()) {
-    return;
-  }
-
   window.localStorage.setItem(key, JSON.stringify(value));
 }
 

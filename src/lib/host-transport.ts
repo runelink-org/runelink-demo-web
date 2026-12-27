@@ -3,7 +3,7 @@ import type { Host } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { loadStoredJson } from "@/lib/account-storage";
+import { loadStoredJson, trySetItem } from "@/lib/account-storage";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
 
 const STORAGE_KEY = "runelink.demo.host-transports";
@@ -52,18 +52,18 @@ const decodeHostTransports = Schema.decodeUnknownOption(
 
 // A map, since a host such as `constructor` would find an object's prototype.
 function loadHostTransports(): Map<string, HostTransport> {
-  return new Map(
-    Object.entries(loadStoredJson(STORAGE_KEY, decodeHostTransports, {}))
-  );
+  // Empty if storage is blocked
+  const stored = Option.liftThrowable(() =>
+    loadStoredJson(STORAGE_KEY, decodeHostTransports, {})
+  )();
+  return new Map(Object.entries(Option.getOrElse(stored, () => ({}))));
 }
 
-function saveHostTransports(
+// If it can't be saved, an approval for HTTP is asked for again.
+function trySaveHostTransports(
   hosts: ReturnType<typeof loadHostTransports>
 ): void {
-  window.localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(Object.fromEntries(hosts))
-  );
+  trySetItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(hosts)));
 }
 
 type TransportPrompt = { host: Host; respond: (approved: boolean) => void };
@@ -163,16 +163,7 @@ export const resolveHostTransport = Effect.fn("HostTransport.resolve")(
       secure,
       allow_insecure: !secure || (hosts.get(host)?.allow_insecure ?? false),
     });
-    yield* Effect.try({
-      try: () => {
-        saveHostTransports(hosts);
-      },
-      catch: (error) =>
-        new HostTransportError({
-          message:
-            error instanceof Error ? error.message : "Unable to save the host",
-        }),
-    });
+    trySaveHostTransports(hosts);
     return secure;
   }
 );
