@@ -25,7 +25,6 @@ import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import {
   hasReadPosition,
   isReadAt,
-  loadReadPositions,
   readPositionsAtom,
   summaryPosition,
 } from "@/lib/read-positions-store";
@@ -572,11 +571,6 @@ export const loadPostList = Effect.fn("PostList.load")(function* (
   }
   if (!list?.isLoaded || missedKeys.has(listKey(channel))) {
     yield* loadPostPage(channel, "first");
-  }
-  // Read positions leave out hosts that couldn't be reached
-  const readPositions = getState(readPositionsAtom);
-  if (readPositions.isLoaded && !isUnreadKnown(readPositions, channel)) {
-    yield* loadReadPositions();
   }
 });
 

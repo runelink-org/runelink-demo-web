@@ -144,6 +144,7 @@ const threads = {
 // With the starter messages of these posts read
 const readPositions = (read: number[]) => ({
   isLoaded: true,
+  isReloadNeeded: false,
   staleByTextChannelKey: {},
   summaryByTextChannelKey: {
     [resourceKey(textChannelRefOf(channel))]: {
