@@ -1,4 +1,11 @@
-import { Cog, MonitorSmartphone, Moon, Sun, Volume2 } from "lucide-react";
+import {
+  Clock,
+  Cog,
+  MonitorSmartphone,
+  Moon,
+  Sun,
+  Volume2,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -19,6 +26,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
+import { hourCycleAtom, setHourCycle } from "@/lib/hour-cycle";
 import {
   messageSoundsAtom,
   messageSoundVolumeAtom,
@@ -50,6 +58,7 @@ export function ServerRailSettingsMenu() {
   } | null>(null);
   const selectedTheme = useAtomValue(themeAtom, (state) => state.selectedTheme);
   const systemTheme = useAtomValue(themeAtom, (state) => state.systemTheme);
+  const hourCycle = useAtomValue(hourCycleAtom);
   const messageSounds = useAtomValue(messageSoundsAtom);
   const messageSoundVolume = useAtomValue(messageSoundVolumeAtom);
   const volumeLabelId = useId();
@@ -160,6 +169,17 @@ export function ServerRailSettingsMenu() {
                 <Sun className="size-4" />
               )}
               <span className="font-medium">Dark Mode</span>
+            </DropdownMenuCheckboxItem>
+
+            <DropdownMenuCheckboxItem
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              checked={hourCycle === "h23"}
+              onCheckedChange={(checked) => {
+                setHourCycle(checked ? "h23" : "h12");
+              }}
+            >
+              <Clock className="size-4" />
+              <span className="font-medium">24-Hour Time</span>
             </DropdownMenuCheckboxItem>
 
             <DropdownMenuSub>

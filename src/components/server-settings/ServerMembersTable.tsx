@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ServerMember, ServerRef } from "@runelink/sdk";
 import { Badge } from "@/components/ui/badge";
 import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
@@ -20,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 
 type ServerMembersTableProps = {
   serverRef: ServerRef;
@@ -39,6 +41,7 @@ function ServerMemberTableRow({
   ServerMembersTableProps,
   "serverRef" | "activeAccount" | "canModerateMembers"
 > & { member: ServerMember }) {
+  const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
   const status = PRESENCE_STATUS_DISPLAY[usePresenceStatus(member.user)];
 
@@ -77,7 +80,7 @@ function ServerMemberTableRow({
         </span>
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-        {formatTimestamp(member.joined_at)}
+        {formatTimestamp(member.joined_at, hourCycle)}
       </TableCell>
       <TableCell className="w-0 pr-3 text-right">
         <ServerMemberActionsMenu

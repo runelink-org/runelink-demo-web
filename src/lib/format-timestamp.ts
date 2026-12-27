@@ -1,11 +1,14 @@
+import type { HourCycle } from "@/lib/hour-cycle";
+
 /** Formats a timestamp in full, as in settings tables. */
-export function formatTimestamp(value: string): string {
+export function formatTimestamp(value: string, hourCycle: HourCycle): string {
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    hourCycle,
   }).format(new Date(value));
 }
 

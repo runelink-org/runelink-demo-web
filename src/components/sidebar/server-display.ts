@@ -6,13 +6,3 @@ export function getServerMonogram(title: string): string {
     .join("")
     .toUpperCase();
 }
-
-export function formatServerTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "numeric",
-    day: "numeric",
-    year: "2-digit",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
-}

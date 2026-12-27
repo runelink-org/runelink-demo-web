@@ -7,11 +7,13 @@ import { App } from "./App.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HostTransportDialog } from "@/components/HostTransportDialog";
 import { AppAtomRegistryProvider } from "@/lib/atom-registry";
+import { initializeHourCycle } from "@/lib/hour-cycle";
 import { initializeMessageSound } from "@/lib/message-sound";
 import { initializeThemeStore } from "@/lib/theme";
 import { trackVisualViewport } from "@/lib/visual-viewport";
 
 initializeThemeStore();
+initializeHourCycle();
 initializeMessageSound();
 trackVisualViewport();
 

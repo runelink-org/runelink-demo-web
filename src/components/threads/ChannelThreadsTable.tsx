@@ -45,6 +45,7 @@ import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatThreadCliPath } from "@/lib/cli-path";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 import { threadRoute } from "@/lib/conversation";
 import { hasReadPosition, readPositionsAtom } from "@/lib/read-positions-store";
 import { requestFailureMessage } from "@/lib/request-failure";
@@ -123,6 +124,7 @@ function ChannelThreadsTableRow({
   // Whether it's a post, which closes rather than archives
   isPost: boolean;
 }) {
+  const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
   const route = threadRoute(thread);
   return (
@@ -152,7 +154,7 @@ function ChannelThreadsTableRow({
       <TableCell>{thread.message_count}</TableCell>
       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
         {thread.latest_message
-          ? formatTimestamp(thread.latest_message.created_at)
+          ? formatTimestamp(thread.latest_message.created_at, hourCycle)
           : "None"}
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
