@@ -15,6 +15,7 @@ import {
   AlertDialogContent,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,8 +40,12 @@ const SHOWN_DESCRIPTION_LENGTH = 80;
 // How much of it to show before a match that is past that
 const MATCH_CONTEXT_LENGTH = 48;
 
-const BY_TITLE = Order.make<ServerPreview>((a, b) =>
-  Order.Number(a.title.localeCompare(b.title), 0)
+// Those the user is invited to first, then by title
+const LIST_ORDER = Order.combine(
+  Order.mapInput(Order.Boolean, (server: ServerPreview) => !server.invited),
+  Order.make<ServerPreview>((a, b) =>
+    Order.Number(a.title.localeCompare(b.title), 0)
+  )
 );
 
 type JoinServerDialogProps = {
@@ -299,7 +304,7 @@ function ServerList({
     onSearchServers(host).pipe(
       Effect.flatMap((loaded) =>
         Effect.sync(() => {
-          setServers(Arr.sort(loaded, BY_TITLE));
+          setServers(Arr.sort(loaded, LIST_ORDER));
         })
       )
     )
@@ -338,7 +343,7 @@ function ServerList({
         </Button>
       );
     }
-    if (server.visibility === "private") {
+    if (server.visibility === "private" && !server.invited) {
       return (
         <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
           <Lock className="size-3" />
@@ -399,9 +404,14 @@ function ServerList({
               {getServerMonogram(server.title)}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 text-sm font-medium break-words">
-                <HighlightedText text={server.title} range={title} />
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="line-clamp-2 text-sm font-medium break-words">
+                  <HighlightedText text={server.title} range={title} />
+                </p>
+                {server.invited ? (
+                  <Badge variant="secondary">Invited</Badge>
+                ) : null}
+              </div>
               {server.description === null ||
               server.description === "" ? null : (
                 <p className="mt-0.5 line-clamp-3 text-xs break-words text-muted-foreground sm:line-clamp-2">
