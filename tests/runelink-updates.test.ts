@@ -3,6 +3,7 @@ import type * as AuthStoreModule from "../src/lib/auth-store.ts";
 import type * as ChannelStateModule from "../src/lib/channel-state.ts";
 import type * as ComposerStoreModule from "../src/lib/message-composer-store.ts";
 import type * as DmChannelsStoreModule from "../src/lib/dm-channels-store.ts";
+import type * as DocumentsStoreModule from "../src/lib/documents-store.ts";
 import type * as MembershipsStoreModule from "../src/lib/memberships-store.ts";
 import type * as MessagesStoreModule from "../src/lib/messages-store.ts";
 import type * as MessageSoundModule from "../src/lib/message-sound.ts";
@@ -30,6 +31,7 @@ import type { PendingRequest } from "./session-fixture.ts";
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
 let dms: typeof DmChannelsStoreModule;
+let documents: typeof DocumentsStoreModule;
 let channels: typeof ChannelStateModule;
 let composer: typeof ComposerStoreModule;
 let memberships: typeof MembershipsStoreModule;
@@ -105,6 +107,7 @@ function message(host: Host, body = "hello"): ActiveMessage {
 }
 
 const serverKey = (host: Host) => resourceKey(server(host));
+const channelKey = (host: Host) => resourceKey(channel(host));
 const textChannelKey = (host: Host) => resourceKey({ host, id: textChannelId });
 
 // The active account, in a group on host a
@@ -142,6 +145,9 @@ beforeAll(() =>
     authStore = yield* Effect.promise(() => import("../src/lib/auth-store.ts"));
     dms = yield* Effect.promise(
       () => import("../src/lib/dm-channels-store.ts")
+    );
+    documents = yield* Effect.promise(
+      () => import("../src/lib/documents-store.ts")
     );
     channels = yield* Effect.promise(
       () => import("../src/lib/channel-state.ts")
@@ -362,6 +368,32 @@ it("leaving a server forgets who is typing in its channels", () => {
     registry.get(typing.typingAtom).userRefsByTextChannelKey,
     {}
   );
+});
+
+it("deleting a channel or leaving a server forgets its documents", () => {
+  const document = { body: "text", updated_at: at };
+  registry.set(documents.documentsAtom, {
+    [channelKey(a)]: document,
+    [channelKey(b)]: document,
+  });
+  updates.removeServerState({ host: a, id: serverId });
+  assert.deepEqual(registry.get(documents.documentsAtom), {
+    [channelKey(b)]: document,
+  });
+  updates.removeChannelState({ host: b, id: serverId }, channelId);
+  assert.deepEqual(registry.get(documents.documentsAtom), {});
+});
+
+it("documents belong to the active account", () => {
+  registry.set(documents.documentsAtom, {
+    [channelKey(a)]: { body: "text", updated_at: at },
+  });
+  registry.set(authStore.authAtom, {
+    config: { active_account: bob, accounts: [ana, bob] },
+    authCache: { accounts: {} },
+    authError: null,
+  });
+  assert.deepEqual(registry.get(documents.documentsAtom), {});
 });
 
 it("an update about a DM the account's list misses lists it again", () => {

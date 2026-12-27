@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { resourceKey } from "@runelink/sdk";
 import type { Document, ServerChannel } from "@runelink/sdk";
 import { ArrowLeft, Ellipsis, FileText, Pencil, Settings } from "lucide-react";
 import { useState } from "react";
@@ -12,9 +14,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  documentsAtom,
+  fetchDocument,
+  saveDocument,
+} from "@/lib/documents-store";
 import type { DocumentServerChannel } from "@/lib/runelink-store-utils";
 import { requestFailureMessage } from "@/lib/request-failure";
-import { request } from "@/lib/runelink-session";
 import type { RequestFailure } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
 import { useIsMounted } from "@/lib/use-is-mounted";
@@ -41,25 +47,30 @@ export function DocumentPane({
   onEditChannel: (channel: ServerChannel) => void;
 }) {
   const isMounted = useIsMounted();
-  const [document, setDocument] = useState<Document | null>(null);
+  const document = useAtomValue(
+    documentsAtom,
+    (documents) => documents[resourceKey(channel)] ?? null
+  );
+  // Since the pane opened. Before that, edits could start from an old copy.
+  const [isFetched, setIsFetched] = useState(false);
   // The version being edited, which saving replaces, and its new text
   const [edited, setEdited] = useState<Document | null>(null);
   const [draft, setDraft] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const channelRef = { host: channel.host, id: channel.id };
-  const load = request({
-    type: "channels_get_document",
-    data: { channel_ref: channelRef },
-  }).pipe(
-    Effect.flatMap((reply) =>
-      Effect.sync(() => {
-        setDocument(reply.data);
-      })
-    )
-  );
   // The channel changes along with its document
-  const loadError = useLoadWhileConnected(() => load, channel.updated_at);
+  const loadError = useLoadWhileConnected(
+    () =>
+      fetchDocument(channelRef).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            setIsFetched(true);
+          })
+        )
+      ),
+    channel.updated_at
+  );
 
   function stopEditing() {
     setEdited(null);
@@ -70,23 +81,13 @@ export function DocumentPane({
     setIsSaving(true);
     setSaveError(null);
     await runPromise(
-      request({
-        type: "channels_update_document",
-        data: {
-          channel_ref: channelRef,
-          document_update: {
-            expected_updated_at: original.updated_at,
-            body: draft,
-          },
-        },
+      saveDocument(channelRef, {
+        expected_updated_at: original.updated_at,
+        body: draft,
       }).pipe(
-        // For the user to see the latest version once they cancel
-        Effect.tapErrorTag("RunelinkConflictError", () => Effect.ignore(load)),
         Effect.match({
-          onSuccess: (reply) => {
-            if (!isMounted()) return;
-            setDocument(reply.data);
-            stopEditing();
+          onSuccess: () => {
+            if (isMounted()) stopEditing();
           },
           onFailure: (failure) => {
             if (isMounted()) setSaveError(saveFailureMessage(failure));
@@ -174,7 +175,7 @@ export function DocumentPane({
         <Button
           type="button"
           size="sm"
-          disabled={document === null}
+          disabled={document === null || !isFetched}
           onClick={() => {
             setEdited(document);
             setDraft(document?.body ?? "");
