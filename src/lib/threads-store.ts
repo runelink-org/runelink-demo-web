@@ -278,7 +278,10 @@ export const checkMissingThreads = Effect.fn("Threads.checkMissing")(function* (
   yield* Effect.forEach(
     threads,
     (thread) =>
-      fetchThread(thread).pipe(
+      Effect.suspend(() =>
+        // Not as an account switched to meanwhile
+        accountGeneration === started ? fetchThread(thread) : Effect.void
+      ).pipe(
         Effect.catchTags({
           RunelinkNotFoundError: () =>
             Effect.sync(() => {
