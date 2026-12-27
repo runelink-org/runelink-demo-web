@@ -1,9 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resourceKey } from "@runelink/sdk";
 import type { Document, ServerChannel } from "@runelink/sdk";
-import { ArrowLeft, Ellipsis, FileText, Pencil, Settings } from "lucide-react";
+import {
+  ArrowLeft,
+  Ellipsis,
+  FileText,
+  Pencil,
+  Settings,
+  TriangleAlert,
+} from "lucide-react";
 import { useState } from "react";
 import { HeaderTitleButton } from "@/components/HeaderTitleButton";
+import { LatestDocument } from "@/components/documents/LatestDocument";
 import { MessageText } from "@/components/messages/MessageText";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { Button } from "@/components/ui/button";
@@ -31,7 +39,7 @@ function saveFailureMessage(failure: RequestFailure): string {
   if (failure._tag !== "RunelinkConflictError") {
     return requestFailureMessage(failure);
   }
-  return "Someone changed this document since you started editing. Copy your text, then cancel to see the latest version.";
+  return "Couldn't save, since someone changed this document. Try again.";
 }
 
 /** The text of a document channel, which the server's admins can edit. */
@@ -51,30 +59,41 @@ export function DocumentPane({
     documentsAtom,
     (documents) => documents[resourceKey(channel)] ?? null
   );
-  // Since the pane opened. Before that, edits could start from an old copy.
-  const [isFetched, setIsFetched] = useState(false);
   // The version being edited, which saving replaces, and its new text
   const [edited, setEdited] = useState<Document | null>(null);
   const [draft, setDraft] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isComparing, setIsComparing] = useState(false);
   const channelRef = { host: channel.host, id: channel.id };
   // The channel changes along with its document
   const loadError = useLoadWhileConnected(
-    () =>
-      fetchDocument(channelRef).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            setIsFetched(true);
-          })
-        )
-      ),
+    () => fetchDocument(channelRef),
     channel.updated_at
   );
 
-  function stopEditing() {
-    setEdited(null);
+  // Someone else saved a new version since this one was opened for editing
+  const isOutdated =
+    edited !== null &&
+    document !== null &&
+    !isSaving &&
+    document.updated_at !== edited.updated_at;
+  const hasConflict =
+    isOutdated &&
+    document.body !== edited.body &&
+    draft !== edited.body &&
+    draft !== document.body;
+  // Move on to the new version unless its text and the draft both changed
+  if (isOutdated && !hasConflict) {
+    setEdited(document);
+    if (draft === edited.body) setDraft(document.body);
+  }
+
+  function startEditing(version: Document, body = version.body) {
+    setEdited(version);
+    setDraft(body);
     setSaveError(null);
+    setIsComparing(false);
   }
 
   async function save(original: Document) {
@@ -87,7 +106,7 @@ export function DocumentPane({
       }).pipe(
         Effect.match({
           onSuccess: () => {
-            if (isMounted()) stopEditing();
+            if (isMounted()) setEdited(null);
           },
           onFailure: (failure) => {
             if (isMounted()) setSaveError(saveFailureMessage(failure));
@@ -99,22 +118,78 @@ export function DocumentPane({
     });
   }
 
+  function renderConflict() {
+    if (!hasConflict) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 py-1.5 pr-1.5 pl-3 text-sm">
+        <TriangleAlert className="size-4 shrink-0 text-amber-500" />
+        <p role="alert" className="min-w-40 flex-1">
+          Someone changed this document
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setIsComparing(!isComparing);
+            }}
+          >
+            {isComparing ? "Hide Latest" : "Compare"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              startEditing(document);
+            }}
+          >
+            Use Latest
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              startEditing(document, draft);
+            }}
+          >
+            Keep Mine
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   function renderBody() {
     if (edited !== null) {
+      const showsLatest = hasConflict && isComparing;
       return (
         <>
-          <Textarea
-            aria-label={channel.title}
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-            }}
-            disabled={isSaving}
-            autoFocus
-            spellCheck={false}
-            className="min-h-0 flex-1 resize-none field-sizing-fixed font-mono leading-5 md:text-[13px]"
-          />
-          {saveError === null ? null : (
+          {renderConflict()}
+          <div className="flex min-h-40 flex-1 flex-col gap-3 @xl:flex-row">
+            {showsLatest ? (
+              <LatestDocument original={edited.body} latest={document.body} />
+            ) : null}
+            <div className="flex min-h-40 flex-1 flex-col gap-1.5">
+              {showsLatest ? (
+                <p className="text-sm font-medium">Yours</p>
+              ) : null}
+              <Textarea
+                aria-label={channel.title}
+                value={draft}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                }}
+                disabled={isSaving}
+                autoFocus
+                spellCheck={false}
+                className="min-h-0 flex-1 resize-none field-sizing-fixed font-mono leading-5 md:text-[13px]"
+              />
+            </div>
+          </div>
+          {saveError === null || hasConflict ? null : (
             <p role="alert" className="text-sm text-destructive">
               {saveError}
             </p>
@@ -152,14 +227,16 @@ export function DocumentPane({
             size="sm"
             variant="ghost"
             disabled={isSaving}
-            onClick={stopEditing}
+            onClick={() => {
+              setEdited(null);
+            }}
           >
             Cancel
           </Button>
           <Button
             type="button"
             size="sm"
-            disabled={isSaving}
+            disabled={isSaving || hasConflict}
             onClick={() => {
               void save(edited);
             }}
@@ -175,10 +252,9 @@ export function DocumentPane({
         <Button
           type="button"
           size="sm"
-          disabled={document === null || !isFetched}
+          disabled={document === null}
           onClick={() => {
-            setEdited(document);
-            setDraft(document?.body ?? "");
+            if (document !== null) startEditing(document);
           }}
         >
           <Pencil className="size-4" />
@@ -245,7 +321,7 @@ export function DocumentPane({
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background px-4 py-4 sm:px-6">
-        <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3">
+        <div className="@container mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3">
           {loadError === null || edited !== null ? null : (
             <div className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
               {loadError}
