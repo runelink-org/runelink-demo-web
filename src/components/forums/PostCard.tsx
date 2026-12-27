@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { threadTitle } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import { CircleDot, CircleSlash, MessageSquare } from "lucide-react";
@@ -8,6 +9,7 @@ import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import { threadRoute } from "@/lib/conversation";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 import { markdownText } from "@/lib/markdown";
 import { creatorMatch } from "@/lib/post-list-store";
 import type { PostListQuery } from "@/lib/post-list-store";
@@ -60,6 +62,7 @@ export function PostCard({
   onOpenRoute: (route: AppRoute) => void;
   onDelete: (thread: ServerThread) => void;
 }) {
+  const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
   const route = threadRoute(thread);
   const title = threadTitle(thread);
@@ -126,7 +129,7 @@ export function PostCard({
               ? "1 reply"
               : `${thread.message_count} replies`}
           </span>
-          <span>Active {formatTimestamp(activeAt)}</span>
+          <span>Active {formatTimestamp(activeAt, hourCycle)}</span>
         </div>
         {thread.creator === null || match === null ? null : (
           <p className="mt-0.5 text-xs break-all text-muted-foreground">

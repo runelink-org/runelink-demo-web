@@ -18,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { appDomain } from "@/lib/app-authorization";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
+import type { HourCycle } from "@/lib/hour-cycle";
 import {
   createLinkedAccount,
   createPassword,
@@ -49,6 +51,7 @@ export function LoginSections() {
   const isMounted = useIsMounted();
   const error = useLoadWhileConnected(loadLogins, useReturnCount());
   const loaded = useAtomValue(loginsAtom, (state) => state.loaded);
+  const hourCycle = useAtomValue(hourCycleAtom);
   const [dialog, setDialog] = useState<LoginDialog | null>(null);
   const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(
     null
@@ -96,7 +99,7 @@ export function LoginSections() {
         : "Password";
     return session.current
       ? method
-      : `${method} · Logged in ${formatTimestamp(session.created_at)} · Last used ${formatTimestamp(session.last_used_at)}`;
+      : `${method} · Logged in ${formatTimestamp(session.created_at, hourCycle)} · Last used ${formatTimestamp(session.last_used_at, hourCycle)}`;
   }
 
   return (
@@ -117,7 +120,10 @@ export function LoginSections() {
         empty={password === undefined ? "This account has no password." : null}
       >
         {password === undefined ? null : (
-          <SettingsRow title="Password" detail={loginDetail(password)}>
+          <SettingsRow
+            title="Password"
+            detail={loginDetail(password, hourCycle)}
+          >
             {/* The manager can still log in without it */}
             {manager === undefined ? null : (
               <OutlineButton
@@ -181,7 +187,7 @@ export function LoginSections() {
           <SettingsRow
             key={login.id}
             title={login.name ?? "Unnamed token"}
-            detail={loginDetail(login)}
+            detail={loginDetail(login, hourCycle)}
           >
             <OutlineButton
               onClick={() => {
@@ -202,7 +208,7 @@ export function LoginSections() {
           <SettingsRow
             key={login.id}
             title={login.name ?? "Unnamed app"}
-            detail={`${appDomain(login.client_id ?? "")} · ${loginDetail(login)}`}
+            detail={`${appDomain(login.client_id ?? "")} · ${loginDetail(login, hourCycle)}`}
           >
             <OutlineButton
               onClick={() => {
@@ -227,7 +233,7 @@ export function LoginSections() {
             detail={sessionDetail(session)}
           >
             <OutlineButton
-              aria-label={`Log Out ${session.name ?? "Unnamed client"}, logged in ${formatTimestamp(session.created_at)}`}
+              aria-label={`Log Out ${session.name ?? "Unnamed client"}, logged in ${formatTimestamp(session.created_at, hourCycle)}`}
               onClick={() => {
                 if (session.current) {
                   setDialog({ kind: "log-out" });
@@ -313,14 +319,14 @@ export function LoginSections() {
   );
 }
 
-function loginDetail(login: Login): string {
+function loginDetail(login: Login, hourCycle: HourCycle): string {
   const lastUsed =
     login.last_used_at === null
       ? "Never used"
-      : `Last used ${formatTimestamp(login.last_used_at)}`;
+      : `Last used ${formatTimestamp(login.last_used_at, hourCycle)}`;
   return login.expires_at === null
     ? lastUsed
-    : `${lastUsed} · Expires ${formatTimestamp(login.expires_at)}`;
+    : `${lastUsed} · Expires ${formatTimestamp(login.expires_at, hourCycle)}`;
 }
 
 function deleteLoginText(login: Login, isCurrent: boolean) {

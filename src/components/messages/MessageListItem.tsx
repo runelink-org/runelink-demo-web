@@ -42,6 +42,8 @@ type MessageListItemProps = {
   leadingMessageOffset: boolean;
   compactTimestamp: string;
   fullTimestamp: string;
+  // Null if it was never edited
+  editedTimestamp: string | null;
   canDeleteMessage: boolean;
   canModerateMembers: boolean;
   editing: ActiveMessage | null;
@@ -129,6 +131,7 @@ function MessageListItemContent({
   leadingMessageOffset,
   compactTimestamp,
   fullTimestamp,
+  editedTimestamp,
   canDeleteMessage,
   canModerateMembers,
   editing,
@@ -339,14 +342,14 @@ function MessageListItemContent({
                 }`}
               >
                 <MessageText body={message.body} />
-                {message.edited_at != null && message.edited_at !== "" ? (
+                {editedTimestamp === null ? null : (
                   <span
                     className="ml-2 text-xs text-muted-foreground"
-                    title={`Edited ${new Date(message.edited_at).toLocaleString()}`}
+                    title={`Edited ${editedTimestamp}`}
                   >
                     (edited)
                   </span>
-                ) : null}
+                )}
               </div>
             )}
             {channel ? (

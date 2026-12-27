@@ -10,6 +10,7 @@ import { TextInputDialog } from "@/components/TextInputDialog";
 import { Button } from "@/components/ui/button";
 import { enteredHost, enteredUserRef } from "@/lib/account-storage";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import {
@@ -44,6 +45,7 @@ export function ServerBansSection({ serverRef }: { serverRef: ServerRef }) {
     serverAccessAtom,
     (state) => state.bansByServerKey[resourceKey(serverRef)]
   );
+  const hourCycle = useAtomValue(hourCycleAtom);
   const [isBanning, setIsBanning] = useState(false);
 
   function handleUnban(target: ServerBanTarget) {
@@ -80,7 +82,7 @@ export function ServerBansSection({ serverRef }: { serverRef: ServerRef }) {
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
                     By {userRefKey(ban.creator)},{" "}
-                    {formatTimestamp(ban.created_at)}
+                    {formatTimestamp(ban.created_at, hourCycle)}
                   </p>
                 </div>
                 <Button

@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Atom from "effect/reactivity/Atom";
 import { restoreTextareaSelection } from "@/lib/textarea-selection";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { formatMessagePreview } from "@/lib/message-preview";
@@ -64,6 +65,7 @@ import {
   conversationTitle,
 } from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 import { useAtomValue } from "@effect/atom-react";
 import {
   EMPTY_COMPOSER,
@@ -232,19 +234,36 @@ function loadStoredMembersPaneWidth(): number {
 
 // Shared, as each message's timestamps are formatted on every render of the
 // list, and creating a format is slow
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  hour: "numeric",
-  minute: "2-digit",
-});
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
-  month: "numeric",
-  day: "numeric",
-  year: "2-digit",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const messageFormatsAtom = Atom.map(hourCycleAtom, (hourCycle) => ({
+  time: new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle,
+  }),
+  dateTime: new Intl.DateTimeFormat(undefined, {
+    month: "numeric",
+    day: "numeric",
+    year: "2-digit",
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle,
+  }),
+  edited: new Intl.DateTimeFormat(undefined, {
+    month: "numeric",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle,
+  }),
+}));
+type MessageFormats = Atom.Type<typeof messageFormatsAtom>;
 
-function formatMessageTimestamp(timestamp: string): string {
+function formatMessageTimestamp(
+  timestamp: string,
+  formats: MessageFormats
+): string {
   const value = new Date(timestamp);
   const now = new Date();
   const startOfToday = new Date(
@@ -261,7 +280,7 @@ function formatMessageTimestamp(timestamp: string): string {
     (startOfToday.getTime() - startOfTargetDay.getTime()) / 86_400_000
   );
 
-  const timeLabel = timeFormat.format(value);
+  const timeLabel = formats.time.format(value);
 
   if (dayDifference === 0) {
     return timeLabel;
@@ -271,11 +290,7 @@ function formatMessageTimestamp(timestamp: string): string {
     return `Yesterday at ${timeLabel}`;
   }
 
-  return dateTimeFormat.format(value);
-}
-
-function formatCompactTimestamp(value: string): string {
-  return timeFormat.format(new Date(value));
+  return formats.dateTime.format(value);
 }
 
 const COMPACT_MESSAGE_WINDOW_MS = 5 * 60 * 1000;
@@ -619,6 +634,7 @@ function MessageList({
   // Messages that started threads, which head a group of their own, so that
   // their thread's line comes from their author
   const threads = useAtomValue(threadsAtom);
+  const messageFormats = useAtomValue(messageFormatsAtom);
   const starterIds = useMemo(
     () =>
       new Set(
@@ -654,8 +670,12 @@ function MessageList({
   };
   const messageProps = (message: ActiveMessage) => ({
     message,
-    compactTimestamp: formatCompactTimestamp(message.created_at),
-    fullTimestamp: formatMessageTimestamp(message.created_at),
+    compactTimestamp: messageFormats.time.format(new Date(message.created_at)),
+    fullTimestamp: formatMessageTimestamp(message.created_at, messageFormats),
+    editedTimestamp:
+      message.edited_at === null
+        ? null
+        : messageFormats.edited.format(new Date(message.edited_at)),
     canDeleteMessage:
       canModerateMessages ||
       (Boolean(activeAccount) &&

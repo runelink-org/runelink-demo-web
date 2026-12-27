@@ -40,6 +40,7 @@ import { usersAtom } from "@/lib/users-store";
 import * as Effect from "effect/Effect";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 
 type ServerSettingsPageProps = {
   server: ServerWithChannels | null;
@@ -106,6 +107,7 @@ function ServerSettingsContent({
       mountedRef.current = false;
     };
   }, []);
+  const hourCycle = useAtomValue(hourCycleAtom);
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
@@ -405,7 +407,7 @@ function ServerSettingsContent({
                       </p>
                     </div>
                     <div className="min-w-0 text-sm text-foreground">
-                      {formatTimestamp(server.server.created_at)}
+                      {formatTimestamp(server.server.created_at, hourCycle)}
                     </div>
                   </div>
                 </div>

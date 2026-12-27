@@ -24,6 +24,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { inviteLink } from "@/lib/app-route";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatTimestamp } from "@/lib/format-timestamp";
+import { hourCycleAtom } from "@/lib/hour-cycle";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import {
   isExpiredInvite,
@@ -94,6 +95,7 @@ function PrivateInvites({ server }: { server: Server }) {
     serverAccessAtom,
     (state) => state.invitesByServerKey[resourceKey(server)]
   );
+  const hourCycle = useAtomValue(hourCycleAtom);
   const [view, setView] = useState<"active" | "expired">("active");
   const isExpiredView = view === "expired";
   const shown = loaded?.invites.filter(
@@ -135,7 +137,7 @@ function PrivateInvites({ server }: { server: Server }) {
                 <TableCell className="whitespace-nowrap">
                   {invite.expires_at === null
                     ? "Never"
-                    : formatTimestamp(invite.expires_at)}
+                    : formatTimestamp(invite.expires_at, hourCycle)}
                 </TableCell>
                 <TableCell>{userRefKey(invite.creator)}</TableCell>
                 <TableCell className="w-0 pr-3">
