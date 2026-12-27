@@ -40,6 +40,7 @@ import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { confirmLeaving } from "@/lib/use-app-navigation";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
+import { tryGetItem, trySetItem } from "@/lib/account-storage";
 import { readPositionsAtom } from "@/lib/read-positions-store";
 import { threadsAtom } from "@/lib/thread-state";
 import { sameResource } from "@/lib/runelink-store-utils";
@@ -119,11 +120,7 @@ function clampChannelPanelWidth(value: number): number {
 }
 
 function loadStoredChannelPanelWidth(): number {
-  if (typeof window === "undefined") {
-    return DEFAULT_CHANNEL_PANEL_WIDTH;
-  }
-
-  const storedWidth = window.localStorage.getItem(CHANNEL_PANEL_WIDTH_KEY);
+  const storedWidth = tryGetItem(CHANNEL_PANEL_WIDTH_KEY);
   if (storedWidth == null || storedWidth === "") {
     return DEFAULT_CHANNEL_PANEL_WIDTH;
   }
@@ -257,14 +254,7 @@ export function Sidebar({
     : undefined;
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    window.localStorage.setItem(
-      CHANNEL_PANEL_WIDTH_KEY,
-      String(channelPanelWidth)
-    );
+    trySetItem(CHANNEL_PANEL_WIDTH_KEY, String(channelPanelWidth));
   }, [channelPanelWidth]);
 
   useEffect(

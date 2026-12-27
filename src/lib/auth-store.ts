@@ -1,10 +1,12 @@
 import { omitRecordKey } from "./record";
 import type { TokenResponse, UserRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type * as Scope from "effect/Scope";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import {
+  APP_CONFIG_STORAGE_KEY,
   AUTH_CACHE_STORAGE_KEY,
   accountStorageKey,
   hasAccount,
@@ -28,32 +30,89 @@ type AuthState = {
   authError: string | null;
 };
 
+// A value that tabs share in local storage. Each change starts from the stored
+// value, which other tabs may have changed. Changes that can't be saved, such as
+// when storage is full, still apply to this tab, and are saved with the value's
+// next change, even over what other tabs changed meanwhile.
+function sharedValue<T>(load: () => T, save: (value: T) => void, empty: T) {
+  const tryLoad = Option.liftThrowable(load);
+  let current = empty;
+  let unsaved: readonly ((value: T) => T)[] = [];
+
+  function read(): T {
+    const stored = tryLoad();
+    // Keeps the current value if storage is blocked
+    if (Option.isSome(stored)) {
+      current = stored.value;
+      for (const apply of unsaved) current = apply(current);
+    }
+    return current;
+  }
+
+  function change(apply: (value: T) => T): T {
+    current = apply(read());
+    const saved = Result.try(() => {
+      save(current);
+    });
+    if (Result.isSuccess(saved)) {
+      unsaved = [];
+    } else {
+      unsaved = [...unsaved, apply];
+      reportRunelinkFailure(
+        "warn",
+        "Failed to save a change to the accounts",
+        saved.failure
+      );
+    }
+    return current;
+  }
+
+  return { read, change };
+}
+
+const sharedConfig = sharedValue<BrowserAppConfig>(
+  loadBrowserAppConfig,
+  saveBrowserAppConfig,
+  { active_account: null, accounts: [] }
+);
+const sharedAuthCache = sharedValue<BrowserAuthCache>(
+  loadBrowserAuthCache,
+  saveBrowserAuthCache,
+  { accounts: {} }
+);
+
 export const authAtom = stateAtom<AuthState>({
-  config: loadBrowserAppConfig(),
-  authCache: loadBrowserAuthCache(),
+  config: sharedConfig.read(),
+  authCache: sharedAuthCache.read(),
   authError: null,
 });
 
-function persistState(
-  config: BrowserAppConfig,
-  authCache: BrowserAuthCache
-): void {
-  saveBrowserAppConfig(config);
-  saveBrowserAuthCache(authCache);
+// Each tab has its own active account, and lists it even if another tab
+// removed it.
+function tabConfig(
+  activeAccount: UserRef | null,
+  accounts: readonly UserRef[]
+): BrowserAppConfig {
+  return {
+    active_account: activeAccount,
+    accounts: activeAccount ? upsertAccount(accounts, activeAccount) : accounts,
+  };
 }
 
-function storeTokenState(
-  authCache: BrowserAuthCache,
-  userRef: UserRef,
-  auth: StoredAccountAuth
-): BrowserAuthCache {
-  return {
-    ...authCache,
-    accounts: {
-      ...authCache.accounts,
-      [accountStorageKey(userRef)]: auth,
-    },
-  };
+function changeAccounts(
+  change: (accounts: readonly UserRef[]) => readonly UserRef[],
+  activeAccount: UserRef | null
+): BrowserAppConfig {
+  const { accounts } = sharedConfig.change((stored) => {
+    const changed = change(stored.accounts);
+    // Another tab may have removed this tab's active account, which must not
+    // come back after a refresh.
+    const active = [activeAccount, stored.active_account].find(
+      (account) => account !== null && hasAccount(changed, account)
+    );
+    return { active_account: active ?? null, accounts: changed };
+  });
+  return tabConfig(activeAccount, accounts);
 }
 
 function clearTokenState(
@@ -66,35 +125,26 @@ function clearTokenState(
   };
 }
 
-function buildStoredAuth(
-  previousAuth: StoredAccountAuth | undefined,
-  tokenResponse: TokenResponse,
-  clientId: string
-): StoredAccountAuth {
-  const nowInSeconds = Math.floor(Date.now() / 1000);
-  return {
-    refresh_token: tokenResponse.refresh_token,
-    access_token: tokenResponse.access_token,
-    expires_at: nowInSeconds + tokenResponse.expires_in,
-    client_id: clientId,
-    scope: tokenResponse.scope || previousAuth?.scope,
-  };
-}
-
-// Starts from the stored tokens, which other tabs may have replaced since this
-// tab last heard about it. Clearing tokens does the same.
-function storeLatestToken(
+function storeToken(
   userRef: UserRef,
   tokenResponse: TokenResponse,
   clientId: string
 ): BrowserAuthCache {
-  const authCache = loadBrowserAuthCache();
-  const previousAuth = authCache.accounts[accountStorageKey(userRef)];
-  return storeTokenState(
-    authCache,
-    userRef,
-    buildStoredAuth(previousAuth, tokenResponse, clientId)
-  );
+  const key = accountStorageKey(userRef);
+  const nowInSeconds = Math.floor(Date.now() / 1000);
+  const auth: StoredAccountAuth = {
+    refresh_token: tokenResponse.refresh_token,
+    access_token: tokenResponse.access_token,
+    expires_at: nowInSeconds + tokenResponse.expires_in,
+    client_id: clientId,
+  };
+  return sharedAuthCache.change((authCache) => {
+    const scope = tokenResponse.scope || authCache.accounts[key]?.scope;
+    return {
+      ...authCache,
+      accounts: { ...authCache.accounts, [key]: { ...auth, scope } },
+    };
+  });
 }
 
 export function persistAuthenticatedAccount(
@@ -102,16 +152,12 @@ export function persistAuthenticatedAccount(
   tokenResponse: TokenResponse,
   clientId: string
 ): void {
-  const nextConfig = {
-    active_account: userRef,
-    accounts: upsertAccount(getState(authAtom).config.accounts, userRef),
-  };
-  const nextAuthCache = storeLatestToken(userRef, tokenResponse, clientId);
-
-  persistState(nextConfig, nextAuthCache);
   setState(authAtom, {
-    config: nextConfig,
-    authCache: nextAuthCache,
+    config: changeAccounts(
+      (accounts) => upsertAccount(accounts, userRef),
+      userRef
+    ),
+    authCache: storeToken(userRef, tokenResponse, clientId),
     authError: null,
   });
 }
@@ -156,24 +202,11 @@ export function storeHasLoginMethod(
   userRef: UserRef,
   hasLoginMethod: boolean
 ): void {
-  const stored = loadBrowserAuthCache();
-  const hadLoginMethod = !stored.without_login_method?.includes(
-    accountStorageKey(userRef)
-  );
-  const authCache = withLoginMethod(stored, userRef, hasLoginMethod);
-  // Such as when storage is full. It still applies to this tab.
-  const saved = Result.try(() => {
-    if (hadLoginMethod !== hasLoginMethod) saveBrowserAuthCache(authCache);
+  setState(authAtom, {
+    authCache: sharedAuthCache.change((authCache) =>
+      withLoginMethod(authCache, userRef, hasLoginMethod)
+    ),
   });
-  if (Result.isFailure(saved)) {
-    reportRunelinkFailure(
-      "warn",
-      "Failed to save whether the account has a login method",
-      saved.failure
-    );
-  }
-  // Even if nothing was saved, since an earlier change may not have been
-  setState(authAtom, { authCache });
 }
 
 export function getActiveAccount(state: AuthState): UserRef | null {
@@ -191,19 +224,14 @@ export function getActiveAccountAuth(
 }
 
 export function selectAccount(userRef: UserRef): void {
-  setState(authAtom, (state) => {
-    const nextConfig = {
-      active_account: userRef,
-      accounts: upsertAccount(state.config.accounts, userRef),
-    };
-
-    saveBrowserAppConfig(nextConfig);
-
-    return {
-      config: nextConfig,
-      authError: null,
-    };
-  });
+  // Adds an unlisted account, such as a linked one with saved tokens, but not a
+  // listed one, which another tab may have removed
+  const isListed = isSavedAccount(userRef);
+  const config = changeAccounts(
+    (accounts) => (isListed ? accounts : upsertAccount(accounts, userRef)),
+    userRef
+  );
+  setState(authAtom, { config, authError: null });
 }
 
 export function setAuthError(authError: string | null): void {
@@ -221,35 +249,24 @@ export function removeAccount(
   userRef: UserRef,
   { selectNext = true }: { selectNext?: boolean } = {}
 ): boolean {
-  const state = getState(authAtom);
-  const accounts = state.config.accounts.filter(
-    (account) => !sameUserRef(account, userRef)
-  );
-  if (accounts.length === state.config.accounts.length) {
-    return false;
-  }
+  if (!isSavedAccount(userRef)) return false;
 
-  const nextAuthCache = withLoginMethod(
-    clearTokenState(loadBrowserAuthCache(), userRef),
-    userRef,
-    true
+  const authCache = sharedAuthCache.change((stored) =>
+    withLoginMethod(clearTokenState(stored, userRef), userRef, true)
   );
-  let activeAccount = state.config.active_account;
+  let activeAccount = getState(authAtom).config.active_account;
   if (sameUserRef(activeAccount, userRef)) {
-    const [next = null] = getListedAccounts({
-      config: { active_account: null, accounts },
-      authCache: nextAuthCache,
-    });
-    activeAccount = selectNext ? next : null;
+    const next = getListedAccounts({
+      config: { ...sharedConfig.read(), active_account: null },
+      authCache,
+    }).find((account) => !sameUserRef(account, userRef));
+    activeAccount = selectNext ? (next ?? null) : null;
   }
-  const nextConfig = { active_account: activeAccount, accounts };
-
-  persistState(nextConfig, nextAuthCache);
-  setState(authAtom, {
-    config: nextConfig,
-    authCache: nextAuthCache,
-    authError: null,
-  });
+  const config = changeAccounts(
+    (accounts) => accounts.filter((account) => !sameUserRef(account, userRef)),
+    activeAccount
+  );
+  setState(authAtom, { config, authCache, authError: null });
   return true;
 }
 
@@ -259,32 +276,41 @@ export function storeAccountToken(
   clientId: string
 ): void {
   // Refreshes only replace tokens, so the account config is left alone.
-  const nextAuthCache = storeLatestToken(userRef, tokenResponse, clientId);
-  saveBrowserAuthCache(nextAuthCache);
-  setState(authAtom, { authCache: nextAuthCache, authError: null });
+  setState(authAtom, {
+    authCache: storeToken(userRef, tokenResponse, clientId),
+    authError: null,
+  });
 }
 
 export function clearAccountAuth(userRef: UserRef, errorMessage?: string) {
-  const nextAuthCache = clearTokenState(loadBrowserAuthCache(), userRef);
-  saveBrowserAuthCache(nextAuthCache);
   setState(authAtom, {
-    authCache: nextAuthCache,
+    authCache: sharedAuthCache.change((authCache) =>
+      clearTokenState(authCache, userRef)
+    ),
     authError: errorMessage ?? null,
   });
 }
 
 function syncStoredAuth(): void {
-  setState(authAtom, { authCache: loadBrowserAuthCache() });
+  setState(authAtom, ({ config }) => ({
+    config: tabConfig(config.active_account, sharedConfig.read().accounts),
+    authCache: sharedAuthCache.read(),
+  }));
 }
 
 // Tabs share the stored tokens, and a refresh in one tab replaces the refresh
 // token, so other tabs follow the stored tokens instead of keeping a replaced
-// one. Storage events only fire in the tabs that did not make the change.
+// one. They follow the stored accounts too, so they don't offer removed ones.
+// Storage events only fire in the tabs that did not make the change.
 export const followStoredAuth: Effect.Effect<void, never, Scope.Scope> =
   Effect.acquireRelease(
     Effect.sync(() => {
       function handleStorage(event: StorageEvent) {
-        if (event.key === AUTH_CACHE_STORAGE_KEY || event.key === null) {
+        if (
+          event.key === APP_CONFIG_STORAGE_KEY ||
+          event.key === AUTH_CACHE_STORAGE_KEY ||
+          event.key === null
+        ) {
           syncStoredAuth();
         }
       }

@@ -8,7 +8,6 @@ import type {
 import * as Effect from "effect/Effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import { CreateApiTokenDialog } from "@/components/account-settings/CreateApiTokenDialog";
 import { CreatedApiTokenDialog } from "@/components/account-settings/CreatedApiTokenDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -65,12 +64,6 @@ export function LoginSections() {
     runOrToast(
       "Couldn't log in",
       logInLinkedAccount(userRef).pipe(
-        Effect.catchTags({
-          SessionStorageError: (failure) =>
-            Effect.sync(() => {
-              toast.error("Couldn't log in", { description: failure.message });
-            }),
-        }),
         Effect.ensuring(
           Effect.sync(() => {
             if (isMounted()) setIsLoggingIn(false);
