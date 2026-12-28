@@ -61,6 +61,8 @@ type SidebarProps = {
   isSelectedServerHydrating: boolean;
   activeHost: Host | null;
   accountRailOnly?: boolean;
+  // Leaves only the rail
+  isPanelHidden: boolean;
   isDmsSelected: boolean;
   // Shown in place of the selected server's channels while DMs are selected
   dmsPanel: ReactNode;
@@ -142,6 +144,7 @@ export function Sidebar({
   isSelectedServerHydrating,
   activeHost,
   accountRailOnly = false,
+  isPanelHidden,
   isDmsSelected,
   dmsPanel,
   dmsHref,
@@ -502,7 +505,7 @@ export function Sidebar({
         />
       </div>
 
-      {accountRailOnly ? null : (
+      {isPanelHidden ? null : (
         <div
           className="flex min-w-0 flex-1 flex-col bg-sidebar sm:flex-none"
           style={{ width: `${channelPanelWidth}px` }}
@@ -612,7 +615,7 @@ export function Sidebar({
         </div>
       )}
 
-      {accountRailOnly ? null : (
+      {isPanelHidden ? null : (
         <button
           type="button"
           className="group relative hidden w-3 shrink-0 cursor-col-resize items-stretch justify-center bg-sidebar/40 transition hover:bg-sidebar-accent/60 sm:flex"

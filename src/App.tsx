@@ -231,11 +231,12 @@ export function App() {
   const isAccountSettingsOpen = route.screen === "account-settings";
   // The account's settings aren't of a server either
   const isDmView = isDmRoute(route) || isAccountSettingsOpen;
+  // A join link's server is only in the rail once the user is in it
+  const openServerRef =
+    route.screen === "join" ? route.serverRef : selectedServerRef;
   // Servers aren't selected while DMs are
   const selectedServerKey =
-    isDmView || selectedServerRef == null
-      ? null
-      : resourceKey(selectedServerRef);
+    isDmView || openServerRef == null ? null : resourceKey(openServerRef);
   const selectedChannelIdByServerKey = useAtomValue(
     navigationAtom,
     (state) => state.selectedChannelIdByServerKey
@@ -1086,6 +1087,27 @@ export function App() {
     openDmMembership,
   ]);
 
+  const openJoinedServer = useCallback(
+    ({ serverRef, next }: Extract<AppRoute, { screen: "join" }>) => {
+      navigate(
+        next ?? getContentRoute(serverRef, selectedChannelId),
+        "replace"
+      );
+    },
+    [navigate, selectedChannelId]
+  );
+
+  // A join link to a server the user is in opens it, once its channels load
+  useEffect(() => {
+    if (
+      route.screen === "join" &&
+      selectedServer !== null &&
+      !isSelectedServerHydrating
+    ) {
+      openJoinedServer(route);
+    }
+  }, [isSelectedServerHydrating, openJoinedServer, route, selectedServer]);
+
   const connectedAccountKey = connectedAccount
     ? `${connectedAccount.name}@${connectedAccount.host}`
     : null;
@@ -1518,8 +1540,7 @@ export function App() {
             backOrReplace({ screen: "home" });
           }}
           onOpenServer={() => {
-            if (next === undefined) handleSelectServer(serverRef);
-            else navigate(next, "push");
+            openJoinedServer(route);
           }}
           onJoinServer={() => handleJoinServer(serverRef, inviteCode, next)}
         />
@@ -1787,6 +1808,7 @@ export function App() {
             isSelectedServerHydrating={isSelectedServerHydrating}
             activeHost={activeAccount?.host ?? null}
             accountRailOnly={shouldShowAuthScreen}
+            isPanelHidden={shouldShowAuthScreen || route.screen === "join"}
             isDmsSelected={isDmView}
             dmsPanel={
               <DmSidebarPanel
