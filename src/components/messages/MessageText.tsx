@@ -11,6 +11,7 @@ import { parseMarkdown } from "@/lib/markdown";
 import type { Block, Inline, ListItem } from "@/lib/markdown";
 import { OpenLinkContext } from "@/lib/open-link-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { cn } from "@/lib/utils";
 import { Fragment, createElement, memo, useContext, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { CodePiece } from "./highlight-worker";
@@ -22,14 +23,17 @@ const STYLES = {
   quote: "my-1 border-l-3 border-muted-foreground/35 pl-3",
   // Safari doesn't announce lists with a style of none
   list: "my-1 [li>&]:my-0 list-[''] pl-6",
-  // As tall as its marker, even with nothing else to show
-  listItem: "relative min-h-6",
-  // Out of flow, so they can share a line with a block that starts the item.
-  // Browsers highlight a space after them, which the padding makes room for.
-  listNumber: "absolute right-full pr-1 text-muted-foreground tabular-nums",
+  // As tall as its marker, even with nothing else to show. Only what is in it
+  // wraps, so a long word doesn't leave the marker on a line of its own.
+  listItem: "relative min-h-6 text-nowrap [&>:not(pre)]:text-wrap",
+  // In line with the item's text, so selecting from beside it starts with them,
+  // or out of flow to share a line with a block that starts the item. Browsers
+  // highlight a space after them, which the padding makes room for.
+  listMarker:
+    "absolute -ml-12 inline-block w-12 text-right align-top text-muted-foreground has-[+span]:static",
+  listNumber: "pr-1 tabular-nums",
   // As large as the browser's own
-  listBullet:
-    "absolute right-full pr-1.5 text-xl leading-6 text-muted-foreground",
+  listBullet: "pr-1.5 text-xl leading-6",
   codeBlock:
     "my-1.5 overflow-x-auto rounded-xl border border-border/70 bg-background/60 px-3 py-2 font-mono text-[13px] leading-5",
   code: "rounded-md box-decoration-clone bg-foreground/8 px-1 py-0.5 font-mono text-[13px] leading-none",
@@ -137,7 +141,10 @@ function renderListItem({ number, mark, children }: ListItem): ReactNode {
     >
       {/* Text, since browsers don't select their own markers */}
       <span
-        className={number === undefined ? STYLES.listBullet : STYLES.listNumber}
+        className={cn(
+          STYLES.listMarker,
+          number === undefined ? STYLES.listBullet : STYLES.listNumber
+        )}
         data-md-text={mark}
       >
         {number === undefined ? "•" : `${number}.`}
