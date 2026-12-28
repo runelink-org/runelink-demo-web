@@ -19,12 +19,17 @@ import { useHighlightedCode } from "./use-highlighted-code";
 // How each kind of Markdown looks. Rows have a muted background on hover, so
 // backgrounds here are see-through to stand out from it too.
 const STYLES = {
-  h1: "mt-3 mb-1 text-xl leading-7 font-semibold text-foreground",
-  h2: "mt-3 mb-1 text-lg leading-7 font-semibold text-foreground",
-  h3: "mt-2 mb-1 text-base leading-6 font-semibold text-foreground",
   quote: "my-1 border-l-3 border-muted-foreground/35 pl-3",
-  ul: "my-1 [li>&]:my-0 list-disc pl-6 marker:text-muted-foreground",
-  ol: "my-1 [li>&]:my-0 list-decimal pl-6 marker:text-muted-foreground",
+  // Safari doesn't announce lists with a style of none
+  list: "my-1 [li>&]:my-0 list-[''] pl-6",
+  // As tall as its marker, even with nothing else to show
+  listItem: "relative min-h-6",
+  // Out of flow, so they can share a line with a block that starts the item.
+  // Browsers highlight a space after them, which the padding makes room for.
+  listNumber: "absolute right-full pr-1 text-muted-foreground tabular-nums",
+  // As large as the browser's own
+  listBullet:
+    "absolute right-full pr-1.5 text-xl leading-6 text-muted-foreground",
   codeBlock:
     "my-1.5 overflow-x-auto rounded-xl border border-border/70 bg-background/60 px-3 py-2 font-mono text-[13px] leading-5",
   code: "rounded-md box-decoration-clone bg-foreground/8 px-1 py-0.5 font-mono text-[13px] leading-none",
@@ -39,6 +44,13 @@ const STYLES = {
   // Breaks anywhere, so a long URL doesn't leave a gap by starting a line
   link: "font-medium break-all underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
 };
+
+// Below the headings of the page
+const HEADINGS = [
+  ["h3", "mt-3 mb-1 text-xl leading-7 font-semibold text-foreground"],
+  ["h4", "mt-3 mb-1 text-lg leading-7 font-semibold text-foreground"],
+  ["h5", "mt-2 mb-1 text-base leading-6 font-semibold text-foreground"],
+] as const;
 
 const STYLE_TAGS = {
   strong: "strong",
@@ -55,7 +67,11 @@ export const MessageText = memo(MessageTextContent);
 
 function MessageTextContent({ body }: { body: string }) {
   // Editing a message hides its spoilers again
-  return <Fragment key={body}>{renderBlocks(parseMarkdown(body))}</Fragment>;
+  return (
+    <div key={body} data-md-body className="contents">
+      {renderBlocks(parseMarkdown(body))}
+    </div>
+  );
 }
 
 // An edited body mounts again, so its content needs no keys
@@ -72,79 +88,134 @@ function renderInlines(nodes: Inline[]): ReactNode {
 }
 
 function renderBlock(block: Block): ReactNode {
+  const { gap } = block;
   switch (block.type) {
     case "paragraph": {
-      return renderInlines(block.children);
+      return <span data-md-gap={gap}>{renderInlines(block.children)}</span>;
     }
     case "heading": {
-      const content = renderInlines(block.children);
-      // Below the headings of the page
-      if (block.level === 1) return <h3 className={STYLES.h1}>{content}</h3>;
-      if (block.level === 2) return <h4 className={STYLES.h2}>{content}</h4>;
-      return <h5 className={STYLES.h3}>{content}</h5>;
+      const [Tag, style] = HEADINGS[block.level - 1] ?? HEADINGS[2];
+      return (
+        <Tag className={style} data-md-gap={gap} data-md-before={block.mark}>
+          {renderInlines(block.children)}
+        </Tag>
+      );
     }
     case "code": {
-      return <CodeBlock code={block.text} language={block.language} />;
+      return <CodeBlock {...block} />;
     }
     case "quote": {
       return (
-        <blockquote className={STYLES.quote}>
+        <blockquote
+          className={STYLES.quote}
+          data-md-gap={gap}
+          data-md-before="> "
+          data-md-indent="> "
+        >
           {renderBlocks(block.children)}
         </blockquote>
       );
     }
     case "list": {
-      const items = withoutKeys(block.items.map(renderListItem));
-      return block.ordered ? (
-        <ol className={STYLES.ol}>{items}</ol>
-      ) : (
-        <ul className={STYLES.ul}>{items}</ul>
+      const Tag = block.ordered ? "ol" : "ul";
+      return (
+        <Tag className={STYLES.list} data-md-gap={gap}>
+          {withoutKeys(block.items.map(renderListItem))}
+        </Tag>
       );
     }
   }
 }
 
-function renderListItem({ number, children }: ListItem): ReactNode {
-  return <li value={number}>{renderBlocks(children)}</li>;
+function renderListItem({ number, mark, children }: ListItem): ReactNode {
+  return (
+    <li
+      value={number}
+      className={STYLES.listItem}
+      data-md-gap={0}
+      data-md-indent={" ".repeat(mark.length)}
+    >
+      {/* Text, since browsers don't select their own markers */}
+      <span
+        className={number === undefined ? STYLES.listBullet : STYLES.listNumber}
+        data-md-text={mark}
+      >
+        {number === undefined ? "•" : `${number}.`}
+      </span>
+      {renderBlocks(children)}
+    </li>
+  );
 }
 
 function renderInline(node: Inline): ReactNode {
   if (typeof node === "string") return node;
   switch (node.type) {
     case "code": {
-      return <code className={STYLES.code}>{node.text}</code>;
+      const { mark, text } = node;
+      // Separates its mark from backticks in the code
+      const space = /^`|`$/u.test(text) ? " " : "";
+      return (
+        <code
+          className={STYLES.code}
+          data-md-before={mark + space}
+          data-md-after={space + mark}
+        >
+          {text}
+        </code>
+      );
+    }
+    case "escape": {
+      return <span data-md-before={"\\"}>{node.text}</span>;
     }
     case "url": {
       return <MessageLink href={node.href}>{node.text}</MessageLink>;
     }
     case "link": {
+      const { href, children } = node;
       return (
-        <MessageLink href={node.href}>
-          {renderInlines(node.children)}
-        </MessageLink>
+        <span data-md-before="[" data-md-after={`](${href})`}>
+          <MessageLink href={href}>{renderInlines(children)}</MessageLink>
+        </span>
       );
     }
     case "spoiler": {
-      return <Spoiler>{renderInlines(node.children)}</Spoiler>;
+      const { mark, children } = node;
+      return (
+        <span data-md-before={mark} data-md-after={mark}>
+          <Spoiler>{renderInlines(children)}</Spoiler>
+        </span>
+      );
     }
     case "strong":
     case "emphasis":
     case "underline":
     case "strikethrough": {
-      const Tag = STYLE_TAGS[node.type];
+      const { type, mark, children } = node;
+      const Tag = STYLE_TAGS[type];
       return (
-        <Tag className={STYLES[node.type]}>{renderInlines(node.children)}</Tag>
+        <Tag
+          className={STYLES[type]}
+          data-md-before={mark}
+          data-md-after={mark}
+        >
+          {renderInlines(children)}
+        </Tag>
       );
     }
   }
 }
 
-function CodeBlock({ code, language }: { code: string; language: string }) {
-  const highlighted = useHighlightedCode(code, language);
+function CodeBlock({ text, language, gap }: Extract<Block, { type: "code" }>) {
+  const highlighted = useHighlightedCode(text, language);
   return (
-    <pre className={STYLES.codeBlock}>
+    <pre
+      className={STYLES.codeBlock}
+      data-md-gap={gap}
+      data-md-before={`\`\`\`${language}\n`}
+      data-md-after={"\n```"}
+    >
       <code>
-        {highlighted ? withoutKeys(highlighted.map(renderCodePiece)) : code}
+        {highlighted ? withoutKeys(highlighted.map(renderCodePiece)) : text}
       </code>
     </pre>
   );

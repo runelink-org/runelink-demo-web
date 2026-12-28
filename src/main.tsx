@@ -8,6 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { HostTransportDialog } from "@/components/HostTransportDialog";
 import { AppAtomRegistryProvider } from "@/lib/atom-registry";
 import { initializeHourCycle } from "@/lib/hour-cycle";
+import { copyMarkdown } from "@/lib/markdown-copy";
 import { initializeMessageSound } from "@/lib/message-sound";
 import { initializeThemeStore } from "@/lib/theme";
 import { trackVisualViewport } from "@/lib/visual-viewport";
@@ -16,6 +17,7 @@ initializeThemeStore();
 initializeHourCycle();
 initializeMessageSound();
 trackVisualViewport();
+document.addEventListener("copy", copyMarkdown);
 
 const root = document.querySelector("#root");
 if (root === null) throw new Error("Runelink requires a root element");

@@ -6,21 +6,31 @@ export type InlineStyle =
 
 export type Inline =
   | string
-  | { type: InlineStyle; children: Inline[] }
-  | { type: "code"; text: string }
+  | { type: InlineStyle; mark: string; children: Inline[] }
+  | { type: "code"; mark: string; text: string }
+  // A character after a backslash
+  | { type: "escape"; text: string }
   | { type: "url"; text: string; href: string }
   // A link whose text isn't its URL
   | { type: "link"; href: string; children: Inline[] };
 
-export type Block =
+type BlockContent =
   | { type: "paragraph"; children: Inline[] }
-  | { type: "heading"; level: number; children: Inline[] }
+  | { type: "heading"; level: number; mark: string; children: Inline[] }
   | { type: "code"; language: string; text: string }
   | { type: "quote"; children: Block[] }
   | { type: "list"; ordered: boolean; items: ListItem[] };
 
+/** A block, with how many blank lines are before it. */
+export type Block = BlockContent & { gap: number };
+
 /** An ordered list's items keep the numbers they were written with. */
-export type ListItem = { number: number | undefined; children: Block[] };
+export type ListItem = {
+  number: number | undefined;
+  /** What it starts with, such as `1. `. */
+  mark: string;
+  children: Block[];
+};
 
 // Bounds how deep quotes and lists nest. Inline styles can't nest in themselves.
 const MAX_DEPTH = 5;
@@ -55,12 +65,20 @@ const cache = new Map<string, Block[]>();
  * What isn't valid Markdown stays as text.
  */
 export function parseMarkdown(body: string): Block[] {
-  if (!canFormat(body)) return [{ type: "paragraph", children: [body] }];
+  if (!canFormat(body)) {
+    return [{ type: "paragraph", gap: 0, children: [body] }];
+  }
   const cached = cache.get(body);
   if (cached) return cached;
   const blocks: Block[] = MAYBE_MARKDOWN.test(body)
     ? parseBlocks(body.split(/\r?\n/u), 0)
-    : [{ type: "paragraph", children: splitMessageLinks(body).map(toInline) }];
+    : [
+        {
+          type: "paragraph",
+          gap: 0,
+          children: splitMessageLinks(body).map(toInline),
+        },
+      ];
   if (cache.size >= MAX_CACHED) cache.clear();
   cache.set(body, blocks);
   return blocks;
@@ -121,18 +139,24 @@ function parseBlocks(lines: string[], depth: number): Block[] {
     }
     if (start < end) {
       const children = parseInline(lines.slice(start, end).join("\n"));
-      blocks.push({ type: "paragraph", children });
+      blocks.push({ type: "paragraph", gap: start - textStart, children });
+      textStart = end;
     }
   }
 
-  function blockAt(at: number): { block: Block; end: number } | null {
+  function blockAt(at: number): { block: BlockContent; end: number } | null {
     const line = lines[at] ?? "";
     const heading = HEADING.exec(line);
     if (heading) {
       const [, marks = "", text = ""] = heading;
       const children = parseInline(text);
       return {
-        block: { type: "heading", level: marks.length, children },
+        block: {
+          type: "heading",
+          level: marks.length,
+          mark: line.slice(0, line.length - text.length),
+          children,
+        },
         end: at + 1,
       };
     }
@@ -171,14 +195,15 @@ function parseBlocks(lines: string[], depth: number): Block[] {
     return LIST_ITEM.test(line) ? listAt(at) : null;
   }
 
-  function listAt(at: number): { block: Block; end: number } {
+  function listAt(at: number): { block: BlockContent; end: number } {
     const items: ListItem[] = [];
     let end = at;
     const isOrdered = LIST_ITEM.exec(lines[at] ?? "")?.[3] !== undefined;
     for (;;) {
       const marker = LIST_ITEM.exec(lines[end] ?? "");
       if (!marker) break;
-      const [{ length: width }, { length: indent } = "", , number] = marker;
+      const [mark, { length: indent } = "", , number] = marker;
+      const { length: width } = mark;
       if (isOrdered !== (number !== undefined)) break;
       const content = [(lines[end] ?? "").slice(width)];
       end++;
@@ -194,6 +219,7 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       }
       items.push({
         number: number === undefined ? undefined : Number(number),
+        mark,
         children: parseBlocks(content, depth + 1),
       });
     }
@@ -204,7 +230,7 @@ function parseBlocks(lines: string[], depth: number): Block[] {
     const found = blockAt(index);
     if (found) {
       endText();
-      blocks.push(found.block);
+      blocks.push({ ...found.block, gap: index - textStart });
       index = found.end;
       textStart = index;
     } else {
@@ -300,7 +326,7 @@ function parseInline(text: string): Inline[] {
         break;
       }
       if (closing === undefined) openMark(mark);
-      else nodes.push({ type: style, children: close(mark) });
+      else nodes.push({ type: style, mark, children: close(mark) });
       rest = rest.slice(mark.length);
     }
   }
@@ -347,7 +373,7 @@ function parseInline(text: string): Inline[] {
         position = start - 1 + SHRUG.length;
         nodes.push(text.slice(start, position));
       } else {
-        nodes.push(mark.slice(1));
+        nodes.push({ type: "escape", text: mark.slice(1) });
       }
     } else if (mark.startsWith("`")) {
       if ((backticks.get(mark.length) ?? 0) > start) {
@@ -356,6 +382,7 @@ function parseInline(text: string): Inline[] {
         // Spaces separate backticks in the code from those around it
         nodes.push({
           type: "code",
+          mark,
           text: code.replace(/^ (`.*|.*`) $/su, "$1"),
         });
         position = end + mark.length;
