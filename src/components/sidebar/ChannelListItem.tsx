@@ -17,7 +17,7 @@ import {
   selectForumUnreadCount,
   selectUnreadCount,
 } from "@/lib/read-positions-store";
-import { useMessagePrefetch } from "@/lib/use-message-prefetch";
+import { useChannelPrefetch } from "@/lib/channel-prefetch";
 
 type ChannelListItemProps = {
   channel: ParentServerChannel | DocumentServerChannel;
@@ -42,7 +42,6 @@ function MessageChannelRow({
   channel,
   ...props
 }: ChannelListItemProps & { channel: ParentServerChannel }) {
-  const prefetchProps = useMessagePrefetch(channel);
   // A forum's unread count includes its posts', which aren't listed here
   const unreadCount = useAtomValue(readPositionsAtom, (state) =>
     channel.kind === "forum"
@@ -56,8 +55,6 @@ function MessageChannelRow({
       icon={channel.kind === "forum" ? MessagesSquare : Hash}
       unreadCount={unreadCount}
       readsWhenSelected={channel.kind === "text"}
-      // Forums open on their posts, not their messages
-      {...(channel.kind === "text" ? prefetchProps : {})}
     />
   );
 }
@@ -73,12 +70,14 @@ function ChannelRow({
   icon: LucideIcon;
   unreadCount: number;
   readsWhenSelected?: boolean;
-} & Partial<ReturnType<typeof useMessagePrefetch>>) {
+}) {
+  const prefetchProps = useChannelPrefetch(channel);
   // Cancel the long press as soon as the tree starts a drag at 5px.
   const contextMenu = useContextActionsMenu(5);
   return (
     <SidebarRow
       {...rowProps}
+      {...prefetchProps}
       menuTarget={contextMenu}
       label={channel.title}
       href={getAppRoutePath({

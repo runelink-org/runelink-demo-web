@@ -17,6 +17,7 @@ import {
   RunelinkBadRequestError,
   RunelinkProtocolError,
   resourceKey,
+  textChannelRefOf,
 } from "@runelink/sdk";
 import type {
   ActiveMessage,
@@ -115,7 +116,13 @@ function startPrefetch(
   route: AppRoute,
   cachedMessages?: Record<ResourceKey<TextChannelId>, readonly Message[]>
 ) {
-  return hints.startChannelNavigationPrefetch(account, route, cachedMessages);
+  const hinted = hints.hintedChannel(account, route);
+  return hinted?.kind === "text"
+    ? hints.startChannelNavigationPrefetch(
+        textChannelRefOf(hinted),
+        cachedMessages
+      )
+    : Effect.void;
 }
 
 afterAll(() => {
@@ -355,8 +362,8 @@ const hintedMessage = fixtures.activeMessage({
 function serverSnapshot(
   host: Host,
   channels: readonly (
-    | { id: string; kind: "text"; text_channel_id: string }
-    | { id: string; kind: "category" }
+    | { id: string; kind: "text" | "forum"; text_channel_id: string }
+    | { id: string; kind: "category" | "document" }
   )[]
 ) {
   const fields = {
@@ -383,10 +390,7 @@ function serverSnapshot(
 }
 function remember(
   host = peer,
-  channels: (
-    | { id: string; kind: "text"; text_channel_id: string }
-    | { id: string; kind: "category" }
-  )[] = [
+  channels: Parameters<typeof serverSnapshot>[1] = [
     { id: channelId, kind: "text", text_channel_id: textId },
     { id: otherChannelId, kind: "text", text_channel_id: otherTextId },
   ]
@@ -556,6 +560,27 @@ it.effect(
       reply(requests[0], []);
     }).pipe(Effect.provideService(sessionTag, session))
 );
+
+it("forums and documents are hinted by kind", () => {
+  remember(peer, [
+    { id: channelId, kind: "forum", text_channel_id: textId },
+    { id: otherChannelId, kind: "document" },
+  ]);
+  const ref = { host: peer, server_id: fixtures.serverId(serverId) };
+  assert.deepEqual(hints.hintedChannel(account, route), {
+    ...ref,
+    id: channelId,
+    kind: "forum",
+    text_channel_id: textId,
+  });
+  assert.deepEqual(
+    hints.hintedChannel(account, {
+      ...route,
+      channelId: fixtures.serverChannelId(otherChannelId),
+    }),
+    { ...ref, id: otherChannelId, kind: "document" }
+  );
+});
 
 it.effect(
   "blocked or malformed storage falls back without disrupting normal loading",

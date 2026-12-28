@@ -22,13 +22,20 @@ import { accountStorageKey } from "@/lib/account-storage";
 import type { AppRoute } from "@/lib/app-route";
 import { request } from "@/lib/runelink-session";
 
-// Hints are by account, then by server key. Earlier versions keyed servers by
-// ID alone, under a key without the version.
+// Hints are by account, then by server key. Ones that don't decode, such as
+// from earlier versions, are replaced.
 const STORAGE_KEY = "runelink.demo.channel-navigation-hints.v2";
-// Text channel IDs by server channel ID, both on the server's host
+const ChannelHintSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literals(["text", "forum"]),
+    text_channel_id: TextChannelIdSchema,
+  }),
+  Schema.Struct({ kind: Schema.Literal("document") }),
+]);
+// By server channel ID, on the server's host
 const ServerHintsSchema = Schema.Record(
   ServerChannelIdSchema,
-  TextChannelIdSchema
+  ChannelHintSchema
 );
 const HintsSchema = Schema.Record(
   Schema.String,
@@ -38,6 +45,7 @@ const decodeHints = Schema.decodeUnknownOption(
   Schema.fromJsonString(HintsSchema)
 );
 
+type ChannelHint = typeof ChannelHintSchema.Type;
 type Hints = Record<string, (typeof HintsSchema.Type)[string]>;
 
 const readStoredHints = Option.liftThrowable(() =>
@@ -55,7 +63,7 @@ function readHints(): Hints {
 }
 
 // Persist mappings, not content. Each fresh server snapshot replaces its hints,
-// including removal of channels that were deleted or are no longer text channels.
+// including removal of channels that were deleted.
 export function rememberChannelNavigationHints(
   account: UserRef,
   servers: Record<ResourceKey<ServerId>, ServerWithChannels>
@@ -67,9 +75,15 @@ export function rememberChannelNavigationHints(
   const next = { ...previous };
   for (const { server, channels } of Object.values(servers)) {
     next[resourceKey(server)] = Object.fromEntries(
-      channels.flatMap((channel) =>
-        channel.kind === "text" ? [[channel.id, channel.text_channel_id]] : []
-      )
+      channels.flatMap((channel) => {
+        if (channel.kind === "category") return [];
+        const { id, kind } = channel;
+        const hint: ChannelHint =
+          kind === "document"
+            ? { kind }
+            : { kind, text_channel_id: channel.text_channel_id };
+        return [[id, hint]];
+      })
     );
   }
   if (JSON.stringify(previous) === JSON.stringify(next)) return;
@@ -77,6 +91,26 @@ export function rememberChannelNavigationHints(
   // Storage is optional. Ordinary metadata-first loading still works.
   saveHints(hints);
 }
+
+/** What an earlier visit knew of the channel a route opens, if any. */
+export function hintedChannel(account: UserRef, route: AppRoute) {
+  if (route.screen !== "channel") return null;
+  const { serverRef, channelId } = route;
+  const hint =
+    readHints()[accountStorageKey(account)]?.[resourceKey(serverRef)]?.[
+      channelId
+    ];
+  return hint === undefined
+    ? null
+    : {
+        ...hint,
+        host: serverRef.host,
+        id: channelId,
+        server_id: serverRef.id,
+      };
+}
+
+export type HintedChannel = NonNullable<ReturnType<typeof hintedChannel>>;
 
 type NavigationPrefetch = {
   textChannelKey: ResourceKey<TextChannelId>;
@@ -104,18 +138,10 @@ export function cancelChannelNavigationPrefetchExceptFor(
 export const startChannelNavigationPrefetch = Effect.fn(
   "ChannelNavigationHints.startPrefetch"
 )(function* (
-  account: UserRef,
-  route: AppRoute,
+  textChannelRef: TextChannelRef,
   cachedMessages: Record<ResourceKey<TextChannelId>, readonly Message[]> = {}
 ) {
   cancelChannelNavigationPrefetch();
-  if (route.screen !== "channel") return;
-  const textChannelId =
-    readHints()[accountStorageKey(account)]?.[resourceKey(route.serverRef)]?.[
-      route.channelId
-    ];
-  if (textChannelId == null) return;
-  const textChannelRef = { host: route.serverRef.host, id: textChannelId };
   const textChannelKey = resourceKey(textChannelRef);
   // Reconnects can rerun startup while a channel is already cached or loading.
   if (textChannelKey in cachedMessages) return;

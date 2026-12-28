@@ -2,6 +2,7 @@ import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as PostListStoreModule from "../src/lib/post-list-store.ts";
 import type * as ReadPositionsStoreModule from "../src/lib/read-positions-store.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
+import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as ThreadStateModule from "../src/lib/thread-state.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, it, vi } from "@effect/vitest";
@@ -18,6 +19,7 @@ let readPositionsStore: typeof ReadPositionsStoreModule;
 let SessionChangedError: typeof RunelinkSessionModule.SessionChangedError;
 let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
 let threadState: typeof ThreadStateModule;
+let updates: typeof RunelinkUpdatesModule;
 const requests: PendingRequest[] = [];
 const session = controlledSession(requests);
 
@@ -39,6 +41,9 @@ beforeAll(() =>
       yield* Effect.promise(() => import("../src/lib/runelink-session.ts")));
     threadState = yield* Effect.promise(
       () => import("../src/lib/thread-state.ts")
+    );
+    updates = yield* Effect.promise(
+      () => import("../src/lib/runelink-updates.ts")
     );
   }).pipe(Effect.runPromise)
 );
@@ -381,4 +386,61 @@ it.effect(
       yield* Fiber.join(stopped);
       assert.equal(requests.length, 10);
     }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect(
+  "opening a forum while its first page loads doesn't load it again",
+  () =>
+    Effect.gen(function* () {
+      requests.length = 0;
+      registry.set(postList.postListsAtom, {});
+      registry.set(threadState.threadsAtom, threadState.initialThreadsState);
+      const prefetch = yield* Effect.forkScoped(
+        postList.loadPostList(channel, false),
+        { startImmediately: true }
+      );
+      yield* postList.loadPostList(channel, true);
+      assert.equal(requests.length, 1);
+      requests[0].resolve({
+        type: "threads_get_by_channel",
+        data: { threads: [], next: null },
+      });
+      yield* Fiber.join(prefetch);
+      const list = () =>
+        postList.postListOf(registry.get(postList.postListsAtom), channel);
+      assert.equal(list().isLoaded, true);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("closing a post reaches a list loaded before its server", () =>
+  Effect.gen(function* () {
+    requests.length = 0;
+    registry.set(postList.postListsAtom, {});
+    registry.set(threadState.threadsAtom, threadState.initialThreadsState);
+    const prefetch = yield* Effect.forkScoped(
+      postList.loadPostList(channel, false),
+      { startImmediately: true }
+    );
+    // Before the page, which predates it
+    updates.handleRunelinkUpdate({
+      type: "thread_upserted",
+      data: { ...posts[4], archived_at: time(6), updated_at: time(6) },
+    });
+    requests[0].resolve({
+      type: "threads_get_by_channel",
+      data: { threads: [posts[4], posts[3]], next: null },
+    });
+    yield* Fiber.join(prefetch);
+    const listed = postList.listedPosts(
+      registry.get(threadState.threadsAtom),
+      readPositions([]),
+      {},
+      channel,
+      postList.postListOf(registry.get(postList.postListsAtom), channel)
+    );
+    assert.deepEqual(
+      listed.map((post) => post.title),
+      ["Post 4"]
+    );
+  }).pipe(Effect.provideService(sessionTag, session))
 );

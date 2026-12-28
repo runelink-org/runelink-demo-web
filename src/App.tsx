@@ -1,8 +1,8 @@
 import {
   cancelChannelNavigationPrefetch,
   rememberChannelNavigationHints,
-  startChannelNavigationPrefetch,
 } from "@/lib/channel-navigation-hints";
+import { prefetchOpeningChannel } from "@/lib/channel-prefetch";
 import { ChannelSettingsPage } from "@/components/channel-settings/ChannelSettingsPage";
 import { ThreadSettingsPage } from "@/components/threads/ThreadSettingsPage";
 import { serverRefOf, resourceKey, threadTitle } from "@runelink/sdk";
@@ -100,7 +100,6 @@ import {
   membershipsAtom,
   createMembership,
 } from "@/lib/memberships-store";
-import { messagesAtom } from "@/lib/messages-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 import { NewPostPage } from "@/components/forums/NewPostPage";
@@ -375,14 +374,11 @@ export function App() {
 
     const account = activeAccount;
     const currentRoute = getCurrentRoute();
-    const prefetch = runFork(
-      startChannelNavigationPrefetch(
-        account,
-        currentRoute.screen === "auth"
-          ? (authReturnRouteRef.current ?? currentRoute)
-          : currentRoute,
-        getState(messagesAtom).messagesByTextChannelKey
-      )
+    prefetchOpeningChannel(
+      account,
+      currentRoute.screen === "auth"
+        ? (authReturnRouteRef.current ?? currentRoute)
+        : currentRoute
     );
     const accountKey = `${account.name}@${account.host}`;
     let isCancelled = false;
@@ -439,7 +435,6 @@ export function App() {
 
     return () => {
       isCancelled = true;
-      prefetch.interruptUnsafe();
       cancelChannelNavigationPrefetch();
     };
   }, [activeAccount, isSignedIn, connectionStatus, getCurrentRoute]);

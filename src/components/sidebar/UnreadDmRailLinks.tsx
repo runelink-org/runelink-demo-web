@@ -16,7 +16,7 @@ import {
   sortByLatestMessage,
   unreadLabel,
 } from "@/lib/read-positions-store";
-import { useMessagePrefetch } from "@/lib/use-message-prefetch";
+import { useMessagePrefetch } from "@/lib/channel-prefetch";
 import { usersAtom } from "@/lib/users-store";
 
 function UnreadDmRailLink({

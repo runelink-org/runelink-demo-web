@@ -15,7 +15,7 @@ import {
   selectUnreadCount,
 } from "@/lib/read-positions-store";
 import { usersAtom } from "@/lib/users-store";
-import { useMessagePrefetch } from "@/lib/use-message-prefetch";
+import { useMessagePrefetch } from "@/lib/channel-prefetch";
 
 type DmListItemProps = {
   dmChannel: DmChannel;
