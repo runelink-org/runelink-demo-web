@@ -9,6 +9,7 @@ function inline(nodes: Inline[]): string {
     .map((node) => {
       if (typeof node === "string") return node;
       if (node.type === "url") return `url(${node.href})`;
+      if (node.type === "escape") return node.text;
       if (node.type === "code") return `code(${node.text})`;
       const target = node.type === "link" ? `${node.href}, ` : "";
       return `${node.type}(${target}${inline(node.children)})`;
@@ -150,6 +151,40 @@ describe("parseMarkdown", () => {
         "d",
       ],
     });
+  });
+
+  it("keeps what copying needs to write the Markdown again", () => {
+    assert.deepEqual(
+      parseMarkdown("a\n\n\n##  b\n\n* _c_\n\n  \\* `` `d` ``"),
+      [
+        { type: "paragraph", gap: 0, children: ["a"] },
+        { type: "heading", gap: 2, level: 2, mark: "##  ", children: ["b"] },
+        {
+          type: "list",
+          gap: 1,
+          ordered: false,
+          items: [
+            {
+              number: undefined,
+              mark: "* ",
+              children: [
+                {
+                  type: "paragraph",
+                  gap: 0,
+                  children: [
+                    { type: "emphasis", mark: "_", children: ["c"] },
+                    "\n\n",
+                    { type: "escape", text: "*" },
+                    " ",
+                    { type: "code", mark: "``", text: "`d`" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]
+    );
   });
 
   it("links URLs in and around styles", () => {
