@@ -174,7 +174,7 @@ function MessageListItemContent({
       aria-label={`Open ${authorName} menu`}
       aria-haspopup="menu"
       aria-expanded={authorContextMenu.menuProps.open}
-      className="flex size-10 shrink-0 cursor-pointer select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="pointer-events-auto flex size-10 shrink-0 cursor-pointer select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {initials(authorName)}
     </button>
@@ -274,14 +274,18 @@ function MessageListItemContent({
             </button>
           </div>
         )}
-        <div className="flex items-start gap-3">
+        {/* What is beside the text is out of flow and ignores the mouse, so
+            dragging a selection there selects up to the line next to it */}
+        <div className="relative">
           {isCompact ? (
-            <div className="flex w-10 shrink-0 cursor-text select-text items-center justify-end self-stretch whitespace-nowrap text-[10px] text-muted-foreground/90 opacity-0 transition group-hover:opacity-100">
-              {compactTimestamp}
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-end whitespace-nowrap text-[10px] text-muted-foreground/90 opacity-0 transition group-hover:opacity-100">
+              <span className="pointer-events-auto cursor-text select-text">
+                {compactTimestamp}
+              </span>
             </div>
           ) : null}
           {isCompact ? null : (
-            <div className="flex shrink-0 flex-col self-stretch">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex flex-col">
               {authorAvatar}
               {started ? (
                 // Down to the middle of the card of the thread it started,
@@ -298,7 +302,7 @@ function MessageListItemContent({
               ) : null}
             </div>
           )}
-          <div className="min-w-0 flex-1">
+          <div className="pl-[52px]">
             {isCompact ? null : (
               <div className="flex items-center gap-x-2">
                 {message.author ? (

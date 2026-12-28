@@ -55,18 +55,22 @@ export function ThreadStarterMessage({
     );
   }
   return (
-    <div className="mx-px mb-3 flex items-start gap-3 px-3 py-1.5">
+    <div className="relative mx-px mb-3 px-3 py-1.5">
+      {/* Out of flow and ignoring the mouse, as in MessageListItem */}
       {starter.author ? (
         <span
           aria-hidden="true"
-          className="flex size-10 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
+          className="pointer-events-none absolute flex size-10 select-none items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
         >
           {initials(authorName)}
         </span>
       ) : (
-        <DeletedUserAvatar className="size-10" iconClassName="size-5" />
+        <DeletedUserAvatar
+          className="pointer-events-none absolute size-10"
+          iconClassName="size-5"
+        />
       )}
-      <div className="min-w-0 flex-1">
+      <div className="pl-[52px]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span
             className={
