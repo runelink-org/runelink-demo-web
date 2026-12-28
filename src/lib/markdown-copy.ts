@@ -1,7 +1,8 @@
 /*
  * MessageText puts what an element's Markdown has besides its content in:
  * - data-md-before and data-md-after: the Markdown around its content.
- * - data-md-indent: what starts each line of its content after the first.
+ * - data-md-indent: what starts each line of its content after the first. Items
+ *   selected without their marker have none, so what is in them can be pasted.
  * - data-md-gap: for blocks, how many blank lines come before it.
  * - data-md-text: the Markdown to copy instead of its content.
  */
@@ -59,7 +60,7 @@ function textInBody(range: Range): string | null {
   }
   const content = whole.cloneContents();
   if (element !== root || !element.matches("li")) return toMarkdown(content);
-  // An item that is only partly selected still indents what is in it
+  // An item's marker may be selected without all of the item
   const item = document.importNode(element, false);
   item.append(content);
   return toMarkdown(item);
@@ -114,8 +115,8 @@ function toMarkdown(node: Node): string {
 /** Adds what an element's Markdown has besides its content. */
 function withMarks(node: Node, text: string): string {
   if (!(node instanceof HTMLElement)) return text;
-  const { mdAfter = "", mdIndent = "" } = node.dataset;
-  const { mdBefore = startsWithinItem(node) ? mdIndent : "" } = node.dataset;
+  const { mdBefore = "", mdAfter = "" } = node.dataset;
+  const { mdIndent = "" } = isItemWithoutMarker(node) ? {} : node.dataset;
   // Without spaces on blank lines
   const indented = text.replaceAll(/\n(.?)/gu, (_, next: string) =>
     next === "" ? `\n${mdIndent.trimEnd()}` : `\n${mdIndent}${next}`
@@ -123,17 +124,6 @@ function withMarks(node: Node, text: string): string {
   return mdBefore + indented + mdAfter;
 }
 
-/**
- * Whether it is an item selected from a later line that starts with a mark, such
- * as a code block's fence. Text may be selected from the middle of its line.
- */
-function startsWithinItem(node: HTMLElement): boolean {
-  // Its own marker, a block with a mark, a nested marker, or a paragraph
-  const first = node.querySelector<HTMLElement>("[data-md-before], span");
-  return (
-    node.matches("li") &&
-    first !== null &&
-    first.matches("[data-md-before], [data-md-text]") &&
-    !(first.parentElement === node && first.matches("[data-md-text]"))
-  );
+function isItemWithoutMarker(node: HTMLElement): boolean {
+  return node.matches("li") && !node.querySelector(":scope > [data-md-text]");
 }
