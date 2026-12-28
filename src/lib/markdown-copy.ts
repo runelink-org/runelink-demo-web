@@ -57,11 +57,12 @@ function textInBody(range: Range): string | null {
     whole.selectNode(element);
     element = element.parentElement;
   }
-  const text = toMarkdown(whole.cloneContents());
-  // An item that is only partly selected still indents its nested lists
-  return element === root && element.matches("li")
-    ? withMarks(element, text)
-    : text;
+  const content = whole.cloneContents();
+  if (element !== root || !element.matches("li")) return toMarkdown(content);
+  // An item that is only partly selected still indents what is in it
+  const item = document.importNode(element, false);
+  item.append(content);
+  return toMarkdown(item);
 }
 
 /**
@@ -113,10 +114,26 @@ function toMarkdown(node: Node): string {
 /** Adds what an element's Markdown has besides its content. */
 function withMarks(node: Node, text: string): string {
   if (!(node instanceof HTMLElement)) return text;
-  const { mdBefore = "", mdAfter = "", mdIndent = "" } = node.dataset;
+  const { mdAfter = "", mdIndent = "" } = node.dataset;
+  const { mdBefore = startsWithinItem(node) ? mdIndent : "" } = node.dataset;
   // Without spaces on blank lines
   const indented = text.replaceAll(/\n(.?)/gu, (_, next: string) =>
     next === "" ? `\n${mdIndent.trimEnd()}` : `\n${mdIndent}${next}`
   );
   return mdBefore + indented + mdAfter;
+}
+
+/**
+ * Whether it is an item selected from a later line that starts with a mark, such
+ * as a code block's fence. Text may be selected from the middle of its line.
+ */
+function startsWithinItem(node: HTMLElement): boolean {
+  // Its own marker, a block with a mark, a nested marker, or a paragraph
+  const first = node.querySelector<HTMLElement>("[data-md-before], span");
+  return (
+    node.matches("li") &&
+    first !== null &&
+    first.matches("[data-md-before], [data-md-text]") &&
+    !(first.parentElement === node && first.matches("[data-md-text]"))
+  );
 }
