@@ -212,7 +212,8 @@ export function DocumentPane({
       );
     }
     return (
-      <div className="text-[15px] leading-6 wrap-anywhere whitespace-pre-wrap text-foreground/90">
+      // Indented to line up with the title in the header, past its icon
+      <div className="text-[15px] leading-6 wrap-anywhere whitespace-pre-wrap text-foreground/90 sm:pl-7">
         <MessageText body={document.body} />
       </div>
     );
@@ -321,7 +322,7 @@ export function DocumentPane({
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background px-4 py-4 sm:px-6">
-        <div className="@container mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3">
+        <div className="@container flex min-h-0 w-full flex-1 flex-col gap-3">
           {loadError === null || edited !== null ? null : (
             <div className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
               {loadError}

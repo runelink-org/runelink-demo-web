@@ -84,15 +84,14 @@ export function PostCard({
           onOpenRoute(route);
         }}
         className={cn(
-          "relative block select-none rounded-2xl border border-border/70 bg-background px-4 py-3 transition hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "block select-none rounded-2xl border border-border/70 bg-background px-4 py-3 transition hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isGrayedOut &&
             "opacity-55 hover:opacity-100 focus-visible:opacity-100"
         )}
       >
-        <PostStatus thread={thread} className="absolute top-3 right-3" />
         <h3
           className={cn(
-            "pr-20 font-semibold text-foreground",
+            "font-semibold text-foreground",
             // Whole while searched, so that what matched shows
             query.title === "" ? "truncate" : "break-words"
           )}
@@ -110,6 +109,7 @@ export function PostCard({
           )}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <PostStatus thread={thread} />
           <span
             className={cn(
               "font-medium",
