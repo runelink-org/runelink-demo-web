@@ -80,6 +80,7 @@ import {
   refreshStaleReadPositions,
 } from "@/lib/read-positions-store";
 import { OpenDmContext } from "@/lib/open-dm-context";
+import { OpenLinkContext } from "@/lib/open-link-context";
 import { toastFailure } from "@/lib/toast-failure";
 import {
   requestFailureMessage,
@@ -1151,11 +1152,14 @@ export function App() {
     navigate({ screen: "auth" }, "push");
   }
 
-  function handleSelectServer(serverRef: ServerRef) {
-    const channelId =
-      selectedChannelIdByServerKey[resourceKey(serverRef)] ?? null;
-    navigate(getContentRoute(serverRef, channelId), "push");
-  }
+  const handleSelectServer = useCallback(
+    (serverRef: ServerRef) => {
+      const channelId =
+        selectedChannelIdByServerKey[resourceKey(serverRef)] ?? null;
+      navigate(getContentRoute(serverRef, channelId), "push");
+    },
+    [navigate, selectedChannelIdByServerKey]
+  );
 
   function handleSelectChannel(channel: ServerChannel) {
     navigate(
@@ -1281,12 +1285,26 @@ export function App() {
     backOrReplace(dmsRoute);
   }
 
-  // Stable, for the memoized message rows
+  // Only changes with the selected channels, for the memoized message rows
   const handleOpenRoute = useCallback(
     (nextRoute: AppRoute) => {
+      if (nextRoute.screen === "server") {
+        handleSelectServer(nextRoute.serverRef);
+        return;
+      }
+      if ("channelId" in nextRoute) {
+        const { serverRef, channelId } = nextRoute;
+        const server =
+          getState(serversAtom).serverWithChannelsByKey[resourceKey(serverRef)];
+        // Opening it would fall back to another channel
+        if (server?.channels.every((channel) => channel.id !== channelId)) {
+          toast("Channel not found");
+          return;
+        }
+      }
       navigate(nextRoute, "push");
     },
-    [navigate]
+    [handleSelectServer, navigate]
   );
 
   function handleSelectThread(thread: ServerThread) {
@@ -1831,7 +1849,9 @@ export function App() {
               : "hidden flex-1 sm:flex",
           ].join(" ")}
         >
-          {renderMainContent()}
+          <OpenLinkContext value={handleOpenRoute}>
+            {renderMainContent()}
+          </OpenLinkContext>
         </main>
       </div>
     </OpenDmContext>

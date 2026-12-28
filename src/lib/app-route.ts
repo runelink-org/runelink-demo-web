@@ -14,6 +14,7 @@ import type {
 } from "@runelink/sdk";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { parseUrl } from "./message-links";
 
 const decodeServerRef = Schema.decodeUnknownOption(ServerRefSchema);
 const decodeDmChannelRef = Schema.decodeUnknownOption(DmChannelRefSchema);
@@ -382,6 +383,27 @@ export function getAppRoutePath(
       return `${dmChannelPath(route.dmChannelRef)}/members`;
     }
   }
+}
+
+// Links to the public instance open in the app wherever it runs
+const PUBLIC_APP_HOST = "app.runelink.chat";
+
+/**
+ * The page a URL leads to in the app, if it's on the host the app runs on or
+ * the public instance. Pages for logging in only open on their own.
+ */
+export function parseAppLink(href: string): AppRoute | null {
+  const url = Option.getOrNull(parseUrl(href));
+  if (
+    url === null ||
+    (url.host !== PUBLIC_APP_HOST && url.host !== window.location.host)
+  ) {
+    return null;
+  }
+  const route = parseAppRoute(url.pathname, url.search);
+  return route?.screen === "auth" || route?.screen === "authorize"
+    ? null
+    : route;
 }
 
 /** A link to join a server, which takes an invite's code if it's private. */

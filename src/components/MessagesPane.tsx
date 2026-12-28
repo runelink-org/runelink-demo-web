@@ -123,6 +123,7 @@ import { NavigationLink } from "@/components/NavigationLink";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
+import { OpenLinkContext } from "@/lib/open-link-context";
 import type { AppRoute } from "@/lib/app-route";
 import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import { ThreadStarterMessage } from "@/components/threads/ThreadStarterMessage";
@@ -623,6 +624,22 @@ function MessageList({
     },
     [onCancelLinkJump, onOpenMessage]
   );
+  const handleOpenLink = useCallback(
+    (route: AppRoute) => {
+      // Opening the link the page is on moves to its message again
+      if (
+        "messageId" in route &&
+        route.messageId !== undefined &&
+        getAppRoutePath(route) ===
+          window.location.pathname + window.location.search
+      ) {
+        handleJumpToMessage(route.messageId);
+      } else {
+        onOpenRoute(route);
+      }
+    },
+    [handleJumpToMessage, onOpenRoute]
+  );
 
   const isOneToOne =
     conversation.kind === "dm" && conversation.dmChannel.kind === "one_to_one";
@@ -730,48 +747,51 @@ function MessageList({
             className="pb-3"
             onRetry={onRetryOlderMessages}
           />
-          {threadStart}
-          {shownMessages.map((message, index) => {
-            if (message.deleted_at !== null) {
-              return channel === null ? null : (
-                <div key={message.id} className="mt-3 px-3 py-1.5 pl-[64px]">
-                  <p className="text-sm italic text-muted-foreground">
-                    Original message was deleted
-                  </p>
-                  <ThreadStarterCard
-                    channel={channel}
-                    message={message}
-                    onOpenRoute={onOpenRoute}
-                  />
-                </div>
-              );
-            }
-            const shownBefore = shownMessages[index - 1];
-            const previous =
-              shownBefore?.deleted_at === null ? shownBefore : undefined;
-            const isFirstNew = message.id === firstNewId;
-            const isCompact =
-              !isFirstNew &&
-              !isStarter(message) &&
-              (previous === undefined || !isStarter(previous)) &&
-              shouldCompactMessage(message, previous, isOneToOne);
-            // The divider spaces the first new message itself
-            const leadingMessageOffset = !isCompact && index > 0 && !isFirstNew;
+          <OpenLinkContext value={handleOpenLink}>
+            {threadStart}
+            {shownMessages.map((message, index) => {
+              if (message.deleted_at !== null) {
+                return channel === null ? null : (
+                  <div key={message.id} className="mt-3 px-3 py-1.5 pl-[64px]">
+                    <p className="text-sm italic text-muted-foreground">
+                      Original message was deleted
+                    </p>
+                    <ThreadStarterCard
+                      channel={channel}
+                      message={message}
+                      onOpenRoute={onOpenRoute}
+                    />
+                  </div>
+                );
+              }
+              const shownBefore = shownMessages[index - 1];
+              const previous =
+                shownBefore?.deleted_at === null ? shownBefore : undefined;
+              const isFirstNew = message.id === firstNewId;
+              const isCompact =
+                !isFirstNew &&
+                !isStarter(message) &&
+                (previous === undefined || !isStarter(previous)) &&
+                shouldCompactMessage(message, previous, isOneToOne);
+              // The divider spaces the first new message itself
+              const leadingMessageOffset =
+                !isCompact && index > 0 && !isFirstNew;
 
-            return (
-              <Fragment key={message.id}>
-                {isFirstNew ? <NewMessagesDivider /> : null}
-                <MessageListItem
-                  {...rowProps}
-                  {...messageProps(message)}
-                  isCompact={isCompact}
-                  leadingMessageOffset={leadingMessageOffset}
-                  onReply={onReply}
-                  onEdit={onEditMessage}
-                />
-              </Fragment>
-            );
-          })}
+              return (
+                <Fragment key={message.id}>
+                  {isFirstNew ? <NewMessagesDivider /> : null}
+                  <MessageListItem
+                    {...rowProps}
+                    {...messageProps(message)}
+                    isCompact={isCompact}
+                    leadingMessageOffset={leadingMessageOffset}
+                    onReply={onReply}
+                    onEdit={onEditMessage}
+                  />
+                </Fragment>
+              );
+            })}
+          </OpenLinkContext>
           <MessagesPageStatus
             hasMore={messageWindow?.after != null}
             error={messageWindow?.newerError ?? null}

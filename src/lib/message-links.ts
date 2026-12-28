@@ -63,7 +63,9 @@ function isSuspicious(href: string): boolean {
   const url = Option.getOrNull(parseUrl(href));
   if (url === null || url.username !== "" || url.password !== "") return true;
   const labels = url.hostname.split(".");
-  if (labels.length < 2 || labels.includes("")) return true;
+  if (labels.includes("")) return true;
+  // Such as localhost, which only links to the app itself
+  if (labels.length < 2 && url.host !== window.location.host) return true;
   // Mixing ASCII with other characters allows lookalikes of other domains.
   // Punycode keeps a label's ASCII characters ahead of its last hyphen.
   return (
