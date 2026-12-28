@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "@effect/vitest";
+import { describe, it, vi } from "@effect/vitest";
 import { splitMessageLinks } from "../src/lib/message-links.ts";
 
 /** The links in a body, as `[text, href]`. */
@@ -14,6 +14,8 @@ function links(body: string) {
 function assertNoLinks(bodies: string[]) {
   for (const body of bodies) assert.deepEqual(links(body), [], body);
 }
+
+vi.stubGlobal("window", { location: { host: "localhost:5173" } });
 
 describe("splitMessageLinks", () => {
   it("keeps the text around links", () => {
@@ -97,6 +99,11 @@ describe("splitMessageLinks", () => {
 
   it("doesn't link very long messages", () => {
     assertNoLinks(["x.co ".repeat(4001)]);
+  });
+
+  it("links to the app's own host without a domain", () => {
+    const url = "http://localhost:5173/dms";
+    assert.deepEqual(links(url), [[url, url]]);
   });
 
   it("doesn't link deceptive URLs", () => {

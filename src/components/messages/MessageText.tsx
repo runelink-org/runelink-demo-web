@@ -1,14 +1,17 @@
 import { Copy } from "lucide-react";
+import { NavigationLink } from "@/components/NavigationLink";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
+import { getAppRoutePath, parseAppLink } from "@/lib/app-route";
 import { copyToClipboard } from "@/lib/clipboard";
 import { parseMarkdown } from "@/lib/markdown";
 import type { Block, Inline, ListItem } from "@/lib/markdown";
+import { OpenLinkContext } from "@/lib/open-link-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
-import { Fragment, createElement, memo, useState } from "react";
+import { Fragment, createElement, memo, useContext, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { CodePiece } from "./highlight-worker";
 import { useHighlightedCode } from "./use-highlighted-code";
@@ -188,17 +191,33 @@ function MessageLink({
 }) {
   const { targetProps, menuProps, anchor, hasOpenedMenu } =
     useContextActionsMenu();
+  const openLink = useContext(OpenLinkContext);
+  const route = parseAppLink(href);
   return (
     <>
-      <a
-        {...targetProps}
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className={STYLES.link}
-      >
-        {children}
-      </a>
+      {route !== null && openLink !== null ? (
+        <NavigationLink
+          {...targetProps}
+          // Keeps new tabs in the app this one is running from too
+          href={getAppRoutePath(route)}
+          onNavigate={() => {
+            openLink(route);
+          }}
+          className={STYLES.link}
+        >
+          {children}
+        </NavigationLink>
+      ) : (
+        <a
+          {...targetProps}
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className={STYLES.link}
+        >
+          {children}
+        </a>
+      )}
       {hasOpenedMenu ? (
         <DropdownMenu {...menuProps}>
           <DropdownMenuContent

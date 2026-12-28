@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { it, vi } from "@effect/vitest";
 import {
   canGoBackInApp,
   historyIndex,
   pushedHistoryState,
   threadBackRoute,
   getAppRoutePath,
+  parseAppLink,
   parseAppRoute,
 } from "../src/lib/app-route.ts";
 import { parseAppAuthorization } from "../src/lib/app-authorization.ts";
@@ -254,6 +255,31 @@ it("pushed entries count their position from the one the page loaded on", () => 
   assert.equal(historyIndex(pushedHistoryState(first, "/dms", serverPath)), 2);
   // As on an entry from before entries had positions
   assert.equal(historyIndex(pushedOver(serverPath)), 0);
+});
+
+it("links lead to pages in the app from its own host and the public instance", () => {
+  vi.stubGlobal("window", { location: { host: "localhost:5173" } });
+  const route = { screen: "channel" as const, serverRef, channelId, messageId };
+  const path = getAppRoutePath(route);
+  for (const origin of [
+    "http://localhost:5173",
+    "https://app.runelink.chat",
+    // As written without a protocol
+    "http://app.runelink.chat",
+  ]) {
+    assert.deepEqual(parseAppLink(`${origin}${path}`), route);
+  }
+  for (const href of [
+    `http://localhost:3000${path}`,
+    `https://runelink.chat${path}`,
+    `https://app.runelink.chat.evil.example${path}`,
+    `https://app.runelink.chat:8443${path}`,
+    "https://app.runelink.chat/unknown",
+    "https://app.runelink.chat/auth",
+    "https://app.runelink.chat/authorize?client_id=a",
+  ]) {
+    assert.equal(parseAppLink(href), null, href);
+  }
 });
 
 it("app authorization requests keep what the app asked for", () => {
