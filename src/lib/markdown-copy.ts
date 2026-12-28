@@ -1,12 +1,12 @@
 /*
  * MessageText puts what an element's Markdown has besides its content in:
  * - data-md-before and data-md-after: the Markdown around its content.
- * - data-md-indent: what starts each line of its content after the first. Items
- *   selected without their marker have none, so what is in them can be pasted.
+ * - data-md-indent: what starts each line of its content after the first.
  * - data-md-gap: for blocks, how many blank lines come before it.
  * - data-md-text: the Markdown to copy instead of its content.
  */
 const BODY = "[data-md-body]";
+const MARKER = "[data-md-text]";
 
 /** Copies selected messages and documents as the Markdown they were written in. */
 export function copyMarkdown(event: ClipboardEvent) {
@@ -59,11 +59,35 @@ function textInBody(range: Range): string | null {
     element = element.parentElement;
   }
   const content = whole.cloneContents();
-  if (element !== root || !element.matches("li")) return toMarkdown(content);
-  // An item's marker may be selected without all of the item
+  indentFirstItems(content, range);
+  // An item is only indented along with its marker, or with what is around it
+  if (element !== root || !content.firstElementChild?.matches(MARKER)) {
+    return toMarkdown(content);
+  }
   const item = document.importNode(element, false);
   item.append(content);
   return toMarkdown(item);
+}
+
+/**
+ * Indents the first line of items selected without their marker like their other
+ * lines, unless the selection starts in the middle of it.
+ */
+function indentFirstItems(content: DocumentFragment, range: Range) {
+  const start = range.startContainer.parentElement?.closest("[data-md-gap]");
+  // Others start with a mark, which is added even if it isn't selected
+  if (start?.matches("li > span")) {
+    const before = document.createRange();
+    before.setStart(start, 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    const text = before.toString();
+    const isAfterMarker = start.previousElementSibling?.matches(MARKER);
+    if (text === "" ? isAfterMarker : !text.endsWith("\n")) return;
+  }
+  for (const item of content.querySelectorAll("li")) {
+    if (item.firstElementChild?.matches(MARKER)) continue;
+    item.dataset.mdBefore = item.dataset.mdIndent;
+  }
 }
 
 /**
@@ -72,6 +96,7 @@ function textInBody(range: Range): string | null {
  */
 function textAcrossBodies(range: Range): string | null {
   const content = range.cloneContents();
+  indentFirstItems(content, range);
   const bodies = content.querySelectorAll(BODY);
   const selection = document.getSelection();
   if (bodies.length === 0 || !selection) return null;
@@ -115,15 +140,10 @@ function toMarkdown(node: Node): string {
 /** Adds what an element's Markdown has besides its content. */
 function withMarks(node: Node, text: string): string {
   if (!(node instanceof HTMLElement)) return text;
-  const { mdBefore = "", mdAfter = "" } = node.dataset;
-  const { mdIndent = "" } = isItemWithoutMarker(node) ? {} : node.dataset;
+  const { mdBefore = "", mdAfter = "", mdIndent = "" } = node.dataset;
   // Without spaces on blank lines
   const indented = text.replaceAll(/\n(.?)/gu, (_, next: string) =>
     next === "" ? `\n${mdIndent.trimEnd()}` : `\n${mdIndent}${next}`
   );
   return mdBefore + indented + mdAfter;
-}
-
-function isItemWithoutMarker(node: HTMLElement): boolean {
-  return node.matches("li") && !node.querySelector(":scope > [data-md-text]");
 }
