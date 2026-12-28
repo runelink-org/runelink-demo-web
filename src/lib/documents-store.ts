@@ -13,8 +13,9 @@ import { newestResource } from "@/lib/resource-version";
 import { request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
-// The documents opened so far, which show at once when opened again. They are
-// still fetched each time, since hosts can miss changes on a peer host.
+// The documents opened or prefetched so far, which show at once when opened.
+// They are still fetched each time, since hosts can miss changes on a peer
+// host.
 export const documentsAtom = stateAtom<
   Record<ResourceKey<ServerChannelId>, Document | undefined>
 >({});

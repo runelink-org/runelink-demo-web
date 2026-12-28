@@ -32,6 +32,7 @@ import {
 } from "@/lib/dm-channels-store";
 import { dmChannelName } from "@/lib/dm-display";
 import { removeDocuments } from "@/lib/documents-store";
+import { postListsAtom, removePostLists } from "@/lib/post-list-store";
 import {
   applyChannelUpserts,
   removeChannelFromCaches,
@@ -137,6 +138,7 @@ export function removeServerState(serverRef: ServerRef): void {
     })
   );
   removeDocuments(deletedChannels.map(resourceKey));
+  removePostLists(deletedChannels.map(resourceKey));
   removeThreadsOf(serverRef);
   setState(channelsAtom, (state) => ({
     channelsByServerKey: omitRecordKey(state.channelsByServerKey, serverKey),
@@ -326,6 +328,7 @@ export function removeChannelState(
     removeTextChannelState([resourceKey(textChannelRef)]);
   }
   removeDocuments([channelKey]);
+  removePostLists([channelKey]);
   removeThreadsOf(serverRef, channelId);
   removeChannelFromCaches(serverRef, channelId);
   setState(navigationAtom, (state) => ({
@@ -487,7 +490,13 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
       break;
     }
     case "thread_upserted": {
-      if (isLoadedServer(serverRefOf(update.data))) {
+      const serverRef = serverRefOf(update.data);
+      const channelRef = channelRefOf(serverRef, update.data.parent_channel_id);
+      if (
+        isLoadedServer(serverRef) ||
+        // A forum's posts can load before its server
+        resourceKey(channelRef) in getState(postListsAtom)
+      ) {
         applyThreadUpsert(update.data);
       }
       break;

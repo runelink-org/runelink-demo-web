@@ -29,6 +29,7 @@ import {
   summaryPosition,
 } from "@/lib/read-positions-store";
 import type { ReadPositionsState } from "@/lib/read-positions-store";
+import { omitRecordKeys } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { compareTimestamps } from "@/lib/resource-version";
 import { request } from "@/lib/runelink-session";
@@ -569,10 +570,26 @@ export const loadPostList = Effect.fn("PostList.load")(function* (
       openedReadPositions: null,
     }));
   }
+  // Already loading its first page, such as for its sidebar row
+  if (list?.isLoading && !list.isLoaded) return;
   if (!list?.isLoaded || missedKeys.has(listKey(channel))) {
     yield* loadPostPage(channel, "first");
   }
 });
+
+/** Removes the lists of channels that are gone. */
+export function removePostLists(
+  channelKeys: readonly ResourceKey<ServerChannelId>[]
+): void {
+  for (const key of channelKeys) {
+    loadTokenByKey.delete(key);
+    missedKeys.delete(key);
+    scrollByKey.delete(key);
+  }
+  appAtomRegistry.update(postListsAtom, (lists) =>
+    omitRecordKeys(lists, channelKeys)
+  );
+}
 
 /** Keeps the order of a list's posts for moving between them, on opening one. */
 export function keepPostOrder(channel: ChannelOfList): void {
