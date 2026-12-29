@@ -7,6 +7,7 @@ import { App } from "./App.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HostTransportDialog } from "@/components/HostTransportDialog";
 import { AppAtomRegistryProvider } from "@/lib/atom-registry";
+import { initializeCollapsedCategories } from "@/lib/collapsed-categories";
 import { initializeHourCycle } from "@/lib/hour-cycle";
 import { copyMarkdown } from "@/lib/markdown-copy";
 import { initializeMessageSound } from "@/lib/message-sound";
@@ -16,6 +17,7 @@ import { trackVisualViewport } from "@/lib/visual-viewport";
 initializeThemeStore();
 initializeHourCycle();
 initializeMessageSound();
+initializeCollapsedCategories();
 trackVisualViewport();
 document.addEventListener("copy", copyMarkdown);
 
