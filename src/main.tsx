@@ -19,6 +19,9 @@ initializeMessageSound();
 trackVisualViewport();
 document.addEventListener("copy", copyMarkdown);
 
+// Clears the page headers, which are all 69px tall
+const toastOffset = { top: 77 };
+
 const root = document.querySelector("#root");
 if (root === null) throw new Error("Runelink requires a root element");
 createRoot(root).render(
@@ -28,7 +31,11 @@ createRoot(root).render(
         <App />
         <HostTransportDialog />
       </TooltipProvider>
-      <Toaster />
+      <Toaster
+        position="top-right"
+        offset={toastOffset}
+        mobileOffset={toastOffset}
+      />
     </AppAtomRegistryProvider>
   </StrictMode>
 );
