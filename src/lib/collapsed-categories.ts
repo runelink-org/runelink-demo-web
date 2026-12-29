@@ -3,30 +3,34 @@ import type { ResourceKey, ServerChannelId, ServerId } from "@runelink/sdk";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { tryGetItem, trySetItem } from "@/lib/account-storage";
-import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
+import {
+  appAtomRegistry,
+  getState,
+  setState,
+  stateAtom,
+} from "@/lib/atom-registry";
 
 const STORAGE_KEY = "runelink.demo.collapsed-categories";
 
-// By server key
-const CollapsedIdsSchema = Schema.Record(
+const CollapsedIdsByServerKeySchema = Schema.Record(
   Schema.String,
   Schema.ReadonlySet(ServerChannelIdSchema)
 );
-const CollapsedIdsJsonSchema = CollapsedIdsSchema.pipe(
+const CollapsedIdsJsonSchema = CollapsedIdsByServerKeySchema.pipe(
   Schema.toCodecJson,
   Schema.fromJsonString
 );
 const decodeCollapsedIds = Schema.decodeUnknownOption(CollapsedIdsJsonSchema);
 const encodeCollapsedIds = Schema.encodeSync(CollapsedIdsJsonSchema);
 
-const NO_COLLAPSED_IDS: ReadonlySet<ServerChannelId> = new Set();
-
-/** The collapsed categories of each server, whichever account is active. */
-export const collapsedIdsAtom = stateAtom<typeof CollapsedIdsSchema.Type>({});
+/** Collapsed categories, whichever account is active. */
+export const collapsedIdsByServerKeyAtom = stateAtom<
+  typeof CollapsedIdsByServerKeySchema.Type
+>({});
 
 function loadCollapsedIds(): void {
   appAtomRegistry.set(
-    collapsedIdsAtom,
+    collapsedIdsByServerKeyAtom,
     Option.getOrElse(decodeCollapsedIds(tryGetItem(STORAGE_KEY)), () => ({}))
   );
 }
@@ -40,26 +44,13 @@ export function initializeCollapsedCategories(): void {
   });
 }
 
-export function collapsedIdsOf(
-  state: typeof CollapsedIdsSchema.Type,
-  serverKey: ResourceKey<ServerId> | null
-): ReadonlySet<ServerChannelId> {
-  return (
-    (serverKey === null ? undefined : state[serverKey]) ?? NO_COLLAPSED_IDS
-  );
-}
-
-export function updateCollapsedIds(
+export function setCollapsedIds(
   serverKey: ResourceKey<ServerId>,
-  update: (
-    current: ReadonlySet<ServerChannelId>
-  ) => ReadonlySet<ServerChannelId>
+  collapsedIds: ReadonlySet<ServerChannelId>
 ): void {
-  const state = getState(collapsedIdsAtom);
-  const previous = collapsedIdsOf(state, serverKey);
-  const next = update(previous);
-  if (next === previous) return;
-  const nextState = { ...state, [serverKey]: next };
-  appAtomRegistry.set(collapsedIdsAtom, nextState);
-  trySetItem(STORAGE_KEY, encodeCollapsedIds(nextState));
+  setState(collapsedIdsByServerKeyAtom, { [serverKey]: collapsedIds });
+  trySetItem(
+    STORAGE_KEY,
+    collapsedIdsByServerKeyAtom.pipe(getState, encodeCollapsedIds)
+  );
 }

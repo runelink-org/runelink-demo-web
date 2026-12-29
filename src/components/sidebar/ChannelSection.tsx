@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { serverRefOf, textChannelRefOf } from "@runelink/sdk";
+import { resourceKey, serverRefOf, textChannelRefOf } from "@runelink/sdk";
 import type {
   ServerChannel,
   ServerChannelId,
@@ -23,6 +23,10 @@ import {
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { ancestorIds, planDrop, visibleRows } from "@/lib/channel-tree";
 import type { ChannelRow, DropTarget } from "@/lib/channel-tree";
+import {
+  collapsedIdsByServerKeyAtom,
+  setCollapsedIds,
+} from "@/lib/collapsed-categories";
 import { cn } from "@/lib/utils";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
@@ -34,6 +38,7 @@ import { hasReadPosition, readPositionsAtom } from "@/lib/read-positions-store";
 import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 
+const NO_COLLAPSED_IDS: ReadonlySet<ServerChannelId> = new Set();
 const INDENT_PX = 14;
 // A channel's threads hang from a line beneath its icon, whose center is past
 // the row's border and padding, and curve into rows that start where their
@@ -53,13 +58,6 @@ type ChannelSectionProps = {
   selectedChannelId: ServerChannelId | null;
   // The open thread, beneath the selected channel
   selectedThreadId: ServerThreadId | null;
-  // Collapsed categories of the selected server
-  collapsedIds: ReadonlySet<ServerChannelId>;
-  onCollapsedIdsChange: (
-    update: (
-      current: ReadonlySet<ServerChannelId>
-    ) => ReadonlySet<ServerChannelId>
-  ) => void;
   isLoading: boolean;
   error: string | null;
   isSelectedServerHydrating: boolean;
@@ -227,8 +225,6 @@ export function ChannelSection({
   selectedServer,
   selectedChannelId,
   selectedThreadId,
-  collapsedIds,
-  onCollapsedIdsChange: setCollapsedIds,
   isLoading,
   error: loadError,
   isSelectedServerHydrating,
@@ -249,6 +245,10 @@ export function ChannelSection({
   // Set when a drag ends, so the click that follows doesn't select the row
   const suppressClickRef = useRef(false);
   const channels = selectedServer?.channels ?? [];
+  const collapsedIds =
+    useAtomValue(collapsedIdsByServerKeyAtom, (state) =>
+      selectedServer ? state[resourceKey(selectedServer.server)] : undefined
+    ) ?? NO_COLLAPSED_IDS;
   const rows = visibleRows(channels, collapsedIds, selectedChannelId);
 
   const createChannelTooltip = canManageChannels
@@ -256,18 +256,16 @@ export function ChannelSection({
     : "Only server admins can create channels.";
 
   function toggleCollapsed(channel: ServerChannel, isCollapsed: boolean) {
-    setCollapsedIds((current) => {
-      const next = new Set(current);
-      if (isCollapsed) {
-        // A category shown collapsed by a collapsed ancestor expands with it
-        for (const id of [channel.id, ...ancestorIds(channels, channel.id)]) {
-          next.delete(id);
-        }
-      } else {
-        next.add(channel.id);
+    const next = new Set(collapsedIds);
+    if (isCollapsed) {
+      // A category shown collapsed by a collapsed ancestor expands with it
+      for (const id of [channel.id, ...ancestorIds(channels, channel.id)]) {
+        next.delete(id);
       }
-      return next;
-    });
+    } else {
+      next.add(channel.id);
+    }
+    setCollapsedIds(resourceKey(serverRefOf(channel)), next);
   }
 
   function handlePointerDown(
@@ -341,11 +339,9 @@ export function ChannelSection({
     const parentId = channelMove.parent_channel_id;
     if (parentId != null && parentId !== "") {
       // Reveal the moved channel in its new category
-      setCollapsedIds((current) => {
-        const next = new Set(current);
-        next.delete(parentId);
-        return next;
-      });
+      const next = new Set(collapsedIds);
+      next.delete(parentId);
+      setCollapsedIds(resourceKey(serverRefOf(channel)), next);
     }
     void runPromise(
       onMoveChannel(channel, channelMove).pipe(
