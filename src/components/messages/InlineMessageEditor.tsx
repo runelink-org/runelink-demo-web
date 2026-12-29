@@ -1,46 +1,24 @@
-import {
-  readTextareaSelection,
-  restoreTextareaSelection,
-  sameTextareaSelection,
-} from "@/lib/textarea-selection";
+import { restoreTextareaSelection } from "@/lib/textarea-selection";
 import type { ActiveMessage, ResourceKey, TextChannelId } from "@runelink/sdk";
-import { useCallback, useState } from "react";
-import { useAtomValue } from "@effect/atom-react";
-import {
-  getComposer,
-  messageComposerAtom,
-  updateComposer,
-  updateEdit,
-} from "@/lib/message-composer-store";
+import { useCallback } from "react";
+import { getComposer, updateComposer } from "@/lib/message-composer-store";
+import { useMessageEditor } from "@/lib/use-message-editor";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { getState } from "@/lib/atom-registry";
-import { authAtom, getActiveAccount } from "@/lib/auth-store";
-import { request } from "@/lib/runelink-session";
-import { runPromise } from "@/lib/runtime";
-import { handleRunelinkUpdate } from "@/lib/runelink-updates";
-import * as Effect from "effect/Effect";
-import { requestFailureMessage } from "@/lib/request-failure";
 
+/** Edits a message in its place in the list. With touch input, the composer
+ * edits it instead. */
 export function InlineMessageEditor({
-  message,
   channelKey,
-  onClose,
+  onCancel,
   onDelete,
 }: {
-  message: ActiveMessage;
   channelKey: ResourceKey<TextChannelId>;
-  onClose: (reason: "cancel" | "saved") => void;
-  onDelete: () => void;
+  onCancel: () => void;
+  onDelete: (message: ActiveMessage) => void;
 }) {
-  const editing = useAtomValue(
-    messageComposerAtom,
-    (byChannelKey) => byChannelKey[channelKey]?.editing
-  );
-  const session = editing?.session;
-  const body = editing?.body ?? message.body;
-  const error = editing?.error ?? null;
-  const isSaving = editing?.isSaving ?? false;
+  const editor = useMessageEditor({ channelKey, onCancel, onDelete });
+  const session = editor?.session;
 
   const restoreInput = useCallback(
     (input: HTMLTextAreaElement | null) => {
@@ -53,88 +31,16 @@ export function InlineMessageEditor({
     [channelKey, session]
   );
 
-  function updateBody(input: HTMLTextAreaElement) {
-    if (!session) return;
-    const selection = readTextareaSelection(input);
-    if (
-      body === input.value &&
-      sameTextareaSelection(editing?.selection ?? null, selection)
-    ) {
-      return;
-    }
-    updateEdit(channelKey, session, { body: input.value, selection });
-  }
-
-  function close(reason: "cancel" | "saved") {
-    if (!session) return;
-    updateEdit(channelKey, session, null);
-    onClose(reason);
-  }
-  const [account] = useState(() => authAtom.pipe(getState, getActiveAccount));
-
-  async function save() {
-    if (!account || !session || isSaving) return;
-    const active = authAtom.pipe(getState, getActiveAccount);
-    if (active?.name !== account.name || active?.host !== account.host) {
-      updateEdit(channelKey, session, {
-        error:
-          "The active account changed. Cancel and reopen the editor to try again.",
-      });
-      return;
-    }
-    if (!body.trim()) {
-      onDelete();
-      return;
-    }
-    updateEdit(channelKey, session, { isSaving: true, error: null });
-    await runPromise(
-      request({
-        type: "messages_update",
-        data: {
-          message_ref: { host: message.host, id: message.id },
-          message_update: { body, expected_updated_at: message.updated_at },
-        },
-      }).pipe(
-        Effect.match({
-          onSuccess: (reply) => {
-            const currentAccount = authAtom.pipe(getState, getActiveAccount);
-            if (
-              currentAccount?.name === account.name &&
-              currentAccount?.host === account.host
-            ) {
-              handleRunelinkUpdate({
-                type: "message_upserted",
-                data: reply.data,
-              });
-            }
-            close("saved");
-          },
-          onFailure: (failure) => {
-            updateEdit(channelKey, session, {
-              error: requestFailureMessage(failure),
-            });
-          },
-        })
-      )
-    ).finally(() => {
-      updateEdit(channelKey, session, { isSaving: false });
-    });
-  }
+  if (editor === null) return null;
 
   return (
-    <form
-      className="mt-1 space-y-1.5 pb-1"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
+    <form className="mt-1 space-y-1.5 pb-1" onSubmit={editor.handleSubmit}>
       <Textarea
         ref={restoreInput}
         aria-label="Edit message"
-        value={body}
+        value={editor.body}
         rows={1}
-        disabled={isSaving}
+        disabled={editor.isSaving}
         className="min-h-0 max-h-80 resize-none bg-background px-3 py-3 leading-6 focus-visible:border-input focus-visible:ring-0 disabled:bg-background dark:bg-background dark:disabled:bg-background"
         onFocus={() => {
           updateComposer(channelKey, (state) =>
@@ -144,10 +50,10 @@ export function InlineMessageEditor({
           );
         }}
         onChange={(event) => {
-          updateBody(event.currentTarget);
+          editor.updateBody(event.currentTarget);
         }}
         onSelect={(event) => {
-          updateBody(event.currentTarget);
+          editor.updateBody(event.currentTarget);
         }}
         onContextMenu={(event) => {
           event.stopPropagation();
@@ -155,34 +61,21 @@ export function InlineMessageEditor({
         onTouchStart={(event) => {
           event.stopPropagation();
         }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!isSaving) close("cancel");
-          } else if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            void save();
-          }
-        }}
+        onKeyDown={editor.handleKeyDown}
       />
-      {error != null && error !== "" ? (
+      {editor.error === null ? null : (
         <p role="alert" className="text-xs text-destructive">
-          {error} Your draft has been kept. Cancel and reopen the editor to load
-          the latest version.
+          {editor.error}
         </p>
-      ) : null}
+      )}
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <span>escape to</span>
         <Button
           type="button"
           variant="link"
           className="h-auto p-0 text-xs"
-          disabled={isSaving}
-          onClick={() => {
-            close("cancel");
-          }}
+          disabled={editor.isSaving}
+          onClick={editor.handleCancel}
         >
           cancel
         </Button>
@@ -192,9 +85,9 @@ export function InlineMessageEditor({
           type="submit"
           variant="link"
           className="h-auto p-0 text-xs"
-          disabled={isSaving}
+          disabled={editor.isSaving}
         >
-          {isSaving ? "saving..." : "save"}
+          {editor.isSaving ? "saving..." : "save"}
         </Button>
       </div>
     </form>

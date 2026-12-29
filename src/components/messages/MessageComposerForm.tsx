@@ -1,19 +1,25 @@
 import { resourceKey } from "@runelink/sdk";
-import type { TextChannelRef } from "@runelink/sdk";
+import type { ActiveMessage, TextChannelRef } from "@runelink/sdk";
+import { useLayoutEffect } from "react";
 import type { KeyboardEvent, RefObject, SubmitEvent } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { SendHorizonal } from "lucide-react";
+import { ComposerNotice } from "./ComposerNotice";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  getComposer,
   messageComposerAtom,
   updateComposer,
 } from "@/lib/message-composer-store";
 import {
   readTextareaSelection,
+  restoreTextareaSelection,
   sameTextareaSelection,
 } from "@/lib/textarea-selection";
+import { useIsTouchInput } from "@/lib/touch-input";
 import { noteDraftChanged } from "@/lib/typing-store";
+import { useMessageEditor } from "@/lib/use-message-editor";
 
 type MessageComposerFormProps = {
   placeholder: string;
@@ -24,10 +30,11 @@ type MessageComposerFormProps = {
   isReplyDeleted: boolean;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
+  onDeleteMessage: (message: ActiveMessage) => void;
 };
 
 /** The message input. It alone follows the draft, so typing doesn't render
- * the messages above it again. */
+ * the messages above it again. With touch input, it also edits messages. */
 export function MessageComposerForm({
   placeholder,
   textChannelRef,
@@ -37,12 +44,32 @@ export function MessageComposerForm({
   isReplyDeleted,
   onKeyDown,
   onSubmit,
+  onDeleteMessage,
 }: MessageComposerFormProps) {
   const channelKey = resourceKey(textChannelRef);
   const draft = useAtomValue(
     messageComposerAtom,
     (byChannelKey) => byChannelKey[channelKey]?.draft ?? ""
   );
+  const isTouchInput = useIsTouchInput();
+  const messageEditor = useMessageEditor({
+    channelKey,
+    onDelete: onDeleteMessage,
+  });
+  // With a mouse, the row of the message edits it instead
+  const editor = isTouchInput ? messageEditor : null;
+  const editSession = editor?.session;
+
+  // Restores the selection of each draft or edit, which share the input
+  useLayoutEffect(() => {
+    const input = textareaRef.current;
+    if (!input) return;
+    const { editing, selection } = getComposer(channelKey);
+    restoreTextareaSelection(
+      input,
+      editSession && editing ? editing.selection : selection
+    );
+  }, [channelKey, editSession, textareaRef]);
 
   function updateDraft(input: HTMLTextAreaElement) {
     const nextDraft = input.value;
@@ -58,42 +85,72 @@ export function MessageComposerForm({
     );
   }
 
+  const updateText = editor ? editor.updateBody : updateDraft;
+  const isBusy = editor ? editor.isSaving : isSending;
+  let submitLabel = isSending ? "Sending message" : "Send message";
+  if (editor) submitLabel = editor.isSaving ? "Saving edit" : "Save edit";
+
   return (
-    <form
-      className="flex items-end gap-3 rounded-3xl bg-muted/55 px-4 py-3 transition-colors focus-within:bg-muted/70"
-      onSubmit={onSubmit}
-    >
-      <Textarea
-        ref={textareaRef}
-        value={draft}
-        onChange={(event) => {
-          updateDraft(event.currentTarget);
-        }}
-        onFocus={() => {
-          updateComposer(channelKey, (state) =>
-            state.focusedInput === "draft"
-              ? state
-              : { ...state, focusedInput: "draft" }
-          );
-        }}
-        onSelect={(event) => {
-          updateDraft(event.currentTarget);
-        }}
-        onKeyDown={onKeyDown}
-        placeholder={placeholder}
-        className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
-        style={{ height: `${height}px` }}
-        disabled={isSending}
-      />
-      <Button
-        type="submit"
-        size="icon"
-        className="mb-0.5 size-10 rounded-2xl sm:hidden"
-        disabled={isReplyDeleted || isSending || draft.trim().length === 0}
-        aria-label={isSending ? "Sending message" : "Send message"}
+    <>
+      {editor ? (
+        <ComposerNotice
+          cancelLabel="Cancel edit"
+          isCancelDisabled={editor.isSaving}
+          onCancel={editor.handleCancel}
+        >
+          Editing message
+        </ComposerNotice>
+      ) : null}
+      {editor && editor.error !== null ? (
+        <p role="alert" className="mb-2 px-4 text-xs text-destructive">
+          {editor.error}
+        </p>
+      ) : null}
+      <form
+        className="flex items-end gap-3 rounded-3xl bg-muted/55 px-4 py-3 transition-colors focus-within:bg-muted/70"
+        onSubmit={editor ? editor.handleSubmit : onSubmit}
       >
-        <SendHorizonal className="size-4" />
-      </Button>
-    </form>
+        <Textarea
+          ref={textareaRef}
+          value={editor ? editor.body : draft}
+          onChange={(event) => {
+            updateText(event.currentTarget);
+          }}
+          onFocus={() => {
+            updateComposer(channelKey, (state) =>
+              state.focusedInput === "draft"
+                ? state
+                : { ...state, focusedInput: "draft" }
+            );
+          }}
+          onSelect={(event) => {
+            updateText(event.currentTarget);
+          }}
+          onKeyDown={editor ? editor.handleKeyDown : onKeyDown}
+          aria-label={editor ? "Edit message" : undefined}
+          placeholder={editor ? "Edit message" : placeholder}
+          className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          // With touch input, it grows with its text instead of being resized,
+          // and leaves room for the button above an open keyboard
+          style={
+            isTouchInput
+              ? { maxHeight: "min(220px, var(--app-height) * 0.35)" }
+              : { height }
+          }
+          disabled={isBusy}
+        />
+        <Button
+          type="submit"
+          size="icon"
+          className="mb-0.5 size-10 rounded-2xl sm:not-pointer-coarse:hidden"
+          disabled={
+            isBusy || (!editor && (isReplyDeleted || draft.trim().length === 0))
+          }
+          aria-label={submitLabel}
+        >
+          <SendHorizonal className="size-4" />
+        </Button>
+      </form>
+    </>
   );
 }
