@@ -180,7 +180,12 @@ export function InviteDialog({
                 disabled={isPending}
               >
                 {AUDIENCES.map((option) => (
-                  <ToggleGroupItem key={option.value} value={option.value}>
+                  // The default padding is too wide for the dialog on phones
+                  <ToggleGroupItem
+                    key={option.value}
+                    value={option.value}
+                    className="px-1.5"
+                  >
                     {option.label}
                   </ToggleGroupItem>
                 ))}
