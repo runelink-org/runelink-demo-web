@@ -21,7 +21,7 @@ const encodeCollapsedIds = Schema.encodeSync(CollapsedIdsJsonSchema);
 
 const NO_COLLAPSED_IDS: ReadonlySet<ServerChannelId> = new Set();
 
-/** The collapsed categories of each server. */
+/** The collapsed categories of each server, whichever account is active. */
 export const collapsedIdsAtom = stateAtom<typeof CollapsedIdsSchema.Type>({});
 
 function loadCollapsedIds(): void {
