@@ -39,6 +39,11 @@ import { Separator } from "@/components/ui/separator";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { confirmLeaving } from "@/lib/use-app-navigation";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
+import {
+  collapsedIdsAtom,
+  collapsedIdsOf,
+  updateCollapsedIds,
+} from "@/lib/collapsed-categories";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { tryGetItem, trySetItem } from "@/lib/account-storage";
 import { readPositionsAtom } from "@/lib/read-positions-store";
@@ -101,8 +106,6 @@ type SidebarProps = {
   onSelectThread: (thread: ServerThread) => void;
   onOpenThreadSettings: (thread: ServerThread) => void;
 };
-
-const NO_COLLAPSED_IDS: ReadonlySet<ServerChannelId> = new Set();
 
 const CHANNEL_PANEL_WIDTH_KEY = "runelink.demo.channels-sidebar-width";
 const DEFAULT_CHANNEL_PANEL_WIDTH = 280;
@@ -182,9 +185,6 @@ export function Sidebar({
   const [serverPendingLeave, setServerPendingLeave] = useState<Server | null>(
     null
   );
-  const [collapsedIdsByServerKey, setCollapsedIdsByServerKey] = useState<
-    Record<ResourceKey<ServerId>, ReadonlySet<ServerChannelId>>
-  >({});
   const [pendingSelection, setPendingSelection] =
     useState<PendingSelection | null>(null);
   const previousSelectionRef = useRef({
@@ -250,6 +250,9 @@ export function Sidebar({
   const shownServerKey = selectedServer
     ? resourceKey(selectedServer.server)
     : null;
+  const collapsedIds = useAtomValue(collapsedIdsAtom, (state) =>
+    collapsedIdsOf(state, shownServerKey)
+  );
   const createChannelServer = createChannelRequest
     ? servers.find(({ server }) =>
         sameResource(server, createChannelRequest.server)
@@ -563,22 +566,10 @@ export function Sidebar({
                 selectedThreadId={pendingSelection ? null : selectedThreadId}
                 onSelectThread={onSelectThread}
                 onOpenThreadSettings={onOpenThreadSettings}
-                collapsedIds={
-                  (shownServerKey === null
-                    ? undefined
-                    : collapsedIdsByServerKey[shownServerKey]) ??
-                  NO_COLLAPSED_IDS
-                }
+                collapsedIds={collapsedIds}
                 onCollapsedIdsChange={(update) => {
                   if (shownServerKey === null) return;
-                  const key = shownServerKey;
-                  setCollapsedIdsByServerKey((current) => {
-                    const previous = current[key] ?? NO_COLLAPSED_IDS;
-                    const next = update(previous);
-                    return next === previous
-                      ? current
-                      : { ...current, [key]: next };
-                  });
+                  updateCollapsedIds(shownServerKey, update);
                 }}
                 isLoading={isLoading}
                 error={error}
