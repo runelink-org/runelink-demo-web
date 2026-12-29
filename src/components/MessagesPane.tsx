@@ -2,7 +2,6 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
-import { restoreTextareaSelection } from "@/lib/textarea-selection";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { formatMessagePreview } from "@/lib/message-preview";
 import {
@@ -45,7 +44,6 @@ import {
   PanelRight,
   ServerCrash,
   Users,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -65,9 +63,11 @@ import {
   conversationTitle,
 } from "@/lib/conversation";
 import type { Conversation } from "@/lib/conversation";
+import { isSubmitKey, useIsTouchInput } from "@/lib/touch-input";
 import { hourCycleAtom } from "@/lib/hour-cycle";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  closeMessageEdit,
   EMPTY_COMPOSER,
   getComposer,
   messageComposerAtom,
@@ -98,6 +98,7 @@ import { getState } from "@/lib/atom-registry";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { jumpTo, useOpenMessages } from "@/lib/use-open-messages";
 import { useUserName } from "@/lib/use-user-name";
+import { ComposerNotice } from "./messages/ComposerNotice";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageComposerForm } from "./messages/MessageComposerForm";
 import { MessageListItem } from "./messages/MessageListItem";
@@ -569,7 +570,6 @@ function MessageList({
   onCancelLinkJump,
   scrollContainerRef,
   contentRef,
-  composerRef,
   onScroll,
   activeAccount,
   canModerateMessages,
@@ -597,23 +597,20 @@ function MessageList({
   onCancelLinkJump: () => void;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   contentRef: RefObject<HTMLDivElement | null>;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
   onScroll: () => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
   canModerateMembers: boolean;
   editingMessage: ActiveMessage | null;
-  onEditMessage: (message: ActiveMessage | null) => void;
+  onEditMessage: (message: ActiveMessage) => void;
   onCancelEdit: () => void;
-  onDeleteMessage: (message: Message) => RequestEffect<void>;
+  onDeleteMessage: (message: ActiveMessage) => void;
   onReply?: (message: ActiveMessage) => void;
   onStartThread: (message: ActiveMessage) => void;
   onOpenRoute: (route: AppRoute) => void;
   // The read position the new messages divider follows, if it is shown
   newMessagesAfter: MessagePosition | null | undefined;
 }) {
-  const [messagePendingDelete, setMessagePendingDelete] =
-    useState<Message | null>(null);
   const handleJumpToMessage = useCallback(
     (id: MessageId) => {
       if (jumpToMessage(id)) {
@@ -681,10 +678,11 @@ function MessageList({
     onJumpToMessage: handleJumpToMessage,
     canModerateMembers,
     onCancelEdit,
-    onDeleteMessage: setMessagePendingDelete,
+    onDeleteMessage,
     onStartThread,
     onOpenRoute,
   };
+  const editedIn: "row" | "composer" = useIsTouchInput() ? "composer" : "row";
   const messageProps = (message: ActiveMessage) => ({
     message,
     compactTimestamp: messageFormats.time.format(new Date(message.created_at)),
@@ -698,7 +696,7 @@ function MessageList({
       (Boolean(activeAccount) &&
         Boolean(message.author) &&
         sameUserRef(activeAccount, message.author)),
-    editing: editingMessage?.id === message.id ? editingMessage : null,
+    editedIn: editingMessage?.id === message.id ? editedIn : null,
   });
 
   // At the start of a thread, the message it started from. It shows before the
@@ -818,16 +816,6 @@ function MessageList({
           )}
         </Button>
       ) : null}
-      <DeleteMessageDialog
-        composerRef={composerRef}
-        message={messagePendingDelete}
-        onOpenChange={(open) => {
-          if (!open) {
-            setMessagePendingDelete(null);
-          }
-        }}
-        onDeleteMessage={onDeleteMessage}
-      />
     </div>
   );
 }
@@ -978,6 +966,8 @@ export function MessagesPane({
   const shownMessagesKey = useDeferredValue(selectedChannelKey);
   const [channelPendingDelete, setChannelPendingDelete] =
     useState<ServerChannel | null>(null);
+  const [messagePendingDelete, setMessagePendingDelete] =
+    useState<ActiveMessage | null>(null);
   const [threadPendingDelete, setThreadPendingDelete] =
     useState<ServerThread | null>(null);
   const [isMembersPaneOpen, setIsMembersPaneOpen] = useState(() =>
@@ -992,6 +982,7 @@ export function MessagesPane({
     selectedChannelKey,
     (state) => state.editing?.message ?? null
   );
+  const isTouchInput = useIsTouchInput();
   const focusedInput = useComposerValue(
     selectedChannelKey,
     (state) => state.focusedInput
@@ -1018,36 +1009,52 @@ export function MessagesPane({
   const targetAuthorName = useUserName(targetMessage?.author ?? null);
   const isStartingThread = composerTarget?.kind === "thread";
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   // Stable callbacks for the memoized message rows
-  const setEditing = useCallback(
-    (message: ActiveMessage | null) => {
-      if (selectedChannelKey !== null) {
-        updateChannel(selectedChannelKey, (state) => ({
-          ...state,
-          focusedInput: message ? "edit" : "draft",
-          editing: message
-            ? {
+  const startEditing = useCallback(
+    (message: ActiveMessage) => {
+      if (selectedChannelKey === null) return;
+      updateChannel(selectedChannelKey, (state) =>
+        // Editing it again keeps what was typed. An edit being saved stays
+        // too, since that may fail.
+        state.editing?.isSaving === true ||
+        state.editing?.message.id === message.id
+          ? state
+          : {
+              ...state,
+              focusedInput: "edit",
+              editing: {
                 session: {},
                 message,
                 body: message.body,
                 selection: null,
                 isSaving: false,
                 error: null,
-              }
-            : null,
-        }));
-      }
+              },
+            }
+      );
+      if (isTouchInput) textareaRef.current?.focus();
     },
-    [selectedChannelKey]
+    [isTouchInput, selectedChannelKey]
   );
 
   const setComposerTarget = useCallback(
     (target: ComposerTarget | null) => {
       if (selectedChannelKey !== null) {
-        updateChannel(selectedChannelKey, (state) => ({ ...state, target }));
+        updateChannel(selectedChannelKey, (state) => ({
+          ...state,
+          target,
+          // It takes the input from an open edit, unless the edit is being
+          // saved, since that may fail
+          editing:
+            isTouchInput && state.editing?.isSaving !== true
+              ? null
+              : state.editing,
+        }));
       }
     },
-    [selectedChannelKey]
+    [isTouchInput, selectedChannelKey]
   );
 
   function setSendError(message: string | null) {
@@ -1060,7 +1067,6 @@ export function MessagesPane({
   }
 
   const [composerHeight, setComposerHeight] = useState(DEFAULT_COMPOSER_HEIGHT);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const focusComposer = useCallback(() => {
     textareaRef.current?.focus({ preventScroll: true });
   }, []);
@@ -1141,13 +1147,6 @@ export function MessagesPane({
     };
   }, [sendError, selectedChannelKey]);
 
-  useLayoutEffect(() => {
-    const input = textareaRef.current;
-    if (!input || selectedChannelKey === null) return;
-    restoreTextareaSelection(input, getComposer(selectedChannelKey).selection);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore selection when the composer becomes available.
-  }, [canCompose, selectedChannelKey]);
-
   useEffect(() => {
     if (
       !canCompose ||
@@ -1188,6 +1187,7 @@ export function MessagesPane({
     // Each time a channel opens, it decides where to open again
     hasOpenedRef.current = false;
     setIsFarFromNewest(false);
+    setMessagePendingDelete(null);
   }, [selectedChannelKey]);
 
   useLayoutEffect(() => {
@@ -1668,7 +1668,7 @@ export function MessagesPane({
       ) {
         event.preventDefault();
         scrollToBottomOnEditRef.current = true;
-        setEditing(latest);
+        startEditing(latest);
       }
       return;
     }
@@ -1676,13 +1676,7 @@ export function MessagesPane({
       setComposerTarget(null);
       return;
     }
-    if (
-      event.key !== "Enter" ||
-      event.shiftKey ||
-      event.nativeEvent.isComposing
-    ) {
-      return;
-    }
+    if (!isSubmitKey(event)) return;
 
     event.preventDefault();
     await handleSubmit();
@@ -1944,24 +1938,14 @@ export function MessagesPane({
           onCancelLinkJump={handleCancelLinkJump}
           scrollContainerRef={scrollContainerRef}
           contentRef={messageContentRef}
-          composerRef={textareaRef}
           onScroll={handleMessagesScroll}
           activeAccount={activeAccount}
           canModerateMessages={canModerateMessages}
           canModerateMembers={canModerateMembers}
           editingMessage={editingMessage}
-          onEditMessage={setEditing}
+          onEditMessage={startEditing}
           onCancelEdit={focusComposer}
-          onDeleteMessage={(message) =>
-            deleteMessage(message).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  if (editingMessage?.id === message.id) setEditing(null);
-                  textareaRef.current?.focus({ preventScroll: true });
-                })
-              )
-            )
-          }
+          onDeleteMessage={setMessagePendingDelete}
           onReply={canCompose ? replyToMessage : undefined}
           onStartThread={startThreadFrom}
           onOpenRoute={onOpenRoute}
@@ -2028,14 +2012,21 @@ export function MessagesPane({
               />
               <button
                 type="button"
-                className="group mb-1 flex h-2 w-full cursor-row-resize touch-none items-start justify-center"
+                className="group mb-1 flex h-2 w-full cursor-row-resize touch-none items-start justify-center pointer-coarse:hidden"
                 onPointerDown={handleComposerResizeStart}
                 aria-label="Resize message input"
               >
                 <span className="h-1.5 w-10 rounded-full bg-border/80 transition-colors group-hover:bg-muted-foreground/50" />
               </button>
-              {targetMessage ? (
-                <div className="mb-2 flex min-w-0 items-center gap-2 rounded-xl bg-muted/55 px-4 py-2 text-xs text-muted-foreground">
+              {targetMessage && !(isTouchInput && editingMessage) ? (
+                <ComposerNotice
+                  cancelLabel={
+                    isStartingThread ? "Cancel thread" : "Cancel reply"
+                  }
+                  onCancel={() => {
+                    setComposerTarget(null);
+                  }}
+                >
                   {isStartingThread ? (
                     <>
                       <MessageSquareText className="size-3.5 shrink-0" />
@@ -2060,21 +2051,7 @@ export function MessagesPane({
                       ? formatMessagePreview(targetMessage.body)
                       : deletedTargetHint}
                   </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-6 shrink-0"
-                    aria-label={
-                      isStartingThread ? "Cancel thread" : "Cancel reply"
-                    }
-                    onClick={() => {
-                      setComposerTarget(null);
-                    }}
-                  >
-                    <X className="size-3.5" />
-                  </Button>
-                </div>
+                </ComposerNotice>
               ) : null}
               <MessageComposerForm
                 placeholder={
@@ -2091,6 +2068,7 @@ export function MessagesPane({
                   void handleKeyDown(event);
                 }}
                 onSubmit={handleFormSubmit}
+                onDeleteMessage={setMessagePendingDelete}
               />
             </div>
           ) : null}
@@ -2144,6 +2122,28 @@ export function MessagesPane({
         </>
       ) : null}
 
+      <DeleteMessageDialog
+        key={selectedChannelKey}
+        composerRef={textareaRef}
+        message={messagePendingDelete}
+        onOpenChange={(open) => {
+          if (open) return;
+          // A deletion may finish after another channel's dialog has opened
+          setMessagePendingDelete((pending) =>
+            pending === messagePendingDelete ? null : pending
+          );
+        }}
+        onDeleteMessage={(message) =>
+          deleteMessage(message).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                closeMessageEdit(message);
+                textareaRef.current?.focus({ preventScroll: true });
+              })
+            )
+          )
+        }
+      />
       <DeleteThreadsDialog
         threads={threadPendingDelete === null ? null : [threadPendingDelete]}
         isPost

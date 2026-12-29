@@ -46,9 +46,10 @@ type MessageListItemProps = {
   editedTimestamp: string | null;
   canDeleteMessage: boolean;
   canModerateMembers: boolean;
-  editing: ActiveMessage | null;
+  // Where it is being edited, if it is
+  editedIn: "row" | "composer" | null;
   // Not until the message has loaded
-  onEdit?: (message: ActiveMessage | null) => void;
+  onEdit?: (message: ActiveMessage) => void;
   onCancelEdit: () => void;
   onReply?: (message: ActiveMessage) => void;
   onJumpToMessage: (id: MessageId) => void;
@@ -134,7 +135,7 @@ function MessageListItemContent({
   editedTimestamp,
   canDeleteMessage,
   canModerateMembers,
-  editing,
+  editedIn,
   onEdit,
   onCancelEdit,
   onReply,
@@ -150,6 +151,7 @@ function MessageListItemContent({
     conversation.thread.starter_message_id === message.id;
   const contextMenu = useContextActionsMenu();
   const authorContextMenu = useContextActionsMenu();
+  const isEditedInRow = editedIn === "row";
   const isOneLine = !message.body.includes("\n");
   // The original of a reply as it is now, unless the host sent none
   const replyPreview = message.reply_preview;
@@ -188,10 +190,11 @@ function MessageListItemContent({
         id={`message-${message.id}`}
         data-message-id={message.id}
         tabIndex={-1}
-        {...(editing ? {} : contextMenu.targetProps)}
+        {...(isEditedInRow ? {} : contextMenu.targetProps)}
         className={cn(
           "group relative rounded-2xl border border-transparent px-3 py-1.5 pr-9 transition-colors hover:bg-muted",
-          editing && "bg-muted pr-3"
+          isEditedInRow && "bg-muted pr-3",
+          editedIn === "composer" && "bg-primary/14 hover:bg-primary/14"
         )}
       >
         {replyTo === null ? null : (
@@ -256,7 +259,7 @@ function MessageListItemContent({
             )}
           </div>
         )}
-        {editing ? null : (
+        {isEditedInRow ? null : (
           <div
             className={`absolute right-1 z-10 flex w-8 justify-end ${
               isCompact && isOneLine
@@ -326,18 +329,13 @@ function MessageListItemContent({
                 </span>
               </div>
             )}
-            {editing ? (
+            {isEditedInRow ? (
               <InlineMessageEditor
-                message={editing}
                 channelKey={resourceKey(
                   conversationTextChannelRef(conversation)
                 )}
-                onDelete={() => {
-                  onDeleteMessage(message);
-                }}
-                onClose={(reason) => {
-                  if (reason === "cancel") onCancelEdit();
-                }}
+                onDelete={onDeleteMessage}
+                onCancel={onCancelEdit}
               />
             ) : (
               <div
