@@ -12,6 +12,7 @@ import {
 } from "@runelink/sdk";
 import type {
   ActiveMessage,
+  DmChannel,
   Message,
   MessageId,
   MessageIdempotencyKey,
@@ -57,6 +58,8 @@ import {
 import { sameUserRef, tryGetItem, trySetItem } from "@/lib/account-storage";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
 import { DmAvatar } from "@/components/dms/DmAvatar";
+import { DmUserAvatarButton } from "@/components/dms/DmUserAvatarButton";
+import { otherDmUserRef } from "@/lib/dm-display";
 import {
   composerPlaceholder,
   conversationRoute,
@@ -156,6 +159,7 @@ type MessagesPaneProps = {
   // Whether the user started the open thread or can edit its parent channel
   canManageThread: boolean;
   onOpenThreadSettings: (thread: ServerThread) => void;
+  onOpenDmSettings: (dmChannel: DmChannel) => void;
   onOpenRoute: (route: AppRoute) => void;
   onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
   onEditChannel: (channel: ServerChannel) => void;
@@ -935,6 +939,7 @@ export function MessagesPane({
   onStartThread,
   canManageThread,
   onOpenThreadSettings,
+  onOpenDmSettings,
   onOpenRoute,
   onDeleteChannel,
   onEditChannel,
@@ -1746,24 +1751,39 @@ export function MessagesPane({
   function getHeaderContent(openConversation: Conversation) {
     if (openConversation.kind === "dm") {
       const { dmChannel, name, avatarUsers } = openConversation;
+      const avatar = (
+        <DmAvatar
+          kind={dmChannel.kind}
+          users={avatarUsers}
+          cutoutClassName="bg-background"
+        />
+      );
       return {
         // Spaced further than an icon, since its badge sticks out
         icon: (
           <div className="mr-1 shrink-0">
-            <DmAvatar
-              kind={dmChannel.kind}
-              users={avatarUsers}
-              cutoutClassName="bg-background"
-            />
+            {dmChannel.kind === "one_to_one" ? (
+              <DmUserAvatarButton
+                userRef={otherDmUserRef(dmChannel, activeAccount)}
+              >
+                {avatar}
+              </DmUserAvatarButton>
+            ) : (
+              avatar
+            )}
           </div>
         ),
         title: name,
+        onTitleClick: () => {
+          onOpenDmSettings(dmChannel);
+        },
         renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => (
           <DmActionsMenu
             contextMenu={menu}
             dmChannel={dmChannel}
             name={name}
             forceVisible
+            onOpenSettings={onOpenDmSettings}
           />
         ),
       };

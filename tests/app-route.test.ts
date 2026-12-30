@@ -165,6 +165,9 @@ it("DM routes name the DM channel's host and keep message links", () => {
     screen: "dm-members",
     dmChannelRef,
   });
+  const settingsRoute = { screen: "dm-settings" as const, dmChannelRef };
+  assert.equal(getAppRoutePath(settingsRoute), `${path}/settings`);
+  assert.deepEqual(parseAppRoute(`${path}/settings`), settingsRoute);
   assert.deepEqual(parseAppRoute("/dms"), { screen: "dms" });
   assert.equal(parseAppRoute(`/dms/localhost/not-a-uuid`), null);
 });

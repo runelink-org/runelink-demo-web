@@ -346,16 +346,14 @@ export function useAppNavigation() {
       case "dms": {
         // Only closing a DM forgets it, as the DMs also open on their list
         // while they refresh
-        if (
-          previousRoute.screen === "dm" ||
-          previousRoute.screen === "dm-members"
-        ) {
+        if ("dmChannelRef" in previousRoute) {
           selectDmChannel(null);
         }
         break;
       }
       case "dm":
-      case "dm-members": {
+      case "dm-members":
+      case "dm-settings": {
         selectDmChannel(route.dmChannelRef);
         break;
       }

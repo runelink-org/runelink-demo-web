@@ -26,7 +26,7 @@ export function SettingsLayout({
             size="icon"
             className="-ml-2 size-9 shrink-0 rounded-full"
             onClick={onBack}
-            aria-label={`Back from ${noun.toLowerCase()} settings`}
+            aria-label={`Back from ${noun} settings`}
           >
             <ArrowLeft className="size-4" />
           </Button>

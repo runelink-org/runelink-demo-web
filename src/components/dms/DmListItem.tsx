@@ -21,12 +21,14 @@ type DmListItemProps = {
   dmChannel: DmChannel;
   isSelected: boolean;
   onSelect: (dmChannel: DmChannel) => void;
+  onOpenSettings: (dmChannel: DmChannel) => void;
 };
 
 export function DmListItem({
   dmChannel,
   isSelected,
   onSelect,
+  onOpenSettings,
 }: DmListItemProps) {
   const contextMenu = useContextActionsMenu();
   const account = useAtomValue(authAtom, getActiveAccount);
@@ -70,6 +72,7 @@ export function DmListItem({
           contextMenu={contextMenu}
           dmChannel={dmChannel}
           name={name}
+          onOpenSettings={onOpenSettings}
           className="absolute top-1/2 right-2 -translate-y-1/2"
         />
       }
