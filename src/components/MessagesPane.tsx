@@ -104,7 +104,7 @@ import {
   useContextActionsMenu,
 } from "@/lib/use-context-actions-menu";
 import { jumpTo, useOpenMessages } from "@/lib/use-open-messages";
-import { useUserName } from "@/lib/use-user-name";
+import { useAuthorName } from "@/lib/use-user-name";
 import { ComposerNotice } from "./messages/ComposerNotice";
 import { DeleteMessageDialog } from "./messages/DeleteMessageDialog";
 import { MessageComposerForm } from "./messages/MessageComposerForm";
@@ -150,7 +150,6 @@ type MessagesPaneProps = {
   emptyState: { header: string; title: string; description?: string };
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
-  canModerateMembers: boolean;
   canDeleteChannel: boolean;
   // Goes back to the sidebar on narrow layouts
   onDeselectChannel: () => void;
@@ -313,6 +312,11 @@ function clampComposerHeight(value: number): number {
   return Math.min(MAX_COMPOSER_HEIGHT, Math.max(MIN_COMPOSER_HEIGHT, value));
 }
 
+// When a message shows as sent, which admins can choose
+function shownTime(message: Message): string {
+  return message.displayed_created_at ?? message.created_at;
+}
+
 function shouldCompactMessage(
   current: Message,
   previous: Message | undefined,
@@ -335,9 +339,13 @@ function shouldCompactMessage(
     return false;
   }
 
+  if (current.profile?.id !== previous.profile?.id) return false;
+
+  // Shown times can be in another order than messages
   return (
-    Date.parse(current.created_at) - Date.parse(previous.created_at) <=
-    COMPACT_MESSAGE_WINDOW_MS
+    Math.abs(
+      Date.parse(shownTime(current)) - Date.parse(shownTime(previous))
+    ) <= COMPACT_MESSAGE_WINDOW_MS
   );
 }
 
@@ -572,7 +580,6 @@ function MessageList({
   onScroll,
   activeAccount,
   canModerateMessages,
-  canModerateMembers,
   editingMessage,
   onEditMessage,
   onCancelEdit,
@@ -599,7 +606,6 @@ function MessageList({
   onScroll: () => void;
   activeAccount: UserRef | null;
   canModerateMessages: boolean;
-  canModerateMembers: boolean;
   editingMessage: ActiveMessage | null;
   onEditMessage: (message: ActiveMessage) => void;
   onCancelEdit: () => void;
@@ -675,7 +681,6 @@ function MessageList({
   const rowProps = {
     conversation,
     onJumpToMessage: handleJumpToMessage,
-    canModerateMembers,
     onCancelEdit,
     onDeleteMessage,
     onStartThread,
@@ -684,8 +689,12 @@ function MessageList({
   const editedIn: "row" | "composer" = useIsTouchInput() ? "composer" : "row";
   const messageProps = (message: ActiveMessage) => ({
     message,
-    compactTimestamp: messageFormats.time.format(new Date(message.created_at)),
-    fullTimestamp: formatMessageTimestamp(message.created_at, messageFormats),
+    compactTimestamp: messageFormats.time.format(new Date(shownTime(message))),
+    fullTimestamp: formatMessageTimestamp(shownTime(message), messageFormats),
+    timestampTitle:
+      message.displayed_created_at === null
+        ? undefined
+        : `Shown as sent ${messageFormats.edited.format(new Date(message.displayed_created_at))}\nSent ${messageFormats.edited.format(new Date(message.created_at))}`,
     editedTimestamp:
       message.edited_at === null
         ? null
@@ -927,7 +936,6 @@ export function MessagesPane({
   emptyState,
   activeAccount,
   canModerateMessages,
-  canModerateMembers,
   canDeleteChannel,
   onDeselectChannel,
   onStartThread,
@@ -1006,7 +1014,7 @@ export function MessagesPane({
       : (selectedMessages.find(
           (message) => message.id === composerTarget.message.id
         ) ?? composerTarget.message);
-  const targetAuthorName = useUserName(targetMessage?.author ?? null);
+  const targetAuthorName = useAuthorName(targetMessage ?? null);
   const isStartingThread = composerTarget?.kind === "thread";
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1975,7 +1983,6 @@ export function MessagesPane({
           onScroll={handleMessagesScroll}
           activeAccount={activeAccount}
           canModerateMessages={canModerateMessages}
-          canModerateMembers={canModerateMembers}
           editingMessage={editingMessage}
           onEditMessage={startEditing}
           onCancelEdit={focusComposer}

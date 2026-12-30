@@ -19,7 +19,7 @@ import { readPositionsAtom } from "@/lib/read-positions-store";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { threadsAtom } from "@/lib/thread-state";
 import { runOrToast } from "@/lib/toast-failure";
-import { usersAtom } from "@/lib/users-store";
+import { useNameSources } from "@/lib/use-user-name";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { usePostList } from "@/lib/use-post-list";
 
@@ -44,7 +44,7 @@ export function PostNavigation({
   const list = usePostList(channel, query, false);
   const threads = useAtomValue(threadsAtom);
   const readPositions = useAtomValue(readPositionsAtom);
-  const { userByRefKey } = useAtomValue(usersAtom);
+  const nameSources = useNameSources();
   const [isFinding, setIsFinding] = useState(false);
   const isMounted = useIsMounted();
   // In a layout effect, to come before the post is marked read
@@ -55,7 +55,7 @@ export function PostNavigation({
   const { previous, next } = adjacentPosts(
     threads,
     readPositions,
-    userByRefKey,
+    nameSources,
     channel,
     list,
     thread

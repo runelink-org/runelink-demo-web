@@ -61,6 +61,7 @@ import {
   applyChosenPresenceStatus,
   applyPresenceStatus,
 } from "@/lib/presence-store";
+import { applyProfileUpsert } from "@/lib/profiles-store";
 import {
   channelRefOf,
   sameResource,
@@ -455,7 +456,7 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
       break;
     }
     case "profile_upserted": {
-      // Profiles aren't shown yet
+      applyProfileUpsert(update.data);
       break;
     }
     case "dm_channel_upserted": {

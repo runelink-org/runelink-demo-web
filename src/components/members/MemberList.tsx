@@ -1,6 +1,6 @@
 import * as Arr from "effect/Array";
 import { useAtomValue } from "@effect/atom-react";
-import type { ServerRole, User } from "@runelink/sdk";
+import type { Profile, ServerRole, User } from "@runelink/sdk";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import {
@@ -15,10 +15,15 @@ import { presenceAtom, selectPresenceStatus } from "@/lib/presence-store";
 import { connectionAtom } from "@/lib/runelink-session";
 import { usersAtom } from "@/lib/users-store";
 import { cn } from "@/lib/utils";
+import { useProfileActions } from "@/lib/profile-actions-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 // Server and DM channel members, which have the same roles
-type Member = { readonly user: User; readonly role: ServerRole };
+type Member = {
+  readonly user: User;
+  readonly profile?: Profile | null;
+  readonly role: ServerRole;
+};
 
 type ContextMenu = ReturnType<typeof useContextActionsMenu>;
 
@@ -42,6 +47,7 @@ function MemberListItem<M extends Member>({
   renderActions,
 }: Pick<MemberListProps<M>, "renderActions"> & { member: M }) {
   const contextMenu = useContextActionsMenu();
+  const { openCard } = useProfileActions();
   const presenceStatus = usePresenceStatus(member.user);
   const isOffline =
     presenceStatus === "offline" || presenceStatus === "invisible";
@@ -51,23 +57,32 @@ function MemberListItem<M extends Member>({
       {...contextMenu.targetProps}
       className="group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted"
     >
-      <div className="relative shrink-0">
-        <UserAvatar
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          openCard({ userRef: member.user }, event.currentTarget);
+        }}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span className="relative shrink-0">
+          <UserAvatar
+            userRef={member.user}
+            className={cn(isOffline && "opacity-50")}
+          />
+          <PresenceBadge
+            userRef={member.user}
+            className="bg-background group-hover:bg-muted"
+          />
+        </span>
+        <UserLabel
           userRef={member.user}
-          className={cn(isOffline && "opacity-50")}
+          className={cn(
+            ROLE_TEXT_CLASS_NAMES[member.role],
+            isOffline && "opacity-50"
+          )}
         />
-        <PresenceBadge
-          userRef={member.user}
-          className="bg-background group-hover:bg-muted"
-        />
-      </div>
-      <UserLabel
-        userRef={member.user}
-        className={cn(
-          ROLE_TEXT_CLASS_NAMES[member.role],
-          isOffline && "opacity-50"
-        )}
-      />
+      </button>
       {renderActions(member, contextMenu)}
     </li>
   );

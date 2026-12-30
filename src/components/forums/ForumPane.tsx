@@ -43,7 +43,7 @@ import {
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import { threadsAtom } from "@/lib/thread-state";
-import { usersAtom } from "@/lib/users-store";
+import { useNameSources } from "@/lib/use-user-name";
 import { usePostList } from "@/lib/use-post-list";
 
 function cardsOf(scroller: HTMLElement): HTMLElement[] {
@@ -105,14 +105,8 @@ export function ForumPane({
     useState<ServerThread | null>(null);
   const threads = useAtomValue(threadsAtom);
   const readPositions = useAtomValue(readPositionsAtom);
-  const { userByRefKey } = useAtomValue(usersAtom);
-  const posts = listedPosts(
-    threads,
-    readPositions,
-    userByRefKey,
-    channel,
-    list
-  );
+  const nameSources = useNameSources();
+  const posts = listedPosts(threads, readPositions, nameSources, channel, list);
   // Where the reader was, restored once the list first shows, as on coming
   // back to it from a post
   const scrollerRef = useRef<HTMLDivElement>(null);

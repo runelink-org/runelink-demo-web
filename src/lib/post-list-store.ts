@@ -46,8 +46,12 @@ import {
   checkMissingThreads,
   storeThreads,
 } from "@/lib/threads-store";
-import { userName, usersAtom } from "@/lib/users-store";
-import type { UsersState } from "@/lib/users-store";
+import {
+  currentProfile,
+  getNameSources,
+  shownUserName,
+} from "@/lib/profiles-store";
+import type { NameSources } from "@/lib/profiles-store";
 
 // How many posts a page lists
 const POST_PAGE_LIMIT = 30;
@@ -105,8 +109,9 @@ export function postListOf(
 }
 
 /**
- * The parts of a user's shown name and of their `name@host` that a query's
- * creator filter matches, as hosts match it, or null for those it doesn't.
+ * The parts of a post's shown name and of its creator's `name@host` that a
+ * query's creator filter matches, as hosts match it, or null for those it
+ * doesn't. A deleted creator is null.
  */
 export function creatorMatch(
   {
@@ -114,37 +119,44 @@ export function creatorMatch(
     isCreatorExact,
   }: Pick<PostListQuery, "creator" | "isCreatorExact">,
   shownName: string,
-  { name, host }: UserRef
+  userRef: UserRef | null
 ): { shownName: TextRange | null; userRef: TextRange | null } {
   const text = creator.toLowerCase();
-  const userRef = `${name}@${host}`;
-  if (!isCreatorExact) {
-    return {
-      shownName: rangeOf(shownName, text),
-      userRef: rangeOf(text.includes("@") ? userRef : name, text),
-    };
-  }
   return {
     shownName:
-      shownName.toLowerCase() === text ? rangeOf(shownName, text) : null,
-    userRef: [name, `@${host}`, userRef].includes(text)
-      ? rangeOf(userRef, text)
-      : null,
+      !isCreatorExact || shownName.toLowerCase() === text
+        ? rangeOf(shownName, text)
+        : null,
+    userRef: userRef && userRefMatch(userRef, text, isCreatorExact),
   };
+}
+
+function userRefMatch(
+  { name, host }: UserRef,
+  text: string,
+  isExact: boolean
+): TextRange | null {
+  const userRef = `${name}@${host}`;
+  if (!isExact) return rangeOf(text.includes("@") ? userRef : name, text);
+  return [name, `@${host}`, userRef].includes(text)
+    ? rangeOf(userRef, text)
+    : null;
 }
 
 function matchesCreator(
   query: PostListQuery,
-  userByRefKey: UsersState["userByRefKey"],
-  creator: ServerThread["creator"]
+  sources: NameSources,
+  { host, server_id, creator, starter_preview }: ServerThread
 ): boolean {
   if (query.creator === "") return true;
-  if (creator === null) return false;
-  const { shownName, userRef } = creatorMatch(
-    query,
-    userName(userByRefKey, creator),
-    creator
-  );
+  const profile = starter_preview?.profile ?? null;
+  const profileName =
+    profile && currentProfile(sources, host, profile).display_name;
+  const name =
+    profileName ??
+    (creator && shownUserName(sources, { host, id: server_id }, creator));
+  if (name === null) return false;
+  const { shownName, userRef } = creatorMatch(query, name, creator);
   return shownName !== null || userRef !== null;
 }
 
@@ -206,7 +218,7 @@ function positionInList(
 
 function matchesQuery(
   query: PostListQuery,
-  userByRefKey: UsersState["userByRefKey"],
+  sources: NameSources,
   thread: ServerThread,
   isJoined: boolean
 ): boolean {
@@ -217,7 +229,7 @@ function matchesQuery(
   if (query.title !== "" && rangeOf(thread.title ?? "", query.title) === null) {
     return false;
   }
-  return matchesCreator(query, userByRefKey, thread.creator);
+  return matchesCreator(query, sources, thread);
 }
 
 /**
@@ -228,7 +240,7 @@ function matchesQuery(
 export function listedPosts(
   threads: ThreadsState,
   readPositions: ReadPositionsState,
-  userByRefKey: UsersState["userByRefKey"],
+  sources: NameSources,
   channel: ChannelOfList,
   list: PostList
 ): readonly ServerThread[] {
@@ -242,7 +254,7 @@ export function listedPosts(
       isThreadOf(thread, serverRef, channel.id) &&
       matchesQuery(
         query,
-        userByRefKey,
+        sources,
         thread,
         hasReadPosition(readPositions, textChannelRefOf(thread))
       ) &&
@@ -263,14 +275,14 @@ export function listedPosts(
 export function adjacentPosts(
   threads: ThreadsState,
   readPositions: ReadPositionsState,
-  userByRefKey: UsersState["userByRefKey"],
+  sources: NameSources,
   channel: ChannelOfList,
   list: PostList,
   thread: ServerThread
 ): { previous: ServerThread | undefined; next: ServerThread | undefined } {
   const { query } = list;
   const positions = list.openedReadPositions ?? readPositions;
-  const posts = listedPosts(threads, positions, userByRefKey, channel, list);
+  const posts = listedPosts(threads, positions, sources, channel, list);
   const positionOf = (post: ServerThread) =>
     positionInList(positions, channel, query, post);
   // The thread given may have old activity
@@ -461,7 +473,7 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
   const expected = listedPosts(
     getState(threadsAtom),
     readPositions,
-    getState(usersAtom).userByRefKey,
+    getNameSources(),
     channel,
     { ...list, isLoaded: true, next }
   ).filter(
@@ -502,7 +514,7 @@ export const findNextPost = Effect.fn("PostList.findNext")(function* (
     const { next } = adjacentPosts(
       getState(threadsAtom),
       getState(readPositionsAtom),
-      getState(usersAtom).userByRefKey,
+      getNameSources(),
       channel,
       list,
       thread

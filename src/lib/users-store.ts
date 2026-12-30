@@ -178,20 +178,6 @@ export const fetchUserByRef = Effect.fn("Users.fetchByRef")(function* (
   return reply.data;
 });
 
-/** Changes the account's display name, or clears it with null. */
-export const updateDisplayName = Effect.fn("Users.updateDisplayName")(
-  function* (userRef: UserRef, displayName: string | null) {
-    const reply = yield* request({
-      type: "users_update",
-      data: {
-        user_ref: userRef,
-        user_update: { display_name: displayName },
-      },
-    });
-    applyUserUpsert(reply.data);
-  }
-);
-
 /** Which of the users don't exist, such as after a DM couldn't find one. */
 export const findMissingUsers = Effect.fn("Users.findMissing")(function* (
   userRefs: readonly UserRef[]

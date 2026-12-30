@@ -16,14 +16,14 @@ export function UserLabel({
   children?: ReactNode;
 }) {
   return (
-    <div className={cn("min-w-0 flex-1 text-foreground", className)}>
-      <p className="truncate text-sm font-medium">
+    <span className={cn("block min-w-0 flex-1 text-foreground", className)}>
+      <span className="block truncate text-sm font-medium">
         {useUserName(userRef)}
         {children}
-      </p>
-      <p className="truncate text-xs text-muted-foreground">
+      </span>
+      <span className="block truncate text-xs text-muted-foreground">
         {accountStorageKey(userRef)}
-      </p>
-    </div>
+      </span>
+    </span>
   );
 }

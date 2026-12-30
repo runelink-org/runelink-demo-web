@@ -5,7 +5,10 @@ import { sameUserRef } from "@/lib/account-storage";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import { cn } from "@/lib/utils";
 import { typingAtom } from "@/lib/typing-store";
-import { userName, usersAtom } from "@/lib/users-store";
+import { PlaceContext, serverRefOfPlace } from "@/lib/place-context";
+import { shownUserName } from "@/lib/profiles-store";
+import { useNameSources } from "@/lib/use-user-name";
+import { useContext } from "react";
 
 type TypingIndicatorProps = {
   textChannelRef: TextChannelRef;
@@ -66,13 +69,14 @@ function TypingDots() {
 const listFormat = new Intl.ListFormat("en");
 
 function TypingText({ userRefs }: { userRefs: readonly UserRef[] }) {
-  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const sources = useNameSources();
+  const serverRef = serverRefOfPlace(useContext(PlaceContext));
   if (userRefs.length > 3) return "Several people are typing…";
   const verb = userRefs.length === 1 ? "is" : "are";
   // The list's names, in the order its parts name them
   const named = userRefs.values();
   const parts = listFormat.formatToParts(
-    userRefs.map((userRef) => userName(userByRefKey, userRef))
+    userRefs.map((userRef) => shownUserName(sources, serverRef, userRef))
   );
   return (
     <>

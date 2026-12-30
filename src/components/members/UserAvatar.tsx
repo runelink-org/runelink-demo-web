@@ -21,14 +21,14 @@ type UserAvatarProps = {
 /** A user's picture, which is their initials until users have pictures. */
 export function UserAvatar({ userRef, className }: UserAvatarProps) {
   return (
-    <div
+    <span
       className={cn(
         "flex size-8 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary",
         className
       )}
     >
       {initials(useUserName(userRef))}
-    </div>
+    </span>
   );
 }
 
