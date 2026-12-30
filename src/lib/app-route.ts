@@ -113,10 +113,10 @@ export function getContentRoute(
   return { screen: "channel", serverRef, channelId };
 }
 
-// Pushed entries record the path of the entry before them, and those of a
-// thread, that of the page before it if other entries of the channel's threads
-// are between, such as for a jump to a message. Replacing an entry keeps them,
-// since the entries before are the same.
+// Pushed entries record the path of the entry before them. Entries of a thread
+// also record the page its channel's threads were opened from, if other entries
+// of those threads are between, such as for a jump to a message. Replacing an
+// entry keeps both, since the entries before are the same.
 const AppHistoryStateSchema = Schema.Struct({
   previousPath: Schema.String,
   originPath: Schema.optional(Schema.String),
