@@ -4,13 +4,10 @@ import { Ellipsis, MessageCircle, UserRound } from "lucide-react";
 import { useContext } from "react";
 import type { ReactNode } from "react";
 import { IdIcon } from "@/components/icons/IdIcon";
-import { UserLabel } from "@/components/members/UserLabel";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { accountStorageKey, sameUserRef } from "@/lib/account-storage";
@@ -69,11 +66,6 @@ export function UserActionsMenu({
         sideOffset={contextMenu?.anchor ? 0 : 8}
         className="w-60"
       >
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-3 py-2">
-            <UserLabel userRef={userRef} />
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
         {hidesProfile ? null : (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
