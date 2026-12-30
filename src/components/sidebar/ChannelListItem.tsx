@@ -72,8 +72,7 @@ function ChannelRow({
   readsWhenSelected?: boolean;
 }) {
   const prefetchProps = useChannelPrefetch(channel);
-  // Cancel the long press as soon as the tree starts a drag at 5px.
-  const contextMenu = useContextActionsMenu(5);
+  const contextMenu = useContextActionsMenu({ isDraggable: canDeleteChannel });
   return (
     <SidebarRow
       {...rowProps}
