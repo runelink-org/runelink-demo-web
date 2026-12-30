@@ -68,6 +68,8 @@ it("a forum's list round-trips through the channel URL, without defaults", () =>
     url.pathname
   );
   assert.ok(isSamePage(route, { ...route, postListQuery: query }));
+  // An exact match needs a creator
+  assert.deepEqual(parseAppRoute(url.pathname, "?creator_exact=true"), route);
   // Invalid parameters are the default, without affecting the others
   assert.deepEqual(parseAppRoute(url.pathname, "?status=x&sort=x"), route);
   assert.deepEqual(parseAppRoute(url.pathname, "?status=all&sort=x"), {
@@ -262,6 +264,19 @@ it("a thread's back button goes to its parent channel only if it was opened from
     `${threadPath}?message=${fixtures.uuid(10)}`
   );
   assert.equal(afterJump.previousPath, threadPath);
+  // As does moving on to another thread of the channel
+  assert.deepEqual(
+    threadBackRoute(
+      serverRef,
+      channelId,
+      pushedHistoryState(
+        fromParent,
+        threadPath,
+        `${channelPath}/threads/${fixtures.uuid(12)}`
+      )
+    ),
+    channelRoute
+  );
   assert.deepEqual(
     threadBackRoute(serverRef, channelId, afterJump),
     channelRoute

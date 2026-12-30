@@ -56,7 +56,9 @@ import {
   getAppRoutePath,
   getContentRoute,
   isDmRoute,
+  isSamePage,
   threadBackRoute,
+  threadOriginRoute,
 } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import {
@@ -197,8 +199,14 @@ export function App() {
   const pendingMembersServerKeysRef = useRef<Set<ResourceKey<ServerId>>>(
     new Set()
   );
-  const { route, navigate, getCurrentRoute, backOrReplace, reconcileServers } =
-    useAppNavigation();
+  const {
+    route,
+    navigate,
+    getCurrentRoute,
+    backOrReplace,
+    leaveFor,
+    reconcileServers,
+  } = useAppNavigation();
   const previousRouteRef = useRef(route);
   const authReturnRouteRef = useRef<AppRoute | null>(authReturnRoute(route));
   const [manageSessionId, setManageSessionId] = useState(0);
@@ -749,6 +757,14 @@ export function App() {
     resourceKey(route.serverRef) in hydratedServerByKey
       ? route
       : null;
+  // Leaves a thread that is gone for its channel, with a forum's list as it was
+  // when the thread was opened from it
+  function leaveThread(serverRef: ServerRef, channelId: ServerChannelId) {
+    leaveFor(
+      threadOriginRoute(serverRef, channelId, window.history.state) ??
+        getContentRoute(serverRef, channelId)
+    );
+  }
   const openThread = useOpenThread(
     threadRouteOpen && {
       host: threadRouteOpen.serverRef.host,
@@ -759,10 +775,7 @@ export function App() {
     () => {
       const current = getCurrentRoute();
       if (current.screen === "thread" || current.screen === "thread-settings") {
-        navigate(
-          getContentRoute(current.serverRef, current.channelId),
-          "replace"
-        );
+        leaveThread(current.serverRef, current.channelId);
       }
     }
   );
@@ -1608,10 +1621,7 @@ export function App() {
               sameResource(current.serverRef, route.serverRef) &&
               current.threadId === route.threadId
             ) {
-              navigate(
-                getContentRoute(route.serverRef, route.channelId),
-                "replace"
-              );
+              leaveThread(route.serverRef, route.channelId);
             }
           }}
         />
@@ -1701,7 +1711,10 @@ export function App() {
           channel={selectedForum}
           query={route.postListQuery ?? DEFAULT_POST_LIST_QUERY}
           onQueryChange={(postListQuery) => {
-            navigate({ ...route, postListQuery }, "replace");
+            // Unless the user is already leaving
+            if (isSamePage(getCurrentRoute(), route)) {
+              navigate({ ...route, postListQuery }, "replace");
+            }
           }}
           canManage={canDeleteSelectedServer}
           activeAccount={activeAccount}
