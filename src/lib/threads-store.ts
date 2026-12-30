@@ -5,6 +5,7 @@ import type {
   ResourceKey,
   ServerChannel,
   ServerChannelId,
+  ServerId,
   ServerRef,
   ServerThread,
   ServerThreadId,
@@ -13,6 +14,7 @@ import type {
   ServerThreadRef,
   ServerThreadUpdate,
 } from "@runelink/sdk";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { appAtomRegistry, getState, setState } from "@/lib/atom-registry";
@@ -34,7 +36,7 @@ import {
 import { compareResourceVersions } from "@/lib/resource-version";
 import { request, SessionChangedError } from "@/lib/runelink-session";
 import type { RequestEffect } from "@/lib/runelink-session";
-import { serversAtom } from "@/lib/servers-store";
+import { fetchServerWithChannels, serversAtom } from "@/lib/servers-store";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 import type { ParentServerChannel } from "@/lib/runelink-store-utils";
 import {
@@ -57,6 +59,11 @@ let changes = 0;
 let deletedKeys = new Set<ResourceKey<ServerThreadId>>();
 // Threads fetched for their starter messages, each once
 let fetchedForStarters = new Set<ResourceKey<ServerThreadId>>();
+// Servers whose threads are loading, each done once they have
+let serverThreadLoads = new Map<
+  ResourceKey<ServerId>,
+  Deferred.Deferred<void>
+>();
 
 // Messages don't change a thread's version, so of two copies of a version,
 // the one with the later message is newer
@@ -248,6 +255,52 @@ export const loadServerThreads = Effect.fn("Threads.loadServer")(function* (
     { concurrency: 4, discard: true }
   );
 });
+
+/**
+ * Loads a server's channels and its threads that aren't archived at once,
+ * applying both together so that the threads don't move what already shows.
+ * The replies are applied once `beforeApplying` finishes. Threads that fail to
+ * load are only logged.
+ */
+export const loadServerWithThreads = Effect.fn("Threads.loadWithServer")(
+  function* (
+    serverRef: ServerRef,
+    beforeApplying: Effect.Effect<void> = Effect.void
+  ) {
+    const key = resourceKey(serverRef);
+    const loads = serverThreadLoads;
+    const threadsLoaded: Deferred.Deferred<void> = Deferred.makeUnsafe();
+    const threadsReplied: Deferred.Deferred<void> = Deferred.makeUnsafe();
+    const channelsLoaded: Deferred.Deferred<void> = Deferred.makeUnsafe();
+    loads.set(key, threadsLoaded);
+    const loadThreads = loadServerThreads(
+      serverRef,
+      Deferred.succeed(threadsReplied, undefined).pipe(
+        Effect.andThen(Deferred.await(channelsLoaded))
+      )
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Failed to load threads", error)
+      ),
+      Effect.ensuring(Deferred.succeed(threadsReplied, undefined))
+    );
+    const loadChannels = fetchServerWithChannels(
+      serverRef,
+      Deferred.await(threadsReplied).pipe(Effect.andThen(beforeApplying))
+    ).pipe(Effect.tap(Deferred.succeed(channelsLoaded, undefined)));
+    yield* Effect.all([loadThreads, loadChannels], {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(
+      Effect.ensuring(
+        Effect.suspend(() => {
+          if (loads.get(key) === threadsLoaded) loads.delete(key);
+          return Deferred.succeed(threadsLoaded, undefined);
+        })
+      )
+    );
+  }
+);
 
 export const fetchThread = Effect.fn("Threads.fetch")(function* (
   thread: Pick<ServerThread, "host" | "id">
@@ -474,11 +527,17 @@ export function noteThreadMessage(
 
 /**
  * Fetches the thread a starter message names, unless it is loaded, as an
- * archived one isn't. Each is fetched once unless that fails, which is only
- * logged. A starter loaded after its thread was deleted no longer names it.
+ * archived one isn't. If its server's threads are loading, waits for them,
+ * since they likely include it. Each is fetched once unless that fails, which
+ * is only logged. A starter loaded after its thread was deleted no longer
+ * names it.
  */
 export const fetchThreadOfStarter = Effect.fn("Threads.fetchOfStarter")(
-  function* (threadRef: ServerThreadRef) {
+  function* (serverRef: ServerRef, threadRef: ServerThreadRef) {
+    const started = accountGeneration;
+    const loading = serverThreadLoads.get(resourceKey(serverRef));
+    if (loading) yield* Deferred.await(loading);
+    if (accountGeneration !== started) return;
     const key = resourceKey(threadRef);
     if (deletedKeys.has(key)) {
       forgetStartedThread(threadRef);
@@ -546,5 +605,6 @@ bindStoreToActiveAccount(() => {
   accountGeneration += 1;
   deletedKeys = new Set();
   fetchedForStarters = new Set();
+  serverThreadLoads = new Map();
   setState(threadsAtom, initialThreadsState);
 });

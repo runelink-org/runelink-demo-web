@@ -19,6 +19,7 @@ let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
 let readPositions: typeof ReadPositionsStoreModule;
 let servers: typeof ServersStoreModule;
+let runelinkSession: typeof RunelinkSessionModule;
 let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
 let threadState: typeof ThreadStateModule;
 let threads: typeof ThreadsStoreModule;
@@ -92,9 +93,10 @@ beforeAll(() =>
     servers = yield* Effect.promise(
       () => import("../src/lib/servers-store.ts")
     );
-    ({ RunelinkSession: sessionTag } = yield* Effect.promise(
+    runelinkSession = yield* Effect.promise(
       () => import("../src/lib/runelink-session.ts")
-    ));
+    );
+    sessionTag = runelinkSession.RunelinkSession;
     threadState = yield* Effect.promise(
       () => import("../src/lib/thread-state.ts")
     );
@@ -411,6 +413,110 @@ it.effect(
       assert.equal(requests.length, 5);
       assert.deepEqual(registry.get(threadState.threadsAtom).threadByKey, {});
     }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("a server's threads load and show along with its channels", () =>
+  Effect.gen(function* () {
+    const serverRef = { host, id: fixtures.serverId(fixtures.uuid(80)) };
+    const server = fixtures.server({
+      id: serverRef.id,
+      host,
+      title: "Server",
+      description: null,
+      visibility: "public" as const,
+      discoverable: true,
+      created_at: at(0),
+      updated_at: at(0),
+    });
+    const listed = {
+      ...thread,
+      id: fixtures.threadId(fixtures.uuid(81)),
+      server_id: serverRef.id,
+    };
+    const archived = { ...listed, id: fixtures.threadId(fixtures.uuid(82)) };
+    const isLoaded = () => ({
+      server:
+        resourceKey(serverRef) in
+        registry.get(servers.serversAtom).serverWithChannelsByKey,
+      thread:
+        resourceKey(listed) in
+        registry.get(threadState.threadsAtom).threadByKey,
+    });
+    const pending = (type: string) =>
+      requests.filter(({ request }) => request.type === type);
+    const loading = yield* Effect.forkScoped(
+      threads.loadServerWithThreads(serverRef),
+      { startImmediately: true }
+    );
+    assert.equal(requests.length, 2);
+    // For messages that show meanwhile, such as while reconnecting
+    const fetching = yield* Effect.forkScoped(
+      Effect.forEach(
+        [listed, archived],
+        (each) => threads.fetchThreadOfStarter(serverRef, each),
+        { concurrency: "unbounded" }
+      ),
+      { startImmediately: true }
+    );
+    pending("servers_get_with_channels")[0]?.resolve({
+      type: "servers_get_with_channels",
+      data: { server, channels: [] },
+    });
+    yield* Effect.yieldNow;
+    assert.deepEqual(isLoaded(), { server: false, thread: false });
+    assert.equal(pending("threads_get_by_id").length, 0);
+    pending("threads_get_by_server")[0]?.resolve({
+      type: "threads_get_by_server",
+      data: [listed],
+    });
+    yield* Fiber.join(loading);
+    assert.deepEqual(isLoaded(), { server: true, thread: true });
+    yield* Effect.yieldNow;
+    // Only the one that the server's threads didn't include
+    assert.deepEqual(
+      pending("threads_get_by_id").map(({ request }) => request),
+      [
+        {
+          type: "threads_get_by_id",
+          data: { thread_ref: { host, id: archived.id } },
+        },
+      ]
+    );
+    yield* Fiber.interrupt(fetching);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("a server's channels show even if its threads fail to load", () =>
+  Effect.gen(function* () {
+    const serverRef = { host, id: fixtures.serverId(fixtures.uuid(90)) };
+    const loading = yield* Effect.forkScoped(
+      threads.loadServerWithThreads(serverRef),
+      { startImmediately: true }
+    );
+    const [threadsRequest, channelsRequest] = requests;
+    threadsRequest.reject(new runelinkSession.NotConnectedError());
+    channelsRequest.resolve({
+      type: "servers_get_with_channels",
+      data: {
+        server: fixtures.server({
+          id: serverRef.id,
+          host,
+          title: "Server",
+          description: null,
+          visibility: "public" as const,
+          discoverable: true,
+          created_at: at(0),
+          updated_at: at(0),
+        }),
+        channels: [],
+      },
+    });
+    yield* Fiber.join(loading);
+    assert.ok(
+      resourceKey(serverRef) in
+        registry.get(servers.serversAtom).serverWithChannelsByKey
+    );
+  }).pipe(Effect.provideService(sessionTag, session))
 );
 
 it.effect("a message in a thread not loaded yet fetches lists again", () =>

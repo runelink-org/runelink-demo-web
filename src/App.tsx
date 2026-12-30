@@ -125,17 +125,12 @@ import { ForumPane } from "@/components/forums/ForumPane";
 import { useReadPost } from "@/lib/use-read-post";
 import { runFork, runPromise, startApp } from "@/lib/runtime";
 import { startTypingSender } from "@/lib/typing-sender";
-import {
-  createServer,
-  fetchServers,
-  fetchServerWithChannels,
-  serversAtom,
-} from "@/lib/servers-store";
+import { createServer, fetchServers, serversAtom } from "@/lib/servers-store";
 import { removeChannelState } from "@/lib/runelink-updates";
 import { useAppNavigation } from "@/lib/use-app-navigation";
 import { useOpenThread } from "@/lib/use-open-thread";
 import { isThreadOf } from "@/lib/thread-state";
-import { createThread, loadServerThreads } from "@/lib/threads-store";
+import { createThread, loadServerWithThreads } from "@/lib/threads-store";
 import { sameUserRef } from "@/lib/account-storage";
 import { useIsWideLayout } from "@/lib/use-wide-layout";
 import { fetchUserByRef, usersAtom, userName } from "@/lib/users-store";
@@ -188,14 +183,7 @@ function loadServerDetails(
 ) {
   const key = resourceKey(serverRef);
   return Effect.sync(() => pendingServerDetails.add(key)).pipe(
-    Effect.andThen(fetchServerWithChannels(serverRef, beforeApplying)),
-    Effect.andThen(() =>
-      loadServerThreads(serverRef, beforeApplying).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Failed to load threads", error)
-        )
-      )
-    ),
+    Effect.andThen(loadServerWithThreads(serverRef, beforeApplying)),
     Effect.catch((error) =>
       Effect.logWarning("Failed to load server", error).pipe(
         Effect.andThen(

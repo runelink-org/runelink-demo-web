@@ -23,14 +23,18 @@ export function useStartedThread(
   const threadId = thread?.id ?? message.thread_id;
   const isMissing =
     channel !== null && thread === undefined && threadId !== null;
+  const serverId = channel?.server_id;
   // Such as an archived thread, so that its card shows it
   useEffect(() => {
-    if (isMissing && threadId !== null) {
+    if (isMissing && threadId !== null && serverId !== undefined) {
       void runPromise(
-        fetchThreadOfStarter({ host: message.host, id: threadId })
+        fetchThreadOfStarter(
+          { host: message.host, id: serverId },
+          { host: message.host, id: threadId }
+        )
       );
     }
-  }, [isMissing, message.host, threadId]);
+  }, [isMissing, message.host, serverId, threadId]);
   if (channel === null || threadId === null) return null;
   return {
     thread,
