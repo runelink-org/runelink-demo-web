@@ -53,11 +53,12 @@ import {
   storeAccountToken,
   storeHasLoginMethod,
 } from "@/lib/auth-store";
-import type {
-  HostTransportError,
+import type { HostTransportError } from "@/lib/host-transport";
+import {
+  getKnownHostTransport,
   HostUnreachableError,
+  resolveHostTransport,
 } from "@/lib/host-transport";
-import { resolveHostTransport } from "@/lib/host-transport";
 
 type AccountConnectionStatus =
   | "disconnected"
@@ -389,6 +390,17 @@ const normalizeCredentials = (credentials: AccountCredentials) =>
       }),
   });
 
+// Fails if a host that was secure before can't be reached securely now
+const failUnlessSecure = Effect.fn("RunelinkSession.failUnlessSecure")(
+  function* (host: Host) {
+    if (yield* resolveHostTransport(host)) return yield* Effect.never;
+    // Trying again uses the unencrypted connection that was approved
+    return yield* new HostUnreachableError({
+      message: `Unable to connect securely to ${host}.`,
+    });
+  }
+);
+
 function* make(
   handleRunelinkUpdate: (update: WsUpdate) => void
 ): Effect.fn.Return<
@@ -542,18 +554,23 @@ function* make(
       }
       replaceInProgress = true;
 
-      const secure = yield* Effect.raceFirst(
-        resolveHostTransport(host),
-        Deferred.await(cancel)
-      ).pipe(
-        Effect.onError((cause) =>
-          Effect.sync(() => {
-            if (cancelTransport !== cancel) return;
-            cancelTransport = undefined;
-            markReplacementFailed(cause);
-          })
-        )
-      );
+      // A host that was secure before is dialed right away and checked
+      // meanwhile, rather than waiting for the check first
+      const isKnownSecure = getKnownHostTransport(host) === true;
+      const secure =
+        isKnownSecure ||
+        (yield* Effect.raceFirst(
+          resolveHostTransport(host),
+          Deferred.await(cancel)
+        ).pipe(
+          Effect.onError((cause) =>
+            Effect.sync(() => {
+              if (cancelTransport !== cancel) return;
+              cancelTransport = undefined;
+              markReplacementFailed(cause);
+            })
+          )
+        ));
       if (cancelTransport !== cancel) {
         return yield* new ConnectionCancelledError();
       }
@@ -609,10 +626,16 @@ function* make(
         listen
       );
 
-      yield* connection.connect.pipe(
+      const connect = isKnownSecure
+        ? Effect.raceFirst(connection.connect, failUnlessSecure(host))
+        : connection.connect;
+      yield* connect.pipe(
         Effect.onError((cause) =>
           Effect.sync(() => {
-            if (isCurrent(connection)) markReplacementFailed(cause);
+            if (!isCurrent(connection)) return;
+            markReplacementFailed(cause);
+            // It would keep dialing after a failed check
+            run(connection.disconnect);
           })
         )
       );
