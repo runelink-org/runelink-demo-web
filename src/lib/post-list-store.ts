@@ -491,6 +491,37 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
 });
 
 /**
+ * Finds the post after one in a forum's list, loading pages until one has it,
+ * the list ends or a page fails to load. A page that failed before loads
+ * again.
+ */
+export const findNextPost = Effect.fn("PostList.findNext")(function* (
+  channel: ChannelOfList,
+  thread: ServerThread
+) {
+  let hasFailed = false;
+  for (;;) {
+    const list = postListOf(getState(postListsAtom), channel);
+    const { next } = adjacentPosts(
+      getState(threadsAtom),
+      getState(readPositionsAtom),
+      getState(usersAtom).userByRefKey,
+      channel,
+      list,
+      thread
+    );
+    if (next !== undefined || list.next === null || hasFailed) {
+      return next;
+    }
+    yield* loadPostPage(channel, "next");
+    const loaded = postListOf(getState(postListsAtom), channel);
+    hasFailed = loaded.error !== null;
+    // Another load was running, so wait for it
+    if (loaded.isLoading) yield* Effect.sleep("100 millis");
+  }
+});
+
+/**
  * Loads the first page of a channel's list on showing it. If it's loaded,
  * `reload` has it refreshed instead, so that the reader keeps their place. A
  * list loaded before the connection dropped, which may have missed changes,
