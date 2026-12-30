@@ -16,7 +16,6 @@ import {
   loadPostPage,
   postListOf,
   postListsAtom,
-  setPostQuery,
 } from "@/lib/post-list-store";
 import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import { readPositionsAtom } from "@/lib/read-positions-store";
@@ -40,15 +39,12 @@ export function PostNavigation({
   thread: ServerThread;
   onOpenRoute: (route: AppRoute) => void;
 }) {
-  useLayoutEffect(() => {
-    const origin = threadOriginRoute(
-      serverRefOf(channel),
-      channel.id,
-      window.history.state
-    );
-    setPostQuery(channel, origin?.postListQuery ?? DEFAULT_POST_LIST_QUERY);
-  }, [channel]);
-  const list = usePostList(channel, false);
+  const [query] = useState(
+    () =>
+      threadOriginRoute(serverRefOf(channel), channel.id, window.history.state)
+        ?.postListQuery ?? DEFAULT_POST_LIST_QUERY
+  );
+  const list = usePostList(channel, query, false);
   const threads = useAtomValue(threadsAtom);
   const readPositions = useAtomValue(readPositionsAtom);
   const { userByRefKey } = useAtomValue(usersAtom);

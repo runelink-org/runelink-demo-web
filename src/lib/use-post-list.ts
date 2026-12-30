@@ -1,26 +1,33 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resourceKey } from "@runelink/sdk";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 import {
   loadPostList,
   postListOf,
   postListsAtom,
   refreshPostList,
+  setPostQuery,
 } from "@/lib/post-list-store";
+import type { PostListQuery } from "@/lib/post-list-query";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { connectionAtom } from "@/lib/runelink-session";
 import { unloadedThreadActivityAtom } from "@/lib/thread-state";
 import { runPromise } from "@/lib/runtime";
 
 /**
- * A forum's list, which loads for its query, and, if `reloadOnOpen`, refreshes
+ * A forum's list, which loads for the query, and, if `reloadOnOpen`, refreshes
  * each time it's shown or reconnects, as on opening the forum. Activity in
  * posts not loaded refreshes it.
  */
 export function usePostList(
   channel: ForumServerChannel,
+  query: PostListQuery,
   reloadOnOpen: boolean
 ) {
+  // Before the list is painted or loads
+  useLayoutEffect(() => {
+    setPostQuery(channel, query);
+  }, [channel, query]);
   const key = resourceKey({ host: channel.host, id: channel.id });
   const list = useAtomValue(postListsAtom, (lists) =>
     postListOf(lists, channel)

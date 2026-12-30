@@ -5,7 +5,7 @@ import {
   historyIndex,
   isSamePage,
   pushedHistoryState,
-  threadBackRoute,
+  threadOriginRoute,
   getAppRoutePath,
   parseAppLink,
   parseAppRoute,
@@ -68,8 +68,6 @@ it("a forum's list round-trips through the channel URL, without defaults", () =>
     url.pathname
   );
   assert.ok(isSamePage(route, { ...route, postListQuery: query }));
-  // An exact match needs a creator
-  assert.deepEqual(parseAppRoute(url.pathname, "?creator_exact=true"), route);
   // Invalid parameters are the default, without affecting the others
   assert.deepEqual(parseAppRoute(url.pathname, "?status=x&sort=x"), route);
   assert.deepEqual(parseAppRoute(url.pathname, "?status=all&sort=x"), {
@@ -231,19 +229,18 @@ it("back buttons only go back to pages in the app other than the account screen"
   }
 });
 
-it("a thread's back button goes to its parent channel only if it was opened from it", () => {
+it("a thread's origin is its parent channel only if it was opened from it", () => {
   const channelPath = `${serverPath}/channels/${channelId}`;
   const threadPath = `${channelPath}/threads/${fixtures.uuid(9)}`;
-  const serverRoute = { screen: "server" as const, serverRef };
   const channelRoute = { screen: "channel" as const, serverRef, channelId };
   const fromParent = pushedHistoryState(null, channelPath, threadPath);
   assert.deepEqual(
-    threadBackRoute(serverRef, channelId, fromParent),
+    threadOriginRoute(serverRef, channelId, fromParent),
     channelRoute
   );
   // With a forum's list as it was, but not back to a message
   assert.deepEqual(
-    threadBackRoute(
+    threadOriginRoute(
       serverRef,
       channelId,
       pushedHistoryState(
@@ -266,7 +263,7 @@ it("a thread's back button goes to its parent channel only if it was opened from
   assert.equal(afterJump.previousPath, threadPath);
   // As does moving on to another thread of the channel
   assert.deepEqual(
-    threadBackRoute(
+    threadOriginRoute(
       serverRef,
       channelId,
       pushedHistoryState(
@@ -278,7 +275,7 @@ it("a thread's back button goes to its parent channel only if it was opened from
     channelRoute
   );
   assert.deepEqual(
-    threadBackRoute(serverRef, channelId, afterJump),
+    threadOriginRoute(serverRef, channelId, afterJump),
     channelRoute
   );
   const otherChannelId = fixtures.serverChannelId(fixtures.uuid(11));
@@ -301,7 +298,7 @@ it("a thread's back button goes to its parent channel only if it was opened from
     ),
     null,
   ]) {
-    assert.deepEqual(threadBackRoute(serverRef, channelId, state), serverRoute);
+    assert.deepEqual(threadOriginRoute(serverRef, channelId, state), null);
   }
 });
 

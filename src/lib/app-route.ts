@@ -113,10 +113,10 @@ export function getContentRoute(
   return { screen: "channel", serverRef, channelId };
 }
 
-// Pushed entries record the path of the entry before them, and of the page
-// before theirs if another entry of their page is between, such as for a jump
-// to a message, or of another thread in its channel. Replacing an entry keeps
-// them, since the entries before are the same.
+// Pushed entries record the path of the entry before them, and those of a
+// thread, that of the page before it if other entries of the channel's threads
+// are between, such as for a jump to a message. Replacing an entry keeps them,
+// since the entries before are the same.
 const AppHistoryStateSchema = Schema.Struct({
   previousPath: Schema.String,
   originPath: Schema.optional(Schema.String),
@@ -172,7 +172,7 @@ function dmChannelPath(dmChannelRef: DmChannelRef): string {
 function withMessage(
   path: string,
   messageId: MessageId | undefined,
-  otherParams: Record<string, string> = {}
+  otherParams?: Record<string, string>
 ): string {
   const params = new URLSearchParams({
     ...(messageId != null && messageId !== "" && { message: messageId }),
@@ -480,25 +480,17 @@ export function historyIndex(state: unknown): number {
   return (isAppHistoryState(state) ? state.index : undefined) ?? 0;
 }
 
-// Whether both are of the same page, or of threads in the same channel
-function hasSameOrigin(path: string, nextPath: string): boolean {
-  const [pathname = ""] = path.split("?");
-  const [nextPathname = ""] = nextPath.split("?");
-  const threadsPath = /^.+\/threads\//u.exec(pathname)?.[0];
-  return (
-    nextPathname === pathname ||
-    (threadsPath !== undefined && nextPathname.startsWith(threadsPath))
-  );
-}
-
 /** The history state of an entry for `nextPath` pushed over the current one. */
 export function pushedHistoryState(
   currentState: unknown,
   currentPath: string,
   nextPath: string
 ): AppHistoryState {
+  const threadsPath = /^[^?]+\/threads\//u.exec(currentPath)?.[0];
   const originPath =
-    hasSameOrigin(currentPath, nextPath) && isAppHistoryState(currentState)
+    threadsPath !== undefined &&
+    nextPath.startsWith(threadsPath) &&
+    isAppHistoryState(currentState)
       ? (currentState.originPath ?? currentState.previousPath)
       : undefined;
   return {
@@ -531,23 +523,6 @@ export function threadOriginRoute(
   // Not back to a message
   const { messageId: _, ...channelRoute } = route;
   return channelRoute;
-}
-
-/**
- * Where a thread's back button on narrow layouts goes: to its parent channel
- * if the thread was opened from it, or else to its server's channel list.
- */
-export function threadBackRoute(
-  serverRef: ServerRef,
-  channelId: ServerChannelId,
-  state: unknown
-): AppRoute {
-  return (
-    threadOriginRoute(serverRef, channelId, state) ?? {
-      screen: "server",
-      serverRef,
-    }
-  );
 }
 
 export function writeAppRoute(route: AppRoute, mode: "push" | "replace"): void {

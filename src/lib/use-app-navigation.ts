@@ -22,6 +22,7 @@ import {
   isServerRoute,
   parseAppRoute,
   previousRouteOf,
+  threadOriginRoute,
   writeAppRoute,
 } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
@@ -187,18 +188,23 @@ export function useAppNavigation() {
     [navigate]
   );
 
-  // Leaves a page that is gone for `nextRoute`, going back if that is the page
-  // before it, which would otherwise be there twice
-  const leaveFor = useCallback(
-    (nextRoute: AppRoute) => {
-      const previousRoute = previousRouteOf(window.history.state);
-      if (previousRoute !== null && isSamePage(previousRoute, nextRoute)) {
-        leaveWithoutAsking(() => {
-          window.history.back();
-        });
+  // Leaves a thread that is gone for its channel, with a forum's list as it was
+  // when the thread was opened from it
+  const leaveGoneThread = useCallback(
+    (serverRef: ServerRef, channelId: ServerChannelId) => {
+      const state: unknown = window.history.state;
+      const nextRoute =
+        threadOriginRoute(serverRef, channelId, state) ??
+        getContentRoute(serverRef, channelId);
+      const previousRoute = previousRouteOf(state);
+      if (previousRoute === null || !isSamePage(previousRoute, nextRoute)) {
+        navigate(nextRoute, "replace");
         return;
       }
-      navigate(nextRoute, "replace");
+      // Rather than having the channel there twice. The route is already left,
+      // as going back takes a moment, in which it could be left again.
+      routeRef.current = previousRoute;
+      window.history.back();
     },
     [navigate]
   );
@@ -386,7 +392,7 @@ export function useAppNavigation() {
     navigate,
     getCurrentRoute,
     backOrReplace,
-    leaveFor,
+    leaveGoneThread,
     reconcileServers,
   };
 }
