@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resourceKey } from "@runelink/sdk";
 import { useContext } from "react";
+import { membershipsAtom } from "@/lib/memberships-store";
 import { PlaceContext, serverRefOfPlace } from "@/lib/place-context";
 import type { ProfileSubject } from "@/lib/profile-actions-context";
 import { currentProfile, profilesAtom } from "@/lib/profiles-store";
@@ -23,6 +25,13 @@ export function useShownProfile({ userRef, messageProfile }: ProfileSubject): {
       ? currentProfile(state, messageProfile.host, messageProfile.profile)
       : null
   );
+  // Until the members load, it is unknown whether they have a server profile
+  const areMembersLoading = useAtomValue(
+    membershipsAtom,
+    (state) =>
+      serverRef !== null &&
+      (state.isLoadingByServerKey[resourceKey(serverRef)] ?? false)
+  );
   const isUser = messageProfile == null;
   const accountBio = useUserBio(isUser ? userRef : null);
   const profileBio = useProfileBio(
@@ -31,7 +40,9 @@ export function useShownProfile({ userRef, messageProfile }: ProfileSubject): {
   );
   // The account's shows only once the server profile is known to have none
   const isAccountBio =
-    isUser && (serverProfile === null || profileBio.bio === null);
+    isUser &&
+    !areMembersLoading &&
+    (serverProfile === null || profileBio.bio === null);
   return {
     name: shownMessageProfile?.display_name ?? userName,
     bio: isAccountBio ? accountBio : profileBio,
