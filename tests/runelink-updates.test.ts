@@ -24,6 +24,7 @@ import type {
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Latch from "effect/Latch";
 import * as fixtures from "./fixtures.ts";
 import { controlledSession } from "./session-fixture.ts";
 import type { PendingRequest } from "./session-fixture.ts";
@@ -609,6 +610,68 @@ it.effect("a server deleted before it loads leaves the account's list", () =>
     });
     yield* Fiber.join(load);
     assert.deepEqual(listedHosts(), [b]);
+  })
+);
+
+const unloadedServers = { serverByKey: {}, serverWithChannelsByKey: {} };
+const serverReply = (title: string) => ({
+  type: "servers_get_with_channels" as const,
+  data: { server: { ...server(a), title }, channels: [channel(a)] },
+});
+
+// Loads a server up to its first reply, which waits to be applied until
+// `apply` opens
+const loadServerUntilReply = Effect.fnUntraced(function* (
+  requests: PendingRequest[],
+  apply: Latch.Latch
+) {
+  registry.set(servers.serversAtom, unloadedServers);
+  const loading = yield* servers
+    .fetchServerWithChannels({ host: a, id: serverId }, apply.await)
+    .pipe(
+      Effect.provideService(
+        session.RunelinkSession,
+        controlledSession(requests)
+      ),
+      Effect.forkScoped({ startImmediately: true })
+    );
+  requests[0].resolve(serverReply("Old"));
+  yield* Effect.yieldNow;
+  return loading;
+});
+
+it.effect("a server renamed while its reply waits keeps its new name", () =>
+  Effect.gen(function* () {
+    const requests: PendingRequest[] = [];
+    const apply = yield* Latch.make();
+    const loading = yield* loadServerUntilReply(requests, apply);
+    updates.handleRunelinkUpdate({
+      type: "server_upserted",
+      data: { ...server(a), title: "New", updated_at: "2026-11-27T12:01:00Z" },
+    });
+    yield* apply.open;
+    yield* Effect.yieldNow;
+    assert.equal(requests.length, 2);
+    requests[1].resolve(serverReply("New"));
+    assert.equal((yield* Fiber.join(loading)).server.title, "New");
+  })
+);
+
+it.effect("a server deleted while its reply waits isn't added", () =>
+  Effect.gen(function* () {
+    const requests: PendingRequest[] = [];
+    const apply = yield* Latch.make();
+    const loading = yield* loadServerUntilReply(requests, apply);
+    updates.handleRunelinkUpdate({
+      type: "server_deleted",
+      data: { server_ref: { host: a, id: serverId } },
+    });
+    yield* apply.open;
+    yield* Effect.yieldNow;
+    assert.equal(requests.length, 2);
+    requests[1].reject(new session.NotConnectedError());
+    yield* loading.pipe(Fiber.join, Effect.flip);
+    assert.deepEqual(registry.get(servers.serversAtom), unloadedServers);
   })
 );
 

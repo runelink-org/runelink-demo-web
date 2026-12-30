@@ -189,16 +189,21 @@ export const loadChannelThreads = Effect.fn("Threads.loadChannel")(function* (
  * forums, which their lists load. Since those are all it lists, the text
  * channels of threads loaded before that it misses, such as those archived or
  * deleted while disconnected, are listed again, and the threads of channels
- * that are gone are dropped.
+ * that are gone are dropped. The reply is applied once `beforeApplying`
+ * finishes.
  */
 export const loadServerThreads = Effect.fn("Threads.loadServer")(function* (
-  serverRef: ServerRef
+  serverRef: ServerRef,
+  beforeApplying: Effect.Effect<void> = Effect.void
 ) {
   const started = accountGeneration;
   const listed = yield* fetchUntilCurrent(
     () => changes,
     () => accountGeneration !== started || !isLoaded(serverRef),
-    request({ type: "threads_get_by_server", data: { server_ref: serverRef } }),
+    request({
+      type: "threads_get_by_server",
+      data: { server_ref: serverRef },
+    }).pipe(Effect.tap(beforeApplying)),
     ({ data }) => {
       storeThreads(data);
     }

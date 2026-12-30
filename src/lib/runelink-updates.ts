@@ -81,7 +81,7 @@ import {
   removeThreadsOf,
 } from "@/lib/threads-store";
 import { applyChannelTyping, applyMessageSent } from "@/lib/typing-store";
-import { noteChannelChanged, serversAtom } from "@/lib/servers-store";
+import { noteServerChanged, serversAtom } from "@/lib/servers-store";
 import {
   applyUserUpsert,
   cacheMessageAuthors,
@@ -110,6 +110,7 @@ function isLoadedServer(serverRef: ServerRef): boolean {
  */
 export function removeServerState(serverRef: ServerRef): void {
   noteMembershipChanged();
+  noteServerChanged();
   const serverKey = resourceKey(serverRef);
   // A channel in both stores is listed twice
   const deletedChannels = [
@@ -278,6 +279,8 @@ function handleServerUpsert(server: Server): void {
   const previous = serverByKey[key] ?? serverWithChannelsByKey[key]?.server;
   if (previous != null && compareResourceVersions(previous, server) > 0) return;
   if (!isLoadedServer(server)) {
+    // It may be loading, with a reply that predates this
+    noteServerChanged();
     return;
   }
 
@@ -296,7 +299,7 @@ function handleServerUpsert(server: Server): void {
 }
 
 function handleChannelUpsert(channel: ServerChannel): void {
-  noteChannelChanged();
+  noteServerChanged();
   const serverRef = serverRefOf(channel);
   if (!isLoadedServer(serverRef)) {
     return;
@@ -313,7 +316,7 @@ export function removeChannelState(
   serverRef: ServerRef,
   channelId: ServerChannelId
 ): void {
-  noteChannelChanged();
+  noteServerChanged();
   if (!isLoadedServer(serverRef)) {
     return;
   }
