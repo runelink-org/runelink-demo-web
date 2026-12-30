@@ -89,6 +89,7 @@ import {
   requestFailureMessage,
   UNKNOWN_USER_MESSAGE,
 } from "@/lib/request-failure";
+import { awaitReplyBatch } from "@/lib/reply-batch";
 import {
   cancelPendingAuthentication as cancelPendingAuthenticationEffect,
   connectionAtom,
@@ -144,13 +145,14 @@ function loadServerDetails(
   serverRef: ServerRef,
   setServerErrorByKey: Dispatch<
     SetStateAction<Record<ResourceKey<ServerId>, string>>
-  >
+  >,
+  beforeApplying: Effect.Effect<void> = Effect.void
 ) {
   const key = resourceKey(serverRef);
   return Effect.sync(() => pendingServerDetails.add(key)).pipe(
-    Effect.andThen(fetchServerWithChannels(serverRef)),
+    Effect.andThen(fetchServerWithChannels(serverRef, beforeApplying)),
     Effect.andThen(() =>
-      loadServerThreads(serverRef).pipe(
+      loadServerThreads(serverRef, beforeApplying).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Failed to load threads", error)
         )
@@ -414,7 +416,11 @@ export function App() {
       yield* Effect.forEach(
         memberships,
         (membership) =>
-          loadServerDetails(membership.server, setServerErrorByKey),
+          loadServerDetails(
+            membership.server,
+            setServerErrorByKey,
+            awaitReplyBatch
+          ),
         { concurrency: "unbounded", discard: true }
       );
     });
@@ -623,7 +629,11 @@ export function App() {
 
     for (const membership of membershipsToFetch) {
       void runPromise(
-        loadServerDetails(membership.server, setServerErrorByKey)
+        loadServerDetails(
+          membership.server,
+          setServerErrorByKey,
+          awaitReplyBatch
+        )
       );
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- A failure must not try the open server again right away.

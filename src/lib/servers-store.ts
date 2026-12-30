@@ -32,12 +32,12 @@ const initialState: ServersState = {
 
 export const serversAtom = stateAtom(initialState);
 
-// Counts the channels that changed, so that a list whose reply may predate one
-// is fetched again
-let channelChanges = 0;
+// Counts the servers and channels that changed, so that a server whose reply
+// may predate a change is fetched again
+let changes = 0;
 
-export function noteChannelChanged(): void {
-  channelChanges += 1;
+export function noteServerChanged(): void {
+  changes += 1;
 }
 
 export function newestChannel(
@@ -104,16 +104,16 @@ export const fetchServerPreview = Effect.fn("Servers.fetchPreview")(function* (
 });
 
 const loadServerWithChannels = Effect.fn("Servers.fetchWithChannels")(
-  function* (serverRef: ServerRef) {
+  function* (serverRef: ServerRef, beforeApplying: Effect.Effect<void>) {
     const loads = pendingServerWithChannelsLoads;
     const key = resourceKey(serverRef);
     const reply = yield* fetchUntilCurrent(
-      () => channelChanges,
+      () => changes,
       () => loads !== pendingServerWithChannelsLoads,
       request({
         type: "servers_get_with_channels",
         data: { server_ref: serverRef },
-      }),
+      }).pipe(Effect.tap(beforeApplying)),
       ({ data }) => {
         setState(serversAtom, (state) => {
           const server = newestResource(data.server, cachedServer(state, key));
@@ -134,9 +134,11 @@ const loadServerWithChannels = Effect.fn("Servers.fetchWithChannels")(
 );
 
 // Loads a server with its channels. Concurrent callers, such as the server
-// load and a new membership, share one request.
+// load and a new membership, share one request. The reply is applied once
+// `beforeApplying` finishes.
 export function fetchServerWithChannels(
-  serverRef: ServerRef
+  serverRef: ServerRef,
+  beforeApplying = Effect.void
 ): Effect.Effect<ServerWithChannels, RequestFailure, RunelinkSession> {
   const key = resourceKey(serverRef);
   // Uninterruptible until the shared load is running, so it is never
@@ -154,7 +156,7 @@ export function fetchServerWithChannels(
       // the others
       return Effect.forkDetach(
         Deferred.into(
-          loadServerWithChannels(serverRef).pipe(
+          loadServerWithChannels(serverRef, beforeApplying).pipe(
             Effect.ensuring(Effect.sync(() => loads.delete(key)))
           ),
           load
