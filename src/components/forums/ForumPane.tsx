@@ -32,9 +32,10 @@ import {
   listedPosts,
   loadPostPage,
   postScrollOf,
+  setPostQuery,
   setPostScroll,
 } from "@/lib/post-list-store";
-import type { PostListQuery } from "@/lib/post-list-store";
+import type { PostListQuery } from "@/lib/post-list-query";
 import {
   markForumRead,
   readPositionsAtom,
@@ -77,11 +78,13 @@ function emptyListText(query: PostListQuery): string {
 }
 
 /**
- * A forum's posts, as cards sorted and filtered as the user chose on this
- * device, with more loading as they scroll.
+ * A forum's posts, as cards sorted and filtered by the query in the URL, with
+ * more loading as they scroll.
  */
 export function ForumPane({
   channel,
+  query,
+  onQueryChange,
   canManage,
   activeAccount,
   onOpenRoute,
@@ -89,6 +92,8 @@ export function ForumPane({
   onEditChannel,
 }: {
   channel: ForumServerChannel;
+  query: PostListQuery;
+  onQueryChange: (query: PostListQuery) => void;
   // Whether the user can edit the channel
   canManage: boolean;
   activeAccount: UserRef | null;
@@ -96,6 +101,10 @@ export function ForumPane({
   onDeselectChannel: () => void;
   onEditChannel: (channel: ServerChannel) => void;
 }) {
+  // Before the list is painted or loads
+  useLayoutEffect(() => {
+    setPostQuery(channel, query);
+  }, [channel, query]);
   const list = usePostList(channel, true);
   const [postPendingDelete, setPostPendingDelete] =
     useState<ServerThread | null>(null);
@@ -306,7 +315,7 @@ export function ForumPane({
         className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-4 sm:px-6"
       >
         <div className="flex w-full flex-col gap-4">
-          <PostListControls channel={channel} query={list.query} />
+          <PostListControls query={query} onChange={onQueryChange} />
           {renderPosts()}
         </div>
       </div>

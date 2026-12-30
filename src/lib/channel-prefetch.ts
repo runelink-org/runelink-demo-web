@@ -25,7 +25,11 @@ import {
   loadOpenedMessages,
   messagesAtom,
 } from "@/lib/messages-store";
-import { loadPostList, postListsAtom } from "@/lib/post-list-store";
+import {
+  loadPostList,
+  postListsAtom,
+  setPostQuery,
+} from "@/lib/post-list-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { connectionAtom } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
@@ -171,6 +175,13 @@ export function prefetchOpeningChannel(account: UserRef, route: AppRoute) {
       )
     );
   } else if (channel) {
+    if (
+      channel.kind === "forum" &&
+      route.screen === "channel" &&
+      route.postListQuery !== undefined
+    ) {
+      setPostQuery(channel, route.postListQuery);
+    }
     runInBackground(loadChannel(channel, false));
   }
 }

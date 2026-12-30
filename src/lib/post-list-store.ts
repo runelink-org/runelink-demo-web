@@ -1,10 +1,4 @@
-import {
-  ServerThreadSortSchema,
-  SortDirectionSchema,
-  resourceKey,
-  serverRefOf,
-  textChannelRefOf,
-} from "@runelink/sdk";
+import { resourceKey, serverRefOf, textChannelRefOf } from "@runelink/sdk";
 import type {
   MessagePosition,
   ResourceKey,
@@ -16,12 +10,12 @@ import type {
 } from "@runelink/sdk";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as Schema from "effect/Schema";
 import { sameUserRef } from "@/lib/account-storage";
 import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
+import type { PostListQuery } from "@/lib/post-list-query";
 import {
   hasReadPosition,
   isReadAt,
@@ -56,43 +50,6 @@ import type { UsersState } from "@/lib/users-store";
 
 // How many posts a page lists
 const POST_PAGE_LIMIT = 30;
-const QUERY_STORAGE_KEY_PREFIX = "runelink.demo.post-list.";
-
-const PostListQuerySchema = Schema.Struct({
-  sort: ServerThreadSortSchema,
-  direction: SortDirectionSchema,
-  status: Schema.Literals(["open", "closed", "all"]),
-  joined: Schema.Literals(["any", "joined", "not_joined"]),
-  // Text in a title, without spaces around it
-  title: Schema.String,
-  // Text in a display name, username or `name@host`, without spaces around it
-  creator: Schema.String,
-  // Whether the creator is a whole one of those, or an `@host`
-  isCreatorExact: Schema.Boolean,
-  // Whether unread posts come before the others. Queries stored before this
-  // was added leave it out.
-  isUnreadFirst: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(true))
-  ),
-});
-
-/** How a forum's list is sorted and filtered. */
-export type PostListQuery = typeof PostListQuerySchema.Type;
-
-const DEFAULT_QUERY: PostListQuery = {
-  sort: "latest_activity",
-  direction: "descending",
-  status: "open",
-  joined: "any",
-  title: "",
-  creator: "",
-  isCreatorExact: false,
-  isUnreadFirst: true,
-};
-
-const decodeStoredQuery = Schema.decodeUnknownOption(
-  Schema.fromJsonString(PostListQuerySchema)
-);
 
 type PostList = {
   query: PostListQuery;
@@ -124,26 +81,6 @@ function listKey(channel: ChannelOfList): ResourceKey<ServerChannelId> {
   return resourceKey({ host: channel.host, id: channel.id });
 }
 
-function storageKey(channel: ChannelOfList): string {
-  return `${QUERY_STORAGE_KEY_PREFIX}${listKey(channel)}`;
-}
-
-// Remembered per device, so it may be missing or unavailable
-function loadStoredQuery(channel: ChannelOfList): PostListQuery {
-  return Option.liftThrowable(() =>
-    window.localStorage.getItem(storageKey(channel))
-  )().pipe(
-    Option.flatMap(decodeStoredQuery),
-    Option.getOrElse(() => DEFAULT_QUERY)
-  );
-}
-
-function storeQuery(channel: ChannelOfList, query: PostListQuery): void {
-  Option.liftThrowable(() => {
-    window.localStorage.setItem(storageKey(channel), JSON.stringify(query));
-  })();
-}
-
 function initialList(query: PostListQuery): PostList {
   return {
     query,
@@ -156,12 +93,14 @@ function initialList(query: PostListQuery): PostList {
   };
 }
 
-/** A channel's list, or a new one with its remembered query. */
+const DEFAULT_LIST = initialList(DEFAULT_POST_LIST_QUERY);
+
+/** A channel's list, or a new one with the default query. */
 export function postListOf(
   lists: Record<ResourceKey<ServerChannelId>, PostList>,
   channel: ChannelOfList
 ): PostList {
-  return lists[listKey(channel)] ?? initialList(loadStoredQuery(channel));
+  return lists[listKey(channel)] ?? DEFAULT_LIST;
 }
 
 /**
@@ -380,15 +319,14 @@ function updateList(
   }));
 }
 
-/** Sorts and filters a channel's list anew, remembering how on this device. */
+/** Sorts and filters a channel's list anew, unless it has the query. */
 export function setPostQuery(
   channel: ChannelOfList,
   query: PostListQuery
 ): void {
   const current = postListOf(getState(postListsAtom), channel).query;
-  // Such as on choosing the sort it has, which would load nothing
+  // As on coming back to the list from a post, which keeps its place
   if (JSON.stringify(query) === JSON.stringify(current)) return;
-  storeQuery(channel, query);
   startLoad(listKey(channel));
   scrollByKey.delete(listKey(channel));
   updateList(channel, () => initialList(query));

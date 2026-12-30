@@ -3,12 +3,14 @@ import { it, vi } from "@effect/vitest";
 import {
   canGoBackInApp,
   historyIndex,
+  isSamePage,
   pushedHistoryState,
   threadBackRoute,
   getAppRoutePath,
   parseAppLink,
   parseAppRoute,
 } from "../src/lib/app-route.ts";
+import { DEFAULT_POST_LIST_QUERY } from "../src/lib/post-list-query.ts";
 import { parseAppAuthorization } from "../src/lib/app-authorization.ts";
 import * as fixtures from "./fixtures.ts";
 
@@ -36,6 +38,42 @@ it("message links round-trip through the channel URL", () => {
     parseAppRoute(url.pathname, `?other=value&message=${messageId}`),
     route
   );
+});
+
+it("a forum's list round-trips through the channel URL, without defaults", () => {
+  const route = { screen: "channel" as const, serverRef, channelId };
+  const query = {
+    ...DEFAULT_POST_LIST_QUERY,
+    status: "closed" as const,
+    title: "a+b & c?",
+    creator: "@localhost:7001",
+    isCreatorExact: true,
+    isUnreadFirst: false,
+  };
+  const path = getAppRoutePath({ ...route, postListQuery: query });
+  const url = new URL(path, "https://app.runelink.chat");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    status: "closed",
+    unread_first: "false",
+    title: "a+b & c?",
+    creator: "@localhost:7001",
+    creator_exact: "true",
+  });
+  assert.deepEqual(parseAppRoute(url.pathname, url.search), {
+    ...route,
+    postListQuery: query,
+  });
+  assert.equal(
+    getAppRoutePath({ ...route, postListQuery: DEFAULT_POST_LIST_QUERY }),
+    url.pathname
+  );
+  assert.ok(isSamePage(route, { ...route, postListQuery: query }));
+  // Invalid parameters are the default, without affecting the others
+  assert.deepEqual(parseAppRoute(url.pathname, "?status=x&sort=x"), route);
+  assert.deepEqual(parseAppRoute(url.pathname, "?status=all&sort=x"), {
+    ...route,
+    postListQuery: { ...DEFAULT_POST_LIST_QUERY, status: "all" },
+  });
 });
 
 it("invalid message targets leave the channel accessible", () => {
@@ -200,6 +238,22 @@ it("a thread's back button goes to its parent channel only if it was opened from
   assert.deepEqual(
     threadBackRoute(serverRef, channelId, fromParent),
     channelRoute
+  );
+  // With a forum's list as it was, but not back to a message
+  assert.deepEqual(
+    threadBackRoute(
+      serverRef,
+      channelId,
+      pushedHistoryState(
+        null,
+        `${channelPath}?status=all&message=${messageId}`,
+        threadPath
+      )
+    ),
+    {
+      ...channelRoute,
+      postListQuery: { ...DEFAULT_POST_LIST_QUERY, status: "all" },
+    }
   );
   // Jumping to a message in the thread keeps where it was opened from
   const afterJump = pushedHistoryState(

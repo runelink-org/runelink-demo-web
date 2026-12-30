@@ -15,6 +15,8 @@ import type {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { parseUrl } from "./message-links";
+import { parsePostListQuery, postListParams } from "./post-list-query";
+import type { PostListQuery } from "./post-list-query";
 
 const decodeServerRef = Schema.decodeUnknownOption(ServerRefSchema);
 const decodeDmChannelRef = Schema.decodeUnknownOption(DmChannelRefSchema);
@@ -33,6 +35,8 @@ export type ServerRoute =
       serverRef: ServerRef;
       channelId: ServerChannelId;
       messageId?: MessageId;
+      // Of a forum, unless it's the default
+      postListQuery?: PostListQuery;
     }
   | {
       screen: "channel-settings";
@@ -165,10 +169,16 @@ function dmChannelPath(dmChannelRef: DmChannelRef): string {
   return `/dms/${encodeURIComponent(dmChannelRef.host)}/${dmChannelRef.id}`;
 }
 
-function withMessage(path: string, messageId: MessageId | undefined): string {
-  return messageId != null && messageId !== ""
-    ? `${path}?${new URLSearchParams({ message: messageId })}`
-    : path;
+function withMessage(
+  path: string,
+  messageId: MessageId | undefined,
+  otherParams: Record<string, string> = {}
+): string {
+  const params = new URLSearchParams({
+    ...(messageId != null && messageId !== "" && { message: messageId }),
+    ...otherParams,
+  });
+  return params.size === 0 ? path : `${path}?${params}`;
 }
 
 // A page of the server by its path beneath the server's, so that a join link
@@ -178,8 +188,7 @@ function parseNextRoute(
   next: string | null
 ): ServerRoute | null {
   if (next === null) return null;
-  const [path = "", search] = next.split("?", 2);
-  const route = parseAppRoute(`${serverPath(serverRef)}${path}`, search);
+  const route = parseAppPath(`${serverPath(serverRef)}${next}`);
   return route !== null && isServerRoute(route) ? route : null;
 }
 
@@ -248,10 +257,16 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
     const channelId = parseChannelId(channelMatch[3] ?? "");
     const screen = getChannelScreen(channelMatch[4]);
     if (serverRef === null || channelId === null) return null;
+    if (screen !== "channel") return { screen, serverRef, channelId };
     const messageId = parseMessageId(search);
-    return screen === "channel" && Option.isSome(messageId)
-      ? { screen, serverRef, channelId, messageId: messageId.value }
-      : { screen, serverRef, channelId };
+    const postListQuery = parsePostListQuery(search);
+    return {
+      screen,
+      serverRef,
+      channelId,
+      ...(Option.isSome(messageId) && { messageId: messageId.value }),
+      ...(postListQuery !== null && { postListQuery }),
+    };
   }
 
   const settingsMatch = /^\/servers\/([^/]+)\/([^/]+)\/settings\/?$/u.exec(
@@ -314,6 +329,12 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
   return null;
 }
 
+// A path with its search, as `getAppRoutePath` returns it
+function parseAppPath(path: string): AppRoute | null {
+  const [pathname = "", search] = path.split("?", 2);
+  return parseAppRoute(pathname, search);
+}
+
 export function getAppRoutePath(
   route: AppRoute,
   messageId?: MessageId
@@ -337,7 +358,8 @@ export function getAppRoutePath(
     case "channel": {
       return withMessage(
         `${serverPath(route.serverRef)}/channels/${route.channelId}`,
-        messageId ?? route.messageId
+        messageId ?? route.messageId,
+        route.postListQuery && postListParams(route.postListQuery)
       );
     }
     case "channel-settings": {
@@ -390,6 +412,19 @@ export function getAppRoutePath(
   }
 }
 
+/**
+ * Whether routes only differ in how a forum's list is sorted and filtered,
+ * which share a history entry.
+ */
+export function isSamePage(a: AppRoute, b: AppRoute): boolean {
+  const [pathA, pathB] = [a, b].map((route) => {
+    if (route.screen !== "channel") return getAppRoutePath(route);
+    const { postListQuery: _, ...page } = route;
+    return getAppRoutePath(page);
+  });
+  return pathA === pathB;
+}
+
 // Links to the public instance open in the app wherever it runs
 const PUBLIC_APP_HOST = "app.runelink.chat";
 
@@ -427,7 +462,7 @@ export function inviteLink(serverRef: ServerRef, inviteCode?: string): string {
  */
 export function canGoBackInApp(state: unknown): boolean {
   if (!isAppHistoryState(state)) return false;
-  const previousRoute = parseAppRoute(state.previousPath);
+  const previousRoute = parseAppPath(state.previousPath);
   return previousRoute !== null && previousRoute.screen !== "auth";
 }
 
@@ -443,16 +478,16 @@ export function historyIndex(state: unknown): number {
 /** The history state of an entry for `nextPath` pushed over the current one. */
 export function pushedHistoryState(
   currentState: unknown,
-  currentPathname: string,
+  currentPath: string,
   nextPath: string
 ): AppHistoryState {
-  const isSamePage = nextPath.split("?")[0] === currentPathname;
+  const isSamePathname = nextPath.split("?")[0] === currentPath.split("?")[0];
   const originPath =
-    isSamePage && isAppHistoryState(currentState)
+    isSamePathname && isAppHistoryState(currentState)
       ? (currentState.originPath ?? currentState.previousPath)
       : undefined;
   return {
-    previousPath: currentPathname,
+    previousPath: currentPath,
     ...(originPath !== undefined && { originPath }),
     index: historyIndex(currentState) + 1,
   };
@@ -460,7 +495,8 @@ export function pushedHistoryState(
 
 /**
  * Where a thread's back button on narrow layouts goes: to its parent channel
- * if the thread was opened from it, or else to its server's channel list.
+ * if the thread was opened from it, with a forum's list as it was, or else to
+ * its server's channel list.
  */
 export function threadBackRoute(
   serverRef: ServerRef,
@@ -468,21 +504,34 @@ export function threadBackRoute(
   state: unknown
 ): AppRoute {
   const originRoute = isAppHistoryState(state)
-    ? parseAppRoute(state.originPath ?? state.previousPath)
+    ? parseAppPath(state.originPath ?? state.previousPath)
     : null;
-  const isFromParent =
-    originRoute?.screen === "channel" &&
-    originRoute.serverRef.host === serverRef.host &&
-    originRoute.serverRef.id === serverRef.id &&
-    originRoute.channelId === channelId;
-  return getContentRoute(serverRef, isFromParent ? channelId : null);
+  if (
+    originRoute?.screen !== "channel" ||
+    originRoute.serverRef.host !== serverRef.host ||
+    originRoute.serverRef.id !== serverRef.id ||
+    originRoute.channelId !== channelId
+  ) {
+    return { screen: "server", serverRef };
+  }
+  const { postListQuery } = originRoute;
+  return {
+    screen: "channel",
+    serverRef,
+    channelId,
+    ...(postListQuery !== undefined && { postListQuery }),
+  };
 }
 
 export function writeAppRoute(route: AppRoute, mode: "push" | "replace"): void {
   const path = getAppRoutePath(route);
   if (mode === "push") {
     window.history.pushState(
-      pushedHistoryState(window.history.state, window.location.pathname, path),
+      pushedHistoryState(
+        window.history.state,
+        window.location.pathname + window.location.search,
+        path
+      ),
       "",
       path
     );

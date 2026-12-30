@@ -12,7 +12,7 @@ import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
 import { markdownText } from "@/lib/markdown";
 import { creatorMatch } from "@/lib/post-list-store";
-import type { PostListQuery } from "@/lib/post-list-store";
+import type { PostListQuery } from "@/lib/post-list-query";
 import { rangeOf } from "@/lib/text-range";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useUserName } from "@/lib/use-user-name";

@@ -80,6 +80,7 @@ import {
   readPositionsAtom,
   refreshStaleReadPositions,
 } from "@/lib/read-positions-store";
+import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import { OpenDmContext } from "@/lib/open-dm-context";
 import { OpenLinkContext } from "@/lib/open-link-context";
 import { toastFailure } from "@/lib/toast-failure";
@@ -1686,7 +1687,11 @@ export function App() {
     }
     if (
       selectedForum &&
-      forumScreen === "channel" &&
+      route.screen === "channel" &&
+      // For one render after opening another channel it's still the one before,
+      // which the route's query isn't for
+      sameResource(route.serverRef, serverRefOf(selectedForum)) &&
+      route.channelId === selectedForum.id &&
       !isServersLoading &&
       serversError === null
     ) {
@@ -1694,6 +1699,10 @@ export function App() {
         <ForumPane
           key={`${activeAccountKey}:${resourceKey(selectedForum)}`}
           channel={selectedForum}
+          query={route.postListQuery ?? DEFAULT_POST_LIST_QUERY}
+          onQueryChange={(postListQuery) => {
+            navigate({ ...route, postListQuery }, "replace");
+          }}
           canManage={canDeleteSelectedServer}
           activeAccount={activeAccount}
           onOpenRoute={handleOpenRoute}

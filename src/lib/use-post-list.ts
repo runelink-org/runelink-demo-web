@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resourceKey } from "@runelink/sdk";
-import { useEffect, useEffectEvent, useMemo } from "react";
+import { useEffect, useEffectEvent } from "react";
 import {
   loadPostList,
   postListOf,
@@ -22,11 +22,8 @@ export function usePostList(
   reloadOnOpen: boolean
 ) {
   const key = resourceKey({ host: channel.host, id: channel.id });
-  const stored = useAtomValue(postListsAtom, (lists) => lists[key]);
-  // Until the list is first loaded, with the query remembered for it
-  const list = useMemo(
-    () => stored ?? postListOf({}, channel),
-    [stored, channel]
+  const list = useAtomValue(postListsAtom, (lists) =>
+    postListOf(lists, channel)
   );
   const isConnected = useAtomValue(
     connectionAtom,
