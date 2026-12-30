@@ -9,33 +9,36 @@ class ClipboardWriteError extends Schema.TaggedError<ClipboardWriteError>()(
 
 const copy = Effect.fn("Clipboard.copy")(function* (
   value: string,
-  successLabel: string,
+  successLabel: string | null,
   failureLabel: string
 ) {
   if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
     toast.error("Clipboard is not available.");
-    return;
+    return false;
   }
 
-  yield* Effect.tryPromise({
+  return yield* Effect.tryPromise({
     try: () => navigator.clipboard.writeText(value),
     catch: () => new ClipboardWriteError(),
   }).pipe(
     Effect.match({
       onSuccess: () => {
-        toast.success(successLabel);
+        if (successLabel !== null) toast.success(successLabel);
+        return true;
       },
       onFailure: () => {
         toast.error(failureLabel);
+        return false;
       },
     })
   );
 });
 
+/** Copies text, and returns whether it did. Failing always shows a toast. */
 export function copyToClipboard(
   value: string,
-  successLabel: string,
+  successLabel: string | null,
   failureLabel = "Failed to copy."
-): Promise<void> {
+): Promise<boolean> {
   return Effect.runPromise(copy(value, successLabel, failureLabel));
 }

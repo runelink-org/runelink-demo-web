@@ -21,6 +21,7 @@ import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { cn } from "@/lib/utils";
 import { Fragment, createElement, memo, useContext, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { CopyCodeButton } from "./CopyCodeButton";
 import type { CodePiece } from "./highlight-worker";
 import { useHighlightedCode } from "./use-highlighted-code";
 
@@ -37,7 +38,7 @@ const STYLES = {
   list: "my-1 [li>&]:my-0 list-[''] pl-6",
   // As tall as its marker, even with nothing else to show. Only what is in it
   // wraps, so a long word doesn't leave the marker on a line of its own.
-  listItem: "relative min-h-6 text-nowrap [&>:not(pre)]:text-wrap",
+  listItem: "relative min-h-6 text-nowrap *:text-wrap",
   // In line with the item's text, so selecting from beside it starts with them,
   // or out of flow to share a line with a block that starts the item. Browsers
   // highlight a space after them, which the padding makes room for.
@@ -46,8 +47,16 @@ const STYLES = {
   listNumber: "pr-1 tabular-nums",
   // As large as the browser's own
   listBullet: "pr-1.5 text-xl leading-6",
-  codeBlock:
-    "my-1.5 overflow-x-auto rounded-xl border border-border/70 bg-background/60 px-3 py-2 font-mono text-[13px] leading-5",
+  codeBlock: "my-1.5 rounded-xl border border-border/70 bg-background/60",
+  // The button is beside the code instead
+  codeBlockWithoutHeader: "flex flex-row-reverse items-start",
+  // The language isn't text, so selecting or copying the code leaves it out
+  codeHeader:
+    "flex items-center justify-between gap-2 rounded-t-[inherit] border-b border-border/70 bg-foreground/5 py-0.5 pr-1.5 pl-3 text-xs text-muted-foreground before:min-w-0 before:truncate before:content-[attr(data-language)]",
+  // Centers the button on the first line of the code
+  codeButton: "flex p-1.5",
+  codeText:
+    "min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-[13px] leading-5",
   table:
     "my-1.5 w-fit max-w-full overflow-x-auto rounded-xl border border-border/70 bg-background/60",
   th: `${TABLE_CELL} bg-foreground/5 font-semibold text-foreground`,
@@ -286,17 +295,30 @@ function renderInline(node: Inline): ReactNode {
 
 function CodeBlock({ text, language, gap }: Extract<Block, { type: "code" }>) {
   const highlighted = useHighlightedCode(text, language);
+  // It would take more room than a single line of code
+  const hasHeader = language !== "" && text.includes("\n");
   return (
-    <pre
-      className={STYLES.codeBlock}
+    <div
+      className={cn(
+        STYLES.codeBlock,
+        !hasHeader && STYLES.codeBlockWithoutHeader
+      )}
       data-md-gap={gap}
       data-md-before={`\`\`\`${language}\n`}
       data-md-after={"\n```"}
     >
-      <code>
-        {highlighted ? withoutKeys(highlighted.map(renderCodePiece)) : text}
-      </code>
-    </pre>
+      <div
+        className={hasHeader ? STYLES.codeHeader : STYLES.codeButton}
+        data-language={language}
+      >
+        <CopyCodeButton code={text} />
+      </div>
+      <pre className={STYLES.codeText}>
+        <code>
+          {highlighted ? withoutKeys(highlighted.map(renderCodePiece)) : text}
+        </code>
+      </pre>
+    </div>
   );
 }
 

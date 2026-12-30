@@ -7,6 +7,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Lucide's icons, to draw without an SVG element */
+@utility mask-copy {
+  mask: url("./assets/icons/copy.svg") center / contain no-repeat;
+}
+
+@utility mask-check {
+  mask: url("./assets/icons/check.svg") center / contain no-repeat;
+}
+
 [data-sonner-toast][data-type="error"][data-styled="true"] {
   background: var(--error-bg);
   border-color: var(--error-border);
