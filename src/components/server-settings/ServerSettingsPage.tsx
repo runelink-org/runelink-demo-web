@@ -381,28 +381,6 @@ function ServerSettingsContent({
                   <div className="grid gap-2 px-4 py-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-6 sm:px-5">
                     <div>
                       <p className="text-sm font-medium text-foreground">
-                        Member Count
-                      </p>
-                    </div>
-                    <div className="min-w-0 text-sm text-foreground">
-                      {sortedMembers.length}
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 px-4 py-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-6 sm:px-5">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
-                        Channels
-                      </p>
-                    </div>
-                    <div className="min-w-0 text-sm text-foreground">
-                      {server.channels.length}
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 px-4 py-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-6 sm:px-5">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
                         Created
                       </p>
                     </div>
