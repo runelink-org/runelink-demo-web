@@ -58,7 +58,7 @@ export function AccountSettingsPage({
     >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         {user ? <DisplayNameForm user={user} /> : null}
-        <LoginSections />
+        <LoginSections account={account} />
         <DangerZone>
           <DangerZoneAction
             icon={Trash2}

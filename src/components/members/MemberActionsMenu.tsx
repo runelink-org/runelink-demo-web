@@ -1,19 +1,11 @@
-import type { ServerRole, UserRef } from "@runelink/sdk";
+import type { ServerRole } from "@runelink/sdk";
 import type { LucideIcon } from "lucide-react";
-import {
-  Ban,
-  Ellipsis,
-  MessageCircle,
-  Shield,
-  ShieldOff,
-  Trash2,
-  UserMinus,
-} from "lucide-react";
-import { useContext, useState } from "react";
+import { Ban, Shield, ShieldOff, Trash2, UserMinus } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import * as Effect from "effect/Effect";
-import { IdIcon } from "@/components/icons/IdIcon";
-import { UserLabel } from "@/components/members/UserLabel";
+import { UserActionsMenu } from "@/components/members/UserActionsMenu";
+import type { UserActionsMenuProps } from "@/components/members/UserActionsMenu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,24 +16,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAtomValue } from "@effect/atom-react";
-import { accountStorageKey, sameUserRef } from "@/lib/account-storage";
+import { sameUserRef } from "@/lib/account-storage";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
-import { copyToClipboard } from "@/lib/clipboard";
-import { OpenDmContext } from "@/lib/open-dm-context";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
 import { toastFailure } from "@/lib/toast-failure";
 import { useUserName } from "@/lib/use-user-name";
-import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 // How the menu words a member's role and removal where they are
 const PLACES: Record<
@@ -70,10 +52,10 @@ const PLACES: Record<
   },
 };
 
-export type MemberActionsMenuProps = {
-  contextMenu?: ReturnType<typeof useContextActionsMenu>;
-  contextOnly?: boolean;
-  userRef: UserRef;
+export type MemberActionsMenuProps = Pick<
+  UserActionsMenuProps,
+  "contextMenu" | "contextOnly" | "userRef"
+> & {
   // Unknown until the members load
   role: ServerRole | undefined;
   canModerateMembers: boolean;
@@ -105,7 +87,6 @@ export function MemberActionsMenu({
 }) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const name = useUserName(userRef);
-  const openDm = useContext(OpenDmContext);
   const [isConfirmingSelfDemotion, setIsConfirmingSelfDemotion] =
     useState(false);
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
@@ -115,7 +96,6 @@ export function MemberActionsMenu({
   const isActiveAccount = sameUserRef(activeAccount, userRef);
   const canModerate = canModerateMembers && role !== undefined;
   const isSelfDemotion = isActiveAccount && role === "admin";
-  const userId = accountStorageKey(userRef);
 
   async function handleChangeRole(nextRole: ServerRole) {
     setIsUpdatingRole(true);
@@ -157,112 +137,67 @@ export function MemberActionsMenu({
 
   return (
     <>
-      <DropdownMenu {...contextMenu?.menuProps}>
-        {contextOnly ? null : (
-          <DropdownMenuTrigger
-            render={
-              <button
-                type="button"
-                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                aria-label={`Open ${name} menu`}
-              />
-            }
-          >
-            <Ellipsis className="size-4" />
-          </DropdownMenuTrigger>
-        )}
-        <DropdownMenuContent
-          anchor={contextMenu?.anchor}
-          align={contextMenu?.anchor ? "start" : "end"}
-          side={contextMenu?.side ?? "bottom"}
-          sideOffset={contextMenu?.anchor ? 0 : 8}
-          className="w-60"
-        >
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="px-3 py-2">
-              <UserLabel userRef={userRef} />
-            </DropdownMenuLabel>
-          </DropdownMenuGroup>
-          {openDm && canMessage && !isActiveAccount ? (
-            <DropdownMenuItem
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={() => {
-                openDm(userRef);
-              }}
-            >
-              <MessageCircle className="size-4" />
-              <span className="font-medium">Message</span>
-            </DropdownMenuItem>
-          ) : null}
+      <UserActionsMenu
+        contextMenu={contextMenu}
+        contextOnly={contextOnly}
+        userRef={userRef}
+        canMessage={canMessage}
+      >
+        {canModerate && (!isSelfDemotion || canStepDown) ? (
           <DropdownMenuItem
+            variant={role === "admin" ? "destructive" : "default"}
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
             onClick={() => {
-              void copyToClipboard(
-                userId,
-                `Copied user ID: ${userId}`,
-                "Failed to copy user ID."
+              if (isSelfDemotion) {
+                setIsConfirmingSelfDemotion(true);
+                return;
+              }
+              void handleChangeRole(role === "admin" ? "member" : "admin");
+            }}
+          >
+            {role === "admin" ? (
+              <ShieldOff className="size-4" />
+            ) : (
+              <Shield className="size-4" />
+            )}
+            <span className="font-medium">
+              {role === "admin"
+                ? `Remove ${adminLabel}`
+                : `Promote to ${adminLabel}`}
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {canModerate && !isActiveAccount ? (
+          <DropdownMenuItem
+            variant="destructive"
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={handleRemove}
+          >
+            <RemoveIcon className="size-4" />
+            <span className="font-medium">{removeLabel}</span>
+          </DropdownMenuItem>
+        ) : null}
+        {canModerate && !isActiveAccount && onBan ? (
+          <DropdownMenuItem
+            variant="destructive"
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              void runPromise(
+                onBan().pipe(
+                  Effect.match({
+                    onSuccess: () => toast.success(`Banned ${name}.`),
+                    onFailure: (failure) =>
+                      toastFailure(`Couldn't ban ${name}`, failure),
+                  })
+                )
               );
             }}
           >
-            <IdIcon className="size-4" />
-            <span className="font-medium">Copy User ID</span>
+            <Ban className="size-4" />
+            <span className="font-medium">Ban Member</span>
           </DropdownMenuItem>
-          {canModerate && (!isSelfDemotion || canStepDown) ? (
-            <DropdownMenuItem
-              variant={role === "admin" ? "destructive" : "default"}
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={() => {
-                if (isSelfDemotion) {
-                  setIsConfirmingSelfDemotion(true);
-                  return;
-                }
-                void handleChangeRole(role === "admin" ? "member" : "admin");
-              }}
-            >
-              {role === "admin" ? (
-                <ShieldOff className="size-4" />
-              ) : (
-                <Shield className="size-4" />
-              )}
-              <span className="font-medium">
-                {role === "admin"
-                  ? `Remove ${adminLabel}`
-                  : `Promote to ${adminLabel}`}
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {canModerate && !isActiveAccount ? (
-            <DropdownMenuItem
-              variant="destructive"
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={handleRemove}
-            >
-              <RemoveIcon className="size-4" />
-              <span className="font-medium">{removeLabel}</span>
-            </DropdownMenuItem>
-          ) : null}
-          {canModerate && !isActiveAccount && onBan ? (
-            <DropdownMenuItem
-              variant="destructive"
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={() => {
-                void runPromise(
-                  onBan().pipe(
-                    Effect.match({
-                      onSuccess: () => toast.success(`Banned ${name}.`),
-                      onFailure: (failure) =>
-                        toastFailure(`Couldn't ban ${name}`, failure),
-                    })
-                  )
-                );
-              }}
-            >
-              <Ban className="size-4" />
-              <span className="font-medium">Ban Member</span>
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        ) : null}
+      </UserActionsMenu>
 
       <AlertDialog
         open={isConfirmingSelfDemotion}
