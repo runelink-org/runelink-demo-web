@@ -15,30 +15,36 @@ import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 import { userName } from "@/lib/users-store";
 import type { UsersState } from "@/lib/users-store";
 
-const membershipOrder = Order.make<ServerMembership>((left, right) => {
-  const byTitle = left.server.title.localeCompare(right.server.title);
-  return Order.Number(
-    byTitle === 0
-      ? resourceKey(left.server).localeCompare(resourceKey(right.server))
-      : byTitle,
-    0
-  );
-});
-
-export function sortMemberships(
-  memberships: readonly ServerMembership[]
-): readonly ServerMembership[] {
-  return Arr.sort(memberships, membershipOrder);
-}
-
+/**
+ * Adds or replaces one of the account's memberships. A new one goes last, as in
+ * the host's order.
+ */
 export function upsertMembership(
   memberships: readonly ServerMembership[],
-  nextMembership: ServerMembership
+  next: ServerMembership
 ): readonly ServerMembership[] {
-  return sortMemberships([
-    ...removeMembership(memberships, nextMembership.server),
-    nextMembership,
-  ]);
+  const current = memberships.find(({ server }) =>
+    sameResource(server, next.server)
+  );
+  if (!current) return [...memberships, next];
+  return memberships.map((membership) =>
+    membership === current ? next : membership
+  );
+}
+
+/** Puts memberships in the order of `serverRefs`, with any others last. */
+export function orderMemberships(
+  memberships: readonly ServerMembership[],
+  serverRefs: readonly ServerRef[]
+): readonly ServerMembership[] {
+  const indexByKey = new Map(
+    serverRefs.map((serverRef, index) => [resourceKey(serverRef), index])
+  );
+  return Arr.sortWith(
+    memberships,
+    ({ server }) => indexByKey.get(resourceKey(server)) ?? serverRefs.length,
+    Order.Number
+  );
 }
 
 export function removeMembership(

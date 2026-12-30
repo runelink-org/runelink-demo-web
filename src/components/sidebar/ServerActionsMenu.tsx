@@ -54,6 +54,8 @@ export function ServerActionsMenu({
         side="bottom"
         sideOffset={contextMenu?.anchor ? 0 : 8}
         className="w-72"
+        // Focusing the server could scroll the list during the drag
+        finalFocus={() => !contextMenu?.wasClosedByDrag()}
       >
         <DropdownMenuItem
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"

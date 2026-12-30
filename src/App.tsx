@@ -99,6 +99,7 @@ import {
   fetchMembershipsByUser,
   membershipsAtom,
   createMembership,
+  moveServer,
 } from "@/lib/memberships-store";
 import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
@@ -281,6 +282,10 @@ export function App() {
     dmChannelsAtom,
     (state) => state.memberships
   );
+  const areMembershipsStale = useAtomValue(
+    membershipsAtom,
+    (state) => state.areMembershipsStale
+  );
   const areDmMembershipsStale = useAtomValue(
     dmChannelsAtom,
     (state) => state.areMembershipsStale
@@ -444,6 +449,28 @@ export function App() {
       rememberChannelNavigationHints(activeAccount, serverWithChannelsByKey);
     }
   }, [activeAccount, isSignedIn, connectionStatus, serverWithChannelsByKey]);
+
+  // The sidebar's own load lists the memberships first and after reconnecting
+  useEffect(() => {
+    if (
+      activeAccount &&
+      isSignedIn &&
+      connectionStatus === "connected" &&
+      areMembershipsStale
+    ) {
+      void runPromise(
+        fetchMembershipsByUser(activeAccount).pipe(
+          Effect.repeat({
+            while: () => getState(membershipsAtom).areMembershipsStale,
+          }),
+          Effect.ignore({
+            log: "Warn",
+            message: "Failed to reload memberships",
+          })
+        )
+      );
+    }
+  }, [activeAccount, isSignedIn, connectionStatus, areMembershipsStale]);
 
   // Lists the account's DMs when they need it, such as when they first load,
   // after reconnecting, or once an update shows a DM they miss, on any route
@@ -1842,6 +1869,7 @@ export function App() {
             onJoinServer={handleJoinServer}
             onOpenServerSettings={handleOpenServerSettings}
             onLeaveServer={handleLeaveServer}
+            onMoveServer={moveServer}
             canManageChannels={canDeleteSelectedServer}
             canManageServer={canManageServer}
             onCreateChannel={handleCreateChannel}

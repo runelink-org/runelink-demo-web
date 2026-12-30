@@ -40,6 +40,7 @@ import {
 import { removeMember, removeMembership } from "@/lib/membership-utils";
 import {
   applyMembershipUpsert,
+  applyServerOrder,
   isDeletingMembership,
   membershipsAtom,
   noteMembershipChanged,
@@ -432,6 +433,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
       if (isLoadedServer(update.data.server_ref)) {
         removeServerState(update.data.server_ref);
       }
+      break;
+    }
+    case "servers_moved": {
+      applyServerOrder(update.data.server_refs);
       break;
     }
     case "channel_upserted": {

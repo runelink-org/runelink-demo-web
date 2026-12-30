@@ -28,6 +28,7 @@ import { AddServerMenu } from "@/components/sidebar/AddServerMenu";
 import { CreateChannelDialog } from "@/components/sidebar/CreateChannelDialog";
 import type { CreateChannelRequest } from "@/components/sidebar/CreateChannelDialog";
 import { ChannelSection } from "@/components/sidebar/ChannelSection";
+import { DragLabel } from "@/components/sidebar/DragLabel";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ServerRailSettingsMenu } from "@/components/sidebar/ServerRailSettingsMenu";
@@ -37,6 +38,10 @@ import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
 import { UnreadDmRailLinks } from "@/components/sidebar/UnreadDmRailLinks";
 import { Separator } from "@/components/ui/separator";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { useListDrag } from "@/lib/use-list-drag";
+import type { Point } from "@/lib/use-list-drag";
+import { runOrToast } from "@/lib/toast-failure";
+import { cn } from "@/lib/utils";
 import { confirmLeaving } from "@/lib/use-app-navigation";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
@@ -84,6 +89,7 @@ type SidebarProps = {
   onJoinServer: (serverRef: ServerRef) => RequestEffect<void>;
   onOpenServerSettings: (server: Server) => void;
   onLeaveServer: (serverRef: ServerRef) => RequestEffect<void>;
+  onMoveServer: (serverRef: ServerRef, index: number) => RequestEffect<void>;
   canManageChannels: boolean;
   canManageServer: (server: Server) => boolean;
   onCreateChannel: (
@@ -131,6 +137,23 @@ function loadStoredChannelPanelWidth(): number {
     : DEFAULT_CHANNEL_PANEL_WIDTH;
 }
 
+/**
+ * The index that dropping the server at index `from` at a point would move it
+ * to, or null where it wouldn't move.
+ */
+function serverDropIndex(from: number, { x, y }: Point): number | null {
+  const list = document.elementFromPoint(x, y)?.closest("[data-server-list]");
+  if (!list) return null;
+  // The other servers above the point
+  const index = [...list.querySelectorAll("[data-server-row]")].filter(
+    (row, rowIndex) => {
+      const { top, height } = row.getBoundingClientRect();
+      return rowIndex !== from && top + height / 2 < y;
+    }
+  ).length;
+  return index === from ? null : index;
+}
+
 export function Sidebar({
   servers,
   selectedServerKey,
@@ -158,6 +181,7 @@ export function Sidebar({
   onJoinServer,
   onOpenServerSettings,
   onLeaveServer,
+  onMoveServer,
   canManageChannels,
   canManageServer,
   onCreateChannel,
@@ -366,6 +390,22 @@ export function Sidebar({
       ? "RuneLink could not load your available servers."
       : "Select a server on the left to browse its channels.";
 
+  function serverIndex(serverKey: ResourceKey<ServerId>) {
+    return servers.findIndex(({ server }) => resourceKey(server) === serverKey);
+  }
+
+  const { drag, listProps, itemProps, labelRef } = useListDrag({
+    dropTargetAt: (serverKey: ResourceKey<ServerId>, point) =>
+      serverDropIndex(serverIndex(serverKey), point),
+    onDrop: (serverKey, index) => {
+      const from = serverIndex(serverKey);
+      if (from === -1) return;
+      const { server } = servers[from];
+      runOrToast(`Couldn't move ${server.title}`, onMoveServer(server, index));
+    },
+  });
+  const draggedIndex = drag && serverIndex(drag.id);
+
   function renderServerRail() {
     if (accountRailOnly) return null;
     if (isLoading) {
@@ -382,7 +422,7 @@ export function Sidebar({
         </div>
       );
     }
-    return servers.map(({ server, channels }) => {
+    return servers.map(({ server, channels }, index) => {
       const serverKey = resourceKey(server);
       const isSelected = serverKey === effectiveSelectedServerKey;
       const hasUnread =
@@ -395,33 +435,52 @@ export function Sidebar({
         }) || unreadThreadServerKeys.split(" ").includes(serverKey);
 
       return (
-        <ServerRailButton
+        <div
           key={serverKey}
-          isSelected={isSelected}
-          isUnread={hasUnread}
-          server={server}
-          href={getAppRoutePath(
-            getContentRoute(
-              server,
-              selectedChannelIdByServerKey[serverKey] ?? null
-            )
+          {...itemProps(serverKey)}
+          data-server-row
+          className={cn(
+            "relative",
+            drag?.id === serverKey && "cursor-grabbing opacity-50"
           )}
-          onOpenServerSettings={onOpenServerSettings}
-          canCreateChannels={canManageServer(server)}
-          onCreateChannel={openCreateChannel}
-          onLeaveServer={setServerPendingLeave}
-          onSelect={() => {
-            scheduleSelectionCommit(
-              {
-                serverKey,
-                channelId: selectedChannelIdByServerKey[serverKey] ?? null,
-              },
-              () => {
-                onSelectServer(server);
-              }
-            );
-          }}
-        />
+        >
+          {draggedIndex !== null && drag?.target === index ? (
+            <div
+              aria-hidden
+              // In the middle of the gap that the server would move through
+              className={cn(
+                "pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary",
+                index < draggedIndex ? "-top-[7px]" : "-bottom-[7px]"
+              )}
+            />
+          ) : null}
+          <ServerRailButton
+            isSelected={isSelected}
+            isUnread={hasUnread}
+            server={server}
+            href={getAppRoutePath(
+              getContentRoute(
+                server,
+                selectedChannelIdByServerKey[serverKey] ?? null
+              )
+            )}
+            onOpenServerSettings={onOpenServerSettings}
+            canCreateChannels={canManageServer(server)}
+            onCreateChannel={openCreateChannel}
+            onLeaveServer={setServerPendingLeave}
+            onSelect={() => {
+              scheduleSelectionCommit(
+                {
+                  serverKey,
+                  channelId: selectedChannelIdByServerKey[serverKey] ?? null,
+                },
+                () => {
+                  onSelectServer(server);
+                }
+              );
+            }}
+          />
+        </div>
       );
     });
   }
@@ -472,7 +531,10 @@ export function Sidebar({
         )}
 
         <div
-          className="flex min-h-0 w-full flex-1 flex-col items-center gap-3 overflow-y-auto px-3 pb-1"
+          {...listProps}
+          data-server-list
+          // The padding above fits the drop line, and is taken from the gap
+          className="-mt-2 flex min-h-0 w-full flex-1 flex-col items-center gap-3 overflow-y-auto px-3 pt-2 pb-1"
           data-sidebar-scroll
         >
           {renderServerRail()}
@@ -489,6 +551,15 @@ export function Sidebar({
             />
           )}
         </div>
+
+        {drag?.isTouch ? (
+          <DragLabel
+            ref={labelRef}
+            title={servers[serverIndex(drag.id)]?.server.title}
+            // Beside the rail, where it doesn't cover the drop line
+            className="translate-x-10 -translate-y-full"
+          />
+        ) : null}
 
         {accountRailOnly ? null : <ServerRailSettingsMenu />}
 
