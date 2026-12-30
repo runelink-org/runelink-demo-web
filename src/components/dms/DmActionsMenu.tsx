@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import { LogOut, Pencil, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
+import type { CopyOption } from "@/components/CopyOtherSubmenu";
 import { IdIcon } from "@/components/icons/IdIcon";
 import { TextInputDialog } from "@/components/TextInputDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -14,7 +15,11 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { enteredUserRef, unknownUserMessage } from "@/lib/account-storage";
+import {
+  accountStorageKey,
+  enteredUserRef,
+  unknownUserMessage,
+} from "@/lib/account-storage";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { getAppRoutePath } from "@/lib/app-route";
 import { formatTextChannelCliPath } from "@/lib/cli-path";
@@ -26,6 +31,7 @@ import {
   leaveDmChannel,
   updateDmChannelTitle,
 } from "@/lib/dm-channels-store";
+import { otherDmUserRef } from "@/lib/dm-display";
 import type { GroupDmChannel } from "@/lib/dm-display";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
@@ -58,6 +64,20 @@ export function DmActionsMenu({
     (state) => findDmMembership(state.memberships, dmChannel)?.role
   );
   const group = dmChannel.kind === "group" ? dmChannel : null;
+  const dmIdOption: CopyOption = {
+    label: "DM ID",
+    value: dmChannel.id,
+    successLabel: `Copied DM ID: ${dmChannel.id}`,
+  };
+  let mainCopyOption = dmIdOption;
+  if (dmChannel.kind === "one_to_one") {
+    const userId = accountStorageKey(otherDmUserRef(dmChannel, activeAccount));
+    mainCopyOption = {
+      label: "User ID",
+      value: userId,
+      successLabel: `Copied user ID: ${userId}`,
+    };
+  }
 
   function closeDialog() {
     setDialog(null);
@@ -97,14 +117,18 @@ export function DmActionsMenu({
         <DropdownMenuItem
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"
           onClick={() => {
-            void copyToClipboard(dmChannel.id, `Copied DM ID: ${dmChannel.id}`);
+            void copyToClipboard(
+              mainCopyOption.value,
+              mainCopyOption.successLabel
+            );
           }}
         >
           <IdIcon className="size-4" />
-          <span className="font-medium">Copy DM ID</span>
+          <span className="font-medium">Copy {mainCopyOption.label}</span>
         </DropdownMenuItem>
         <CopyOtherSubmenu
           options={[
+            ...(group ? [] : [dmIdOption]),
             {
               label: "DM Link",
               value: new URL(
