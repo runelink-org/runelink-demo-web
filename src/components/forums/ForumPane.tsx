@@ -32,7 +32,6 @@ import {
   listedPosts,
   loadPostPage,
   postScrollOf,
-  setPostQuery,
   setPostScroll,
 } from "@/lib/post-list-store";
 import type { PostListQuery } from "@/lib/post-list-query";
@@ -101,11 +100,7 @@ export function ForumPane({
   onDeselectChannel: () => void;
   onEditChannel: (channel: ServerChannel) => void;
 }) {
-  // Before the list is painted or loads
-  useLayoutEffect(() => {
-    setPostQuery(channel, query);
-  }, [channel, query]);
-  const list = usePostList(channel, true);
+  const list = usePostList(channel, query, true);
   const [postPendingDelete, setPostPendingDelete] =
     useState<ServerThread | null>(null);
   const threads = useAtomValue(threadsAtom);

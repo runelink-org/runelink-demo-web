@@ -130,7 +130,7 @@ import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { OpenLinkContext } from "@/lib/open-link-context";
 import type { AppRoute } from "@/lib/app-route";
-import { threadsAtom, threadsOfChannel } from "@/lib/thread-state";
+import { isThreadOf, threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import { ThreadStarterMessage } from "@/components/threads/ThreadStarterMessage";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { PostNavigation } from "@/components/forums/PostNavigation";
@@ -1811,15 +1811,18 @@ export function MessagesPane({
             <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
           </>
         ),
-        actions: isPost ? (
-          <PostNavigation
-            // Finding the next post is for the one it started from
-            key={resourceKey(thread)}
-            channel={channel}
-            thread={thread}
-            onOpenRoute={onOpenRoute}
-          />
-        ) : null,
+        // For one render after opening another thread, the channel can still be
+        // the one shown before it
+        actions:
+          isPost && isThreadOf(thread, serverRefOf(channel), channel.id) ? (
+            <PostNavigation
+              // Its list and finding the next post are for the one it started from
+              key={resourceKey(thread)}
+              channel={channel}
+              thread={thread}
+              onOpenRoute={onOpenRoute}
+            />
+          ) : null,
         icon: <MobileIcon className={cn(HEADER_ICON, "sm:hidden")} />,
         title: threadTitle(thread),
         onTitleClick: canManageThread

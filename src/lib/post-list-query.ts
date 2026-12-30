@@ -51,8 +51,7 @@ export function postListParams(query: PostListQuery): Record<string, string> {
     ...(query.joined !== defaults.joined && { joined: query.joined }),
     ...(query.title !== "" && { title: query.title }),
     ...(query.creator !== "" && { creator: query.creator }),
-    ...(query.creator !== "" &&
-      query.isCreatorExact && { creator_exact: "true" }),
+    ...(query.isCreatorExact && { creator_exact: "true" }),
   };
 }
 
@@ -63,7 +62,6 @@ export function postListParams(query: PostListQuery): Record<string, string> {
 export function parsePostListQuery(search: string): PostListQuery | null {
   const params = new URLSearchParams(search);
   const defaults = DEFAULT_POST_LIST_QUERY;
-  const creator = params.get("creator")?.trim() ?? "";
   const query: PostListQuery = {
     sort: Option.getOrElse(decodeSort(params.get("sort")), () => defaults.sort),
     direction: Option.getOrElse(
@@ -79,8 +77,8 @@ export function parsePostListQuery(search: string): PostListQuery | null {
       () => defaults.joined
     ),
     title: params.get("title")?.trim() ?? "",
-    creator,
-    isCreatorExact: creator !== "" && params.get("creator_exact") === "true",
+    creator: params.get("creator")?.trim() ?? "",
+    isCreatorExact: params.get("creator_exact") === "true",
     isUnreadFirst: params.get("unread_first") !== "false",
   };
   return Object.keys(postListParams(query)).length === 0 ? null : query;

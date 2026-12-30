@@ -57,7 +57,6 @@ import {
   getContentRoute,
   isDmRoute,
   isSamePage,
-  threadBackRoute,
   threadOriginRoute,
 } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
@@ -204,7 +203,7 @@ export function App() {
     navigate,
     getCurrentRoute,
     backOrReplace,
-    leaveFor,
+    leaveGoneThread,
     reconcileServers,
   } = useAppNavigation();
   const previousRouteRef = useRef(route);
@@ -757,14 +756,6 @@ export function App() {
     resourceKey(route.serverRef) in hydratedServerByKey
       ? route
       : null;
-  // Leaves a thread that is gone for its channel, with a forum's list as it was
-  // when the thread was opened from it
-  function leaveThread(serverRef: ServerRef, channelId: ServerChannelId) {
-    leaveFor(
-      threadOriginRoute(serverRef, channelId, window.history.state) ??
-        getContentRoute(serverRef, channelId)
-    );
-  }
   const openThread = useOpenThread(
     threadRouteOpen && {
       host: threadRouteOpen.serverRef.host,
@@ -775,7 +766,7 @@ export function App() {
     () => {
       const current = getCurrentRoute();
       if (current.screen === "thread" || current.screen === "thread-settings") {
-        leaveThread(current.serverRef, current.channelId);
+        leaveGoneThread(current.serverRef, current.channelId);
       }
     }
   );
@@ -1242,8 +1233,11 @@ export function App() {
     }
     if (conversation?.kind === "thread") {
       const { channel } = conversation;
+      const serverRef = serverRefOf(channel);
+      // To the channel only if the thread was opened from it
       navigate(
-        threadBackRoute(serverRefOf(channel), channel.id, window.history.state),
+        threadOriginRoute(serverRef, channel.id, window.history.state) ??
+          getContentRoute(serverRef, null),
         "push"
       );
       return;
@@ -1621,7 +1615,7 @@ export function App() {
               sameResource(current.serverRef, route.serverRef) &&
               current.threadId === route.threadId
             ) {
-              leaveThread(route.serverRef, route.channelId);
+              leaveGoneThread(route.serverRef, route.channelId);
             }
           }}
         />
