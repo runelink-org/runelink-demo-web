@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 import { PRESENCE_STATUS_DISPLAY } from "@/components/members/member-display";
 import { UserActionsMenu } from "@/components/members/UserActionsMenu";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
+import { useProfileActions } from "@/lib/profile-actions-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useUserName } from "@/lib/use-user-name";
 
-/** Opens the menu of a one-to-one DM channel's other user from its avatar. */
+/** Opens the profile of a one-to-one DM channel's other user. */
 export function DmUserAvatarButton({
   userRef,
   children,
@@ -15,6 +16,7 @@ export function DmUserAvatarButton({
   children: ReactNode;
 }) {
   const contextMenu = useContextActionsMenu();
+  const { openCard } = useProfileActions();
   const name = useUserName(userRef);
   const status = PRESENCE_STATUS_DISPLAY[usePresenceStatus(userRef)];
   return (
@@ -22,9 +24,12 @@ export function DmUserAvatarButton({
       <button
         type="button"
         {...contextMenu.targetProps}
-        {...contextMenu.buttonProps}
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          openCard({ userRef }, event.currentTarget);
+        }}
         // Replaces the label of the presence badge inside, so it has the status
-        aria-label={`Open user menu for ${name} (${status.label})`}
+        aria-label={`View the profile of ${name} (${status.label})`}
         className="block cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {children}

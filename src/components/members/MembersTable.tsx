@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/members/UserAvatar";
 import { UserLabel } from "@/components/members/UserLabel";
 import { sameUserRef } from "@/lib/account-storage";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { useProfileActions } from "@/lib/profile-actions-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import {
   PRESENCE_STATUS_DISPLAY,
@@ -53,6 +54,7 @@ function MemberTableRow({
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
+  const { openCard } = useProfileActions();
   const status = PRESENCE_STATUS_DISPLAY[usePresenceStatus(member.user)];
 
   const isActiveAccount = sameUserRef(activeAccount, member.user);
@@ -60,14 +62,21 @@ function MemberTableRow({
   return (
     <TableRow {...contextMenu.targetProps} className="group">
       <TableCell>
-        <div className="flex min-w-0 items-center gap-3">
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            openCard({ userRef: member.user }, event.currentTarget);
+          }}
+          className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
           <UserAvatar userRef={member.user} className="size-10" />
           <UserLabel userRef={member.user}>
             {isActiveAccount ? (
               <span className="text-blue-600 dark:text-blue-300"> (you)</span>
             ) : null}
           </UserLabel>
-        </div>
+        </button>
       </TableCell>
       {showsRoles ? (
         <TableCell>

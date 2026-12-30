@@ -12,6 +12,7 @@ import type {
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { debugRunelink } from "@/lib/runelink-debug";
@@ -27,18 +28,20 @@ import {
 import { request, SessionChangedError } from "@/lib/runelink-session";
 import {
   bindStoreToActiveAccount,
+  bindStoreToSocket,
   membershipKey,
   sameResource,
   userRefKey,
 } from "@/lib/runelink-store-utils";
 import { cacheUsers } from "@/lib/users-store";
 
-type MembershipsState = {
+export type MembershipsState = {
   membershipsByUserRefKey: Record<string, readonly ServerMembership[]>;
   // Whether the host may list the account's memberships in another order, so
   // they need to be fetched again
   areMembershipsStale: boolean;
   membersByServerKey: Record<ResourceKey<ServerId>, readonly ServerMember[]>;
+  // False for those to load again, as after reconnecting
   hasFetchedMembersByServerKey: Record<ResourceKey<ServerId>, boolean>;
   isLoadingByServerKey: Record<ResourceKey<ServerId>, boolean>;
 };
@@ -111,7 +114,9 @@ export const fetchMembersByServer = Effect.fn("Memberships.fetchMembers")(
   function* (serverRef: ServerRef) {
     const serverKey = resourceKey(serverRef);
     const started = accountGeneration;
-    setServerLoading(serverKey, true);
+    // Unless it is only loaded again, as the members still show then
+    const { hasFetchedMembersByServerKey } = getState(membershipsAtom);
+    setServerLoading(serverKey, !(serverKey in hasFetchedMembersByServerKey));
     yield* fetchUntilCurrent(
       () => changes,
       () => accountGeneration !== started,
@@ -310,4 +315,14 @@ export const deleteMembership = Effect.fn("Memberships.delete")(function* (
 bindStoreToActiveAccount(() => {
   accountGeneration += 1;
   setState(membershipsAtom, initialState);
+});
+
+// Changes to members, such as their server profiles, may have been missed
+bindStoreToSocket(() => {
+  setState(membershipsAtom, ({ hasFetchedMembersByServerKey }) => ({
+    hasFetchedMembersByServerKey: Rec.map(
+      hasFetchedMembersByServerKey,
+      () => false
+    ),
+  }));
 });

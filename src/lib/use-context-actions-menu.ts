@@ -30,7 +30,6 @@ export function isInsideTarget(event: SyntheticEvent<HTMLElement>): boolean {
 
 export type ContextMenuAnchor = {
   getBoundingClientRect: () => DOMRect;
-  side?: "top" | "bottom";
   // Set for a menu opened from a button rather than a point
   align?: "end";
 };
@@ -90,13 +89,6 @@ export function useContextActionsMenu({ isDraggable = false } = {}) {
   function openMenuAt(x: number, y: number) {
     const point = new DOMRect(x, y, 0, 0);
     openMenu({ getBoundingClientRect: () => point });
-  }
-
-  function openMenuAbove(element: HTMLElement) {
-    openMenu({
-      getBoundingClientRect: () => element.getBoundingClientRect(),
-      side: "top",
-    });
   }
 
   // For a button that opens the menu below it
@@ -205,9 +197,7 @@ export function useContextActionsMenu({ isDraggable = false } = {}) {
     menuProps,
     targetProps,
     anchor: menuAnchor,
-    side: menuAnchor?.side ?? "bottom",
     hasOpenedMenu,
-    openMenuAbove,
     wasClosedByDrag: () => closedByDrag.current,
     buttonProps,
   };

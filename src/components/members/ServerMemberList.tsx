@@ -4,6 +4,7 @@ import type { MemberActionsMenuProps } from "@/components/members/MemberActionsM
 import { MemberList } from "@/components/members/MemberList";
 import { deleteMembership, updateMembership } from "@/lib/memberships-store";
 import { createBan } from "@/lib/server-access-store";
+import { useProfileActions } from "@/lib/profile-actions-context";
 import { memo } from "react";
 
 type ServerMemberListProps = {
@@ -18,6 +19,7 @@ export function ServerMemberActionsMenu({
   serverRef,
   ...props
 }: MemberActionsMenuProps & { serverRef: ServerRef }) {
+  const { editServerProfile } = useProfileActions();
   return (
     <MemberActionsMenu
       {...props}
@@ -28,6 +30,9 @@ export function ServerMemberActionsMenu({
         updateMembership(serverRef, props.userRef, { role })
       }
       onRemove={() => deleteMembership(serverRef, props.userRef)}
+      onEditProfile={() => {
+        editServerProfile(serverRef);
+      }}
       onBan={() =>
         createBan(serverRef, {
           host: props.userRef.host,

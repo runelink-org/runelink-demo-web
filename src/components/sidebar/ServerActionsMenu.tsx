@@ -1,5 +1,5 @@
 import type { Server, ServerChannelKind } from "@runelink/sdk";
-import { Cog, Ellipsis, FolderPlus, Hash, LogOut } from "lucide-react";
+import { Cog, Ellipsis, FolderPlus, Hash, LogOut, Pencil } from "lucide-react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import { IdIcon } from "@/components/icons/IdIcon";
 import { getAppRoutePath, inviteLink } from "@/lib/app-route";
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatServerCliPath } from "@/lib/cli-path";
+import { useProfileActions } from "@/lib/profile-actions-context";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type ServerActionsMenuProps = {
@@ -32,6 +33,7 @@ export function ServerActionsMenu({
   onCreateChannel,
   onLeaveServer,
 }: ServerActionsMenuProps) {
+  const { editServerProfile } = useProfileActions();
   return (
     <DropdownMenu {...contextMenu?.menuProps}>
       {contextOnly ? null : (
@@ -65,6 +67,15 @@ export function ServerActionsMenu({
         >
           <Cog className="size-4" />
           <span className="font-medium">Server Settings</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={() => {
+            editServerProfile(server);
+          }}
+        >
+          <Pencil className="size-4" />
+          <span className="font-medium">Edit Server Profile</span>
         </DropdownMenuItem>
         {canCreateChannels ? (
           <>

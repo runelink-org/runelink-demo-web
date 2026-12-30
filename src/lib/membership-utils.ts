@@ -5,6 +5,7 @@ import type {
   DmChannelMember,
   DmChannelMembership,
   FullServerMembership,
+  Profile,
   ServerMember,
   ServerMembership,
   ServerRef,
@@ -80,20 +81,20 @@ export function upsertDmMembershipEntry(
   );
 }
 
-// Server and DM channel members have the same shape
-type Member = { readonly user: UserRef };
+// Server and DM channel members, of which only those of servers have profiles
+type Member = { readonly user: UserRef; readonly profile?: Profile | null };
 
 /** Orders members by the names shown for them. */
 export function memberNameOrder(
   userByRefKey: UsersState["userByRefKey"]
 ): Order.Order<Member> {
+  const nameOf = ({ user, profile }: Member) =>
+    profile?.display_name ?? userName(userByRefKey, user);
   return Order.make((left, right) =>
     Order.Number(
-      userName(userByRefKey, left.user).localeCompare(
-        userName(userByRefKey, right.user),
-        undefined,
-        { sensitivity: "base" }
-      ),
+      nameOf(left).localeCompare(nameOf(right), undefined, {
+        sensitivity: "base",
+      }),
       0
     )
   );

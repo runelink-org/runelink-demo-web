@@ -15,7 +15,7 @@ import { creatorMatch } from "@/lib/post-list-store";
 import type { PostListQuery } from "@/lib/post-list-query";
 import { rangeOf } from "@/lib/text-range";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
-import { useUserName } from "@/lib/use-user-name";
+import { useAuthorName } from "@/lib/use-user-name";
 import { cn } from "@/lib/utils";
 
 /** Whether a post is open or closed, in its color. */
@@ -66,13 +66,18 @@ export function PostCard({
   const contextMenu = useContextActionsMenu();
   const route = threadRoute(thread);
   const title = threadTitle(thread);
-  const creatorName = useUserName(thread.creator);
-  // Null without a filter
-  const match =
-    thread.creator === null || query.creator === ""
-      ? null
-      : creatorMatch(query, creatorName, thread.creator);
   const starter = thread.starter_preview;
+  const profile = starter?.profile ?? null;
+  const creatorName = useAuthorName({
+    host: thread.host,
+    author: thread.creator,
+    profile,
+  });
+  // Null without a filter, or if only the username matched
+  const nameMatch =
+    query.creator === "" || (thread.creator === null && profile === null)
+      ? null
+      : creatorMatch(query, creatorName, thread.creator).shownName;
   const activeAt = thread.latest_message?.created_at ?? thread.created_at;
   return (
     <>
@@ -116,16 +121,13 @@ export function PostCard({
           />
           <span
             className={cn(
-              "font-medium",
+              "max-w-full font-medium break-words",
               thread.creator === null
                 ? "italic"
-                : match === null && "text-foreground/80"
+                : nameMatch === null && "text-foreground/80"
             )}
           >
-            <HighlightedText
-              text={creatorName}
-              range={match?.shownName ?? null}
-            />
+            <HighlightedText text={creatorName} range={nameMatch} />
           </span>
           <span className="inline-flex items-center gap-1">
             <MessageSquare className="size-3" />
@@ -135,14 +137,6 @@ export function PostCard({
           </span>
           <span>Active {formatTimestamp(activeAt, hourCycle)}</span>
         </div>
-        {thread.creator === null || match === null ? null : (
-          <p className="mt-0.5 text-xs break-all text-muted-foreground">
-            <HighlightedText
-              text={`${thread.creator.name}@${thread.creator.host}`}
-              range={match.userRef}
-            />
-          </p>
-        )}
       </NavigationLink>
       {contextMenu.hasOpenedMenu ? (
         <ThreadActionsMenu

@@ -7,7 +7,7 @@ import { NavigationLink } from "@/components/NavigationLink";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
-import { useUserName } from "@/lib/use-user-name";
+import { useAuthorName } from "@/lib/use-user-name";
 
 /**
  * The message a thread started from, at the start of the thread, which links
@@ -23,7 +23,9 @@ export function ThreadStarterMessage({
   onOpenRoute: (route: AppRoute) => void;
 }) {
   const starter = thread.starter_preview;
-  const authorName = useUserName(starter?.author ?? null);
+  const authorName = useAuthorName(
+    starter && { host: thread.host, ...starter }
+  );
   if (thread.starter_message_id === null || starter === null) return null;
   const isDeleted = starter.deleted_at !== null;
   const route: AppRoute = {

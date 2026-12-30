@@ -1,6 +1,13 @@
 import type { ServerRole } from "@runelink/sdk";
 import type { LucideIcon } from "lucide-react";
-import { Ban, Shield, ShieldOff, Trash2, UserMinus } from "lucide-react";
+import {
+  Ban,
+  Pencil,
+  Shield,
+  ShieldOff,
+  Trash2,
+  UserMinus,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import * as Effect from "effect/Effect";
@@ -54,7 +61,7 @@ const PLACES: Record<
 
 export type MemberActionsMenuProps = Pick<
   UserActionsMenuProps,
-  "contextMenu" | "contextOnly" | "userRef"
+  "contextMenu" | "contextOnly" | "userRef" | "hidesProfile"
 > & {
   // Unknown until the members load
   role: ServerRole | undefined;
@@ -66,6 +73,7 @@ export function MemberActionsMenu({
   contextMenu,
   contextOnly = false,
   userRef,
+  hidesProfile,
   role,
   canModerateMembers,
   place,
@@ -74,6 +82,7 @@ export function MemberActionsMenu({
   onChangeRole,
   onRemove,
   onBan,
+  onEditProfile,
 }: MemberActionsMenuProps & {
   place: "server" | "group";
   canMessage: boolean;
@@ -84,6 +93,8 @@ export function MemberActionsMenu({
   onRemove: () => RequestEffect<void>;
   // Where members can be banned
   onBan?: () => RequestEffect<void>;
+  // Where members have profiles
+  onEditProfile?: () => void;
 }) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const name = useUserName(userRef);
@@ -142,7 +153,17 @@ export function MemberActionsMenu({
         contextOnly={contextOnly}
         userRef={userRef}
         canMessage={canMessage}
+        hidesProfile={hidesProfile}
       >
+        {isActiveAccount && onEditProfile ? (
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={onEditProfile}
+          >
+            <Pencil className="size-4" />
+            <span className="font-medium">Edit Server Profile</span>
+          </DropdownMenuItem>
+        ) : null}
         {canModerate && (!isSelfDemotion || canStepDown) ? (
           <DropdownMenuItem
             variant={role === "admin" ? "destructive" : "default"}

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { UserRef } from "@runelink/sdk";
-import { Ellipsis, MessageCircle } from "lucide-react";
+import { Ellipsis, MessageCircle, UserRound } from "lucide-react";
 import { useContext } from "react";
 import type { ReactNode } from "react";
 import { IdIcon } from "@/components/icons/IdIcon";
@@ -17,6 +17,7 @@ import { accountStorageKey, sameUserRef } from "@/lib/account-storage";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { copyToClipboard } from "@/lib/clipboard";
 import { OpenDmContext } from "@/lib/open-dm-context";
+import { useProfileActions } from "@/lib/profile-actions-context";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useUserName } from "@/lib/use-user-name";
 
@@ -25,6 +26,8 @@ export type UserActionsMenuProps = {
   contextOnly?: boolean;
   userRef: UserRef;
   canMessage: boolean;
+  // Where it already shows
+  hidesProfile?: boolean;
   // Items for where the user is, after those for any user
   children?: ReactNode;
 };
@@ -35,11 +38,13 @@ export function UserActionsMenu({
   contextOnly = false,
   userRef,
   canMessage,
+  hidesProfile = false,
   children,
 }: UserActionsMenuProps) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const name = useUserName(userRef);
   const openDm = useContext(OpenDmContext);
+  const { openFull } = useProfileActions();
   const isActiveAccount = sameUserRef(activeAccount, userRef);
   const userId = accountStorageKey(userRef);
 
@@ -61,7 +66,6 @@ export function UserActionsMenu({
       <DropdownMenuContent
         anchor={contextMenu?.anchor}
         align={contextMenu?.anchor ? "start" : "end"}
-        side={contextMenu?.side ?? "bottom"}
         sideOffset={contextMenu?.anchor ? 0 : 8}
         className="w-60"
       >
@@ -70,6 +74,17 @@ export function UserActionsMenu({
             <UserLabel userRef={userRef} />
           </DropdownMenuLabel>
         </DropdownMenuGroup>
+        {hidesProfile ? null : (
+          <DropdownMenuItem
+            className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+            onClick={() => {
+              openFull({ userRef });
+            }}
+          >
+            <UserRound className="size-4" />
+            <span className="font-medium">Profile</span>
+          </DropdownMenuItem>
+        )}
         {openDm && canMessage && !isActiveAccount ? (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"

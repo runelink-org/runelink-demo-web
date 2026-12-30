@@ -6,9 +6,10 @@ import type * as RunelinkUpdatesModule from "../src/lib/runelink-updates.ts";
 import type * as ThreadStateModule from "../src/lib/thread-state.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, it, vi } from "@effect/vitest";
-import { resourceKey, textChannelRefOf } from "@runelink/sdk";
+import { ProfileIdSchema, resourceKey, textChannelRefOf } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
 import * as fixtures from "./fixtures.ts";
 import { controlledSession } from "./session-fixture.ts";
 import type { PendingRequest } from "./session-fixture.ts";
@@ -104,6 +105,9 @@ it("creator filters match the parts of names that hosts match", () => {
   }
 });
 
+// Of an account that has loaded no one else
+const names = { userByRefKey: {}, membersByServerKey: {}, changedByKey: {} };
+
 const time = (n: number) => `2026-01-0${n}T00:00:00Z`;
 
 const host = "a.example";
@@ -175,7 +179,7 @@ const listedTitles = (
 ) => {
   const list = postList.postListOf({}, channel);
   return postList
-    .listedPosts(threads, readPositions(read), {}, channel, {
+    .listedPosts(threads, readPositions(read), names, channel, {
       ...list,
       query: { ...list.query, isUnreadFirst },
       isLoaded: true,
@@ -217,7 +221,7 @@ it("lists a page that ends at an unread post before read positions load", () => 
   const listed = postList.listedPosts(
     threads,
     { ...readPositions([]), summaryByTextChannelKey: {} },
-    {},
+    names,
     channel,
     {
       ...postList.postListOf({}, channel),
@@ -231,12 +235,65 @@ it("lists a page that ends at an unread post before read positions load", () => 
   );
 });
 
+it("finds posts by the name that shows on them, and by username", () => {
+  const profile = (n: number, displayName: string) => ({
+    id: Schema.decodeSync(ProfileIdSchema)(fixtures.uuid(n)),
+    display_name: displayName,
+    updated_at: time(1),
+  });
+  const bo = posts[0].creator;
+  assert.ok(bo !== null);
+  const sources = {
+    ...names,
+    membersByServerKey: {
+      [resourceKey({ host: channel.host, id: channel.server_id })]: [
+        {
+          user: bo,
+          profile: profile(40, "Captain"),
+          role: "member" as const,
+          joined_at: time(1),
+          updated_at: time(1),
+        },
+      ],
+    },
+  };
+  const asDana = {
+    ...posts[1],
+    starter_preview: {
+      author: bo,
+      profile: profile(41, "Dana"),
+      body: "",
+      deleted_at: null,
+    },
+  };
+  const found = (creator: string) => {
+    const list = postList.postListOf({}, channel);
+    return postList
+      .listedPosts(
+        {
+          threadByKey: {
+            [resourceKey(posts[0])]: posts[0],
+            [resourceKey(asDana)]: asDana,
+          },
+        },
+        readPositions([]),
+        sources,
+        channel,
+        { ...list, query: { ...list.query, creator }, isLoaded: true }
+      )
+      .map((post) => post.title);
+  };
+  assert.deepEqual(found("dana"), ["Post 2"]);
+  assert.deepEqual(found("captain"), ["Post 1"]);
+  assert.deepEqual(found("bo@a"), ["Post 2", "Post 1"]);
+});
+
 it("moving between posts keeps their order from when one was opened", () => {
   // Opened, and so read, post 3 still comes before post 1
   const { previous, next } = postList.adjacentPosts(
     threads,
     readPositions([2, 3, 4, 5]),
-    {},
+    names,
     channel,
     {
       ...postList.postListOf({}, channel),
@@ -258,7 +315,7 @@ it("posts after the loaded pages have no known neighbors", () => {
     postList.adjacentPosts(
       threads,
       readPositions([1, 2, 3, 4, 5]),
-      {},
+      names,
       channel,
       list,
       posts[n - 1]
@@ -303,7 +360,7 @@ it.effect(
           .listedPosts(
             registry.get(threadState.threadsAtom),
             registry.get(readPositionsStore.readPositionsAtom),
-            {},
+            names,
             channel,
             postList.postListOf(registry.get(postList.postListsAtom), channel)
           )
@@ -434,7 +491,7 @@ it.effect("closing a post reaches a list loaded before its server", () =>
     const listed = postList.listedPosts(
       registry.get(threadState.threadsAtom),
       readPositions([]),
-      {},
+      names,
       channel,
       postList.postListOf(registry.get(postList.postListsAtom), channel)
     );
