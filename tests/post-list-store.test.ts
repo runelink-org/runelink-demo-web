@@ -473,9 +473,10 @@ it.effect("finding the next post loads its page again after a failure", () =>
       });
     const failed = yield* find();
     assert.equal(requests.length, 2);
-    requests[1].reject(new SessionChangedError());
-    const notFound = yield* Fiber.join(failed);
-    assert.equal(notFound, undefined);
+    const error = new SessionChangedError();
+    requests[1].reject(error);
+    const failure = yield* Fiber.join(failed).pipe(Effect.flip);
+    assert.equal(failure, error);
     assert.equal(requests.length, 2);
 
     const retried = yield* find();
