@@ -31,6 +31,14 @@ function show(block: Block): unknown {
     case "quote": {
       return ["quote", ...block.children.map(show)];
     }
+    case "table": {
+      return [
+        "table",
+        ...[block.header, ...block.rows].map(({ cells }) =>
+          cells.map(({ children }) => inline(children))
+        ),
+      ];
+    }
     case "list": {
       return [
         block.ordered ? "ol" : "ul",
@@ -151,6 +159,63 @@ describe("parseMarkdown", () => {
         "d",
       ],
     });
+  });
+
+  it("parses tables", () => {
+    assertParses({
+      "| a | *b* |\n| --- | :-: |\n| c |  |\nd": [
+        ["table", ["a", "emphasis(b)"], ["c", ""]],
+        "d",
+      ],
+      // Outer pipes are optional, and text may be right before the header
+      "a\nb | c\n-|-\nd | e\n\nf | g": [
+        "a",
+        ["table", ["b", "c"], ["d", "e"]],
+        "f | g",
+      ],
+      // Every cell shows, even past the header's
+      "|a|b|\n|-|-|\n|c|\n|d|e|f|": [
+        ["table", ["a", "b"], ["c"], ["d", "e", "f"]],
+      ],
+      "|a|\n|-|\n|b|\n- c | d\n> e | f": [
+        ["table", ["a"], ["b"]],
+        ["ul", ["c | d"]],
+        ["quote", "e | f"],
+      ],
+      "- a\n  |b|\n  |-|\n> |c|\n> |-|": [
+        ["ul", ["a", ["table", ["b"]]]],
+        ["quote", ["table", ["c"]]],
+      ],
+      // Escaped pipes are part of a cell
+      "|a \\| b|\n|-|\n|`c\\|d` \\|\\|e\\|\\||": [
+        ["table", ["a | b"], ["code(c|d) spoiler(e)"]],
+      ],
+    });
+    assertAsTyped([
+      "a | b\nc | d",
+      "a | b\n--- | --- | ---",
+      "a | b\n--- | -a-",
+      "a\n---",
+    ]);
+  });
+
+  it("keeps how tables were written and aligned", () => {
+    assert.deepEqual(parseMarkdown(" a|  b  |c \n:-|-:|:-:"), [
+      {
+        type: "table",
+        gap: 0,
+        header: {
+          cells: [
+            { mark: " ", children: ["a"] },
+            { mark: "|  ", children: ["b"] },
+            { mark: "  |", children: ["c"] },
+          ],
+          end: " \n:-|-:|:-:",
+        },
+        alignments: ["left", "right", "center"],
+        rows: [],
+      },
+    ]);
   });
 
   it("keeps what copying needs to write the Markdown again", () => {
@@ -292,6 +357,13 @@ describe("markdownText", () => {
     assert.equal(
       markdownText("# a\n- **b** ||c||\n> [d](https://x.com)\n```js\ne\n```"),
       "a\nb (spoiler)\nd\ne"
+    );
+  });
+
+  it("separates the cells of tables", () => {
+    assert.equal(
+      markdownText("|a|**b**|\n|-|-|\n|c|\\|\\|d\\|\\||"),
+      "a | b\nc | (spoiler)"
     );
   });
 });

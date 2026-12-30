@@ -23,7 +23,10 @@ export function copyMarkdown(event: ClipboardEvent) {
   event.preventDefault();
 }
 
-/** The range without what it only touches, as where a triple-click ends. */
+/**
+ * The range without what it only touches, as where a triple-click ends, but with
+ * whole rows when it reaches past one row of a table, so they keep their columns.
+ */
 function trimmedRange(range: Range): Range | null {
   const root = range.commonAncestorContainer;
   if (root instanceof Text) return range;
@@ -37,7 +40,15 @@ function trimmedRange(range: Range): Range | null {
     if (trimmed.collapsed) trimmed.setStart(node, start);
     trimmed.setEnd(node, end);
   }
-  return trimmed.collapsed ? null : trimmed;
+  if (trimmed.collapsed) return null;
+  const [first, last] = [trimmed.startContainer, trimmed.endContainer].map(
+    (node) => node.parentElement?.closest("tr")
+  );
+  if (first !== last) {
+    if (first) trimmed.setStartBefore(first);
+    if (last) trimmed.setEndAfter(last);
+  }
+  return trimmed;
 }
 
 /** The Markdown of a range within one body, or null if it isn't in one. */
@@ -48,11 +59,11 @@ function textInBody(range: Range): string | null {
   const { length } = range.toString();
   const whole = range.cloneRange();
   // Elements around the selection are part of it if all of their text is. Code
-  // isn't, so it can be copied without its backticks.
+  // and cells aren't, so they can be copied without their backticks and pipes.
   let element: Element = parent;
   while (
     element.parentElement &&
-    !element.matches(`${BODY}, code`) &&
+    !element.matches(`${BODY}, code, td, th`) &&
     element.textContent.length === length
   ) {
     whole.selectNode(element);
@@ -145,5 +156,8 @@ function withMarks(node: Node, text: string): string {
   const indented = text.replaceAll(/\n(.?)/gu, (_, next: string) =>
     next === "" ? `\n${mdIndent.trimEnd()}` : `\n${mdIndent}${next}`
   );
-  return mdBefore + indented + mdAfter;
+  const content = node.matches("td, th")
+    ? indented.replaceAll("|", String.raw`\|`)
+    : indented;
+  return mdBefore + content + mdAfter;
 }
