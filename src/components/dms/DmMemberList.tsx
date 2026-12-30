@@ -48,8 +48,9 @@ export function DmMemberList({
       members={members}
       isLoading={isLoading}
       error={error}
-      renderActions={(member, contextMenu) => (
+      renderActions={(member, contextMenu, autoFocus) => (
         <DmMemberActionsMenu
+          autoFocus={autoFocus}
           contextMenu={contextMenu}
           dmChannel={dmChannel}
           userRef={member.user}

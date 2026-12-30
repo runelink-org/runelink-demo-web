@@ -61,7 +61,7 @@ const PLACES: Record<
 
 export type MemberActionsMenuProps = Pick<
   UserActionsMenuProps,
-  "contextMenu" | "contextOnly" | "userRef" | "hidesProfile"
+  "contextMenu" | "contextOnly" | "autoFocus" | "userRef" | "hidesProfile"
 > & {
   // Unknown until the members load
   role: ServerRole | undefined;
@@ -72,6 +72,7 @@ export type MemberActionsMenuProps = Pick<
 export function MemberActionsMenu({
   contextMenu,
   contextOnly = false,
+  autoFocus = false,
   userRef,
   hidesProfile,
   role,
@@ -151,6 +152,7 @@ export function MemberActionsMenu({
       <UserActionsMenu
         contextMenu={contextMenu}
         contextOnly={contextOnly}
+        autoFocus={autoFocus}
         userRef={userRef}
         canMessage={canMessage}
         hidesProfile={hidesProfile}

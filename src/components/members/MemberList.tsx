@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array";
 import { useAtomValue } from "@effect/atom-react";
 import type { Profile, ServerRole, User } from "@runelink/sdk";
-import { useMemo } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ROLE_LABELS,
@@ -10,6 +10,7 @@ import {
 import { PresenceBadge, UserAvatar } from "@/components/members/UserAvatar";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
 import { UserLabel } from "@/components/members/UserLabel";
+import { UserMenuButton } from "@/components/members/UserActionsMenu";
 import { memberNameOrder } from "@/lib/membership-utils";
 import { presenceAtom, selectPresenceStatus } from "@/lib/presence-store";
 import { connectionAtom } from "@/lib/runelink-session";
@@ -27,12 +28,20 @@ type Member = {
 
 type ContextMenu = ReturnType<typeof useContextActionsMenu>;
 
-type MemberListProps<M extends Member> = {
-  members: readonly M[];
+type MemberListProps = {
+  members: readonly Member[];
   isLoading: boolean;
   error: string | null;
-  renderActions: (member: M, contextMenu: ContextMenu) => ReactNode;
+  // The member's menu and its button, which `autoFocus` focuses once mounted
+  renderActions: (
+    member: Member,
+    contextMenu: ContextMenu,
+    autoFocus: boolean
+  ) => ReactNode;
 };
+
+// Up to this many members show at once rather than in the background
+const MAX_MEMBERS_AT_ONCE = 500;
 
 const ROLE_ORDER: ServerRole[] = ["admin", "member"];
 
@@ -42,12 +51,18 @@ const SECTION_LABELS: Record<ServerRole, string> = {
   member: "Online",
 };
 
-function MemberListItem<M extends Member>({
+// Memoized, since the list renders whenever anyone's status changes
+const MemberListItem = memo(MemberListItemContent);
+
+function MemberListItemContent({
   member,
   renderActions,
-}: Pick<MemberListProps<M>, "renderActions"> & { member: M }) {
+}: Pick<MemberListProps, "renderActions"> & { member: Member }) {
   const contextMenu = useContextActionsMenu();
   const { openCard } = useProfileActions();
+  // The menu mounts once it may be used, in place of a button that looks the
+  // same, since one for each member is slow to render
+  const [menuUse, setMenuUse] = useState<"hover" | "focus" | null>(null);
   const presenceStatus = usePresenceStatus(member.user);
   const isOffline =
     presenceStatus === "offline" || presenceStatus === "invisible";
@@ -55,7 +70,9 @@ function MemberListItem<M extends Member>({
   return (
     <li
       {...contextMenu.targetProps}
-      className="group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted"
+      // The browser skips the layout of rows off screen. Their content is
+      // 2.25rem high, without the padding.
+      className="group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto] hover:bg-muted"
     >
       <button
         type="button"
@@ -83,18 +100,39 @@ function MemberListItem<M extends Member>({
           )}
         />
       </button>
-      {renderActions(member, contextMenu)}
+      {menuUse !== null || contextMenu.hasOpenedMenu ? (
+        renderActions(member, contextMenu, menuUse === "focus")
+      ) : (
+        <UserMenuButton
+          userRef={member.user}
+          aria-haspopup="menu"
+          aria-expanded={false}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") setMenuUse("hover");
+          }}
+          onFocus={(event) => {
+            // Not from a press, whose click would miss the button's replacement
+            if (event.currentTarget.matches(":focus-visible")) {
+              setMenuUse("focus");
+            }
+          }}
+          onClick={() => {
+            setMenuUse("focus");
+            contextMenu.openMenuAtTrigger();
+          }}
+        />
+      )}
     </li>
   );
 }
 
 /** Members grouped by role, with offline members last. */
-export function MemberList<M extends Member>({
+export function MemberList({
   members,
   isLoading,
   error,
   renderActions,
-}: MemberListProps<M>) {
+}: MemberListProps) {
   const presence = useAtomValue(presenceAtom);
   const connectedAccount = useAtomValue(
     connectionAtom,
@@ -103,7 +141,7 @@ export function MemberList<M extends Member>({
   const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
   const sections = useMemo(() => {
     const sorted = Arr.sort(members, memberNameOrder(userByRefKey));
-    const isOffline = (member: M) => {
+    const isOffline = (member: Member) => {
       const status = selectPresenceStatus(
         presence,
         member.user,
@@ -123,7 +161,16 @@ export function MemberList<M extends Member>({
     ].filter((section) => section.members.length > 0);
   }, [members, presence, connectedAccount, userByRefKey]);
 
-  if ((error != null && error !== "") || isLoading || members.length === 0) {
+  // Listed in the background, since a server's thousands of members would
+  // otherwise keep its messages from showing
+  const shownSections = useDeferredValue(
+    sections,
+    members.length > MAX_MEMBERS_AT_ONCE ? [] : undefined
+  );
+  const isListing =
+    isLoading || (members.length > 0 && shownSections.length === 0);
+
+  if ((error != null && error !== "") || isListing || members.length === 0) {
     return (
       <p
         className={cn(
@@ -133,14 +180,14 @@ export function MemberList<M extends Member>({
             : "text-muted-foreground"
         )}
       >
-        {error ?? (isLoading ? "Loading members..." : "No members yet.")}
+        {error ?? (isListing ? "Loading members..." : "No members yet.")}
       </p>
     );
   }
 
   return (
     <div className="flex flex-col gap-5">
-      {sections.map((section) => (
+      {shownSections.map((section) => (
         <section key={section.key}>
           <h2 className="px-2 pb-1 text-xs font-semibold text-muted-foreground">
             {section.label} — {section.members.length}
