@@ -18,6 +18,7 @@ import {
 } from "@/components/members/member-display";
 import { UserLabel } from "@/components/members/UserLabel";
 import { usePresenceStatus } from "@/components/members/use-presence-status";
+import { ConnectionWarningSubmenu } from "@/components/ConnectionWarningSubmenu";
 import { PresenceStatusSubmenu } from "@/components/PresenceStatusSubmenu";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ import {
   removeAccount,
   selectAccount as openAccount,
 } from "@/lib/auth-store";
+import type { ConnectionWarning } from "@/lib/connection-warning";
 import { logOut } from "@/lib/logins-store";
 import { confirmLeaving } from "@/lib/use-app-navigation";
 import { connectionAtom } from "@/lib/runelink-session";
@@ -98,19 +100,23 @@ export function ProfileSelector({
   const lastError = useAtomValue(connectionAtom, (state) => state.lastError);
   const isLimited =
     connectionStatus === "connected" && capabilityIssues.length > 0;
-  function getConnectionWarning() {
+  function getConnectionWarning(): ConnectionWarning | null {
+    if (!activeAccount) return null;
+    const { host } = activeAccount;
     if (incompatibleHost != null && incompatibleHost !== "") {
       return {
         label: "Incompatible Host",
-        detail: incompatibleHost,
-        color: "text-destructive",
+        summary: `can't connect to ${host}`,
+        color: "text-destructive stroke-destructive",
+        details: incompatibleHost,
       };
     }
     if (isLimited) {
       return {
         label: "Connected (Limited)",
-        detail: `${activeAccount?.host}: ${capabilityIssues.map((issue) => issue.message).join("; ")}`,
-        color: "text-amber-500",
+        summary: `is connected to ${host} with limited capabilities`,
+        color: "text-amber-500 stroke-amber-500",
+        details: capabilityIssues,
       };
     }
     if (
@@ -121,8 +127,12 @@ export function ProfileSelector({
     ) {
       return {
         label: statusLabels[connectionStatus],
-        detail: lastError,
-        color: "text-amber-500",
+        summary:
+          connectionStatus === "reconnecting"
+            ? `is reconnecting to ${host}`
+            : `is disconnected from ${host}`,
+        color: "text-amber-500 stroke-amber-500",
+        details: lastError,
       };
     }
     return null;
@@ -137,16 +147,6 @@ export function ProfileSelector({
     connectionStatus === "connecting" ||
     connectionStatus === "authenticating" ||
     connectionStatus === "reconnecting";
-  // The status picker already shows that a healthy connection is up.
-  const showsConnectionStatus =
-    !activeAuth || warning !== null || connectionStatus !== "connected";
-  let connectionIcon = <CircleDashed />;
-  if (activeAuth && warningIcon) {
-    connectionIcon = warningIcon;
-  } else if (activeAuth && isConnecting) {
-    connectionIcon = <LoaderCircle className="animate-spin" />;
-  }
-
   const activeKey = activeAccount ? accountStorageKey(activeAccount) : "";
 
   function selectAccount(account: UserRef) {
@@ -223,25 +223,19 @@ export function ProfileSelector({
             {activeAccount ? <UserLabel userRef={activeAccount} /> : "Accounts"}
           </DropdownMenuLabel>
 
-          {activeAccount && showsConnectionStatus ? (
-            // Warnings stay readable instead of dimmed like other status text.
-            <DropdownMenuItem
-              disabled
-              className={warning ? "data-disabled:opacity-100" : undefined}
-            >
-              {connectionIcon}
-              <div className="flex min-w-0 flex-col">
-                <span>
-                  {activeAuth
-                    ? (warning?.label ?? statusLabels[connectionStatus])
-                    : "Login Required"}
-                </span>
-                {activeAuth && warning ? (
-                  <span className="text-muted-foreground text-xs wrap-anywhere">
-                    {warning.detail}
-                  </span>
-                ) : null}
-              </div>
+          {activeAuth && warning ? (
+            <ConnectionWarningSubmenu warning={warning} />
+          ) : null}
+          {/* The status picker already shows that a healthy connection is up */}
+          {activeAccount &&
+          (!activeAuth || (!warning && connectionStatus !== "connected")) ? (
+            <DropdownMenuItem disabled>
+              {activeAuth && isConnecting ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <CircleDashed />
+              )}
+              {activeAuth ? statusLabels[connectionStatus] : "Login Required"}
             </DropdownMenuItem>
           ) : null}
 

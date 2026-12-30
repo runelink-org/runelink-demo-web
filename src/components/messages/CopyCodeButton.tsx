@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { copyToClipboard } from "@/lib/clipboard";
+import { useCopied } from "@/lib/use-copied";
 import { cn } from "@/lib/utils";
 
-const COPIED_MS = 1500;
 // Messages can have many of these, and a Button with an SVG in it takes several
 // times as long to render as a plain one with its icon in CSS
 const STYLE = cn(
@@ -24,17 +22,7 @@ const COPIED_STYLE = cn(STYLE, "before:mask-check");
  * once it has copied.
  */
 export function CopyCodeButton({ code }: { code: string }) {
-  const [isCopied, setIsCopied] = useState(false);
-
-  useEffect(() => {
-    if (!isCopied) return undefined;
-    const timeout = setTimeout(() => {
-      setIsCopied(false);
-    }, COPIED_MS);
-    return () => {
-      clearTimeout(timeout);
-    };
-  }, [isCopied]);
+  const { isCopied, copy } = useCopied(code);
 
   return (
     <button
@@ -42,9 +30,7 @@ export function CopyCodeButton({ code }: { code: string }) {
       className={isCopied ? COPIED_STYLE : COPY_STYLE}
       data-copied={isCopied || undefined}
       aria-label={isCopied ? "Copied" : "Copy code"}
-      onClick={() => {
-        void copyToClipboard(code, null).then(setIsCopied);
-      }}
+      onClick={copy}
     />
   );
 }
