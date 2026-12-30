@@ -36,6 +36,7 @@ type DmSidebarPanelProps = {
   onRetry?: () => void;
   selectedDmChannelRef: DmChannelRef | null;
   onSelectDm: (dmChannel: DmChannel) => void;
+  onOpenDmSettings: (dmChannel: DmChannel) => void;
   onCreateDm: (newDmChannel: NewDmChannel) => RequestEffect<void>;
 };
 
@@ -46,6 +47,7 @@ export function DmSidebarPanel({
   onRetry,
   selectedDmChannelRef,
   onSelectDm,
+  onOpenDmSettings,
   onCreateDm,
 }: DmSidebarPanelProps) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -75,6 +77,7 @@ export function DmSidebarPanel({
               dmChannel={dmChannel}
               isSelected={sameResource(dmChannel, selectedDmChannelRef)}
               onSelect={onSelectDm}
+              onOpenSettings={onOpenDmSettings}
             />
           )
         )}

@@ -81,7 +81,8 @@ export type AppRoute =
     }
   | { screen: "dms" }
   | { screen: "dm"; dmChannelRef: DmChannelRef; messageId?: MessageId }
-  | { screen: "dm-members"; dmChannelRef: DmChannelRef };
+  | { screen: "dm-members"; dmChannelRef: DmChannelRef }
+  | { screen: "dm-settings"; dmChannelRef: DmChannelRef };
 
 /** A route that opens a conversation, which can link to its messages. */
 export type ConversationRoute = Extract<
@@ -94,11 +95,7 @@ export function isServerRoute(route: AppRoute): route is ServerRoute {
 }
 
 export function isDmRoute(route: AppRoute): boolean {
-  return (
-    route.screen === "dms" ||
-    route.screen === "dm" ||
-    route.screen === "dm-members"
-  );
+  return route.screen === "dms" || "dmChannelRef" in route;
 }
 
 export function getContentRoute(
@@ -287,12 +284,17 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
     return { screen: "dms" };
   }
 
-  const dmMatch = /^\/dms\/([^/]+)\/([^/]+)(\/members)?\/?$/u.exec(pathname);
+  const dmMatch = /^\/dms\/([^/]+)\/([^/]+)(\/(?:members|settings))?\/?$/u.exec(
+    pathname
+  );
   if (dmMatch) {
     const dmChannelRef = parseDmChannelRef(dmMatch[1] ?? "", dmMatch[2] ?? "");
     if (dmChannelRef === null) return null;
     if (dmMatch[3] !== undefined) {
-      return { screen: "dm-members", dmChannelRef };
+      return {
+        screen: dmMatch[3] === "/settings" ? "dm-settings" : "dm-members",
+        dmChannelRef,
+      };
     }
     const messageId = parseMessageId(search);
     return Option.isSome(messageId)
@@ -381,6 +383,9 @@ export function getAppRoutePath(
     }
     case "dm-members": {
       return `${dmChannelPath(route.dmChannelRef)}/members`;
+    }
+    case "dm-settings": {
+      return `${dmChannelPath(route.dmChannelRef)}/settings`;
     }
   }
 }

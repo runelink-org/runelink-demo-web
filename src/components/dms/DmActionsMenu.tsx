@@ -3,7 +3,7 @@ import type { DmChannel } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { LogOut, Pencil, UserPlus } from "lucide-react";
+import { LogOut, Pencil, Settings, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import type { CopyOption } from "@/components/CopyOtherSubmenu";
@@ -39,6 +39,7 @@ type DmActionsMenuProps = {
   contextMenu?: ReturnType<typeof useContextActionsMenu>;
   dmChannel: DmChannel;
   name: string;
+  onOpenSettings: (dmChannel: DmChannel) => void;
   className?: string;
   forceVisible?: boolean;
 };
@@ -54,6 +55,7 @@ export function DmActionsMenu({
   contextMenu,
   dmChannel,
   name,
+  onOpenSettings,
   className,
   forceVisible = false,
 }: DmActionsMenuProps) {
@@ -92,6 +94,15 @@ export function DmActionsMenu({
         contentClassName="w-56"
         forceVisible={forceVisible}
       >
+        <DropdownMenuItem
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={() => {
+            onOpenSettings(dmChannel);
+          }}
+        >
+          <Settings className="size-4" />
+          <span className="font-medium">{group ? "Group" : "DM"} Settings</span>
+        </DropdownMenuItem>
         {group && role === "admin" ? (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"

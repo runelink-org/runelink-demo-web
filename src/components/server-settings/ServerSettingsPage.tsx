@@ -1,4 +1,3 @@
-import * as Arr from "effect/Array";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,17 +29,16 @@ import { ServerBansSection } from "@/components/server-settings/ServerBansSectio
 import { ServerInvitesSection } from "@/components/server-settings/ServerInvitesSection";
 import { VisibilityPicker } from "@/components/server-settings/VisibilityPicker";
 import { Switch } from "@/components/ui/switch";
-import { ServerMembersTable } from "@/components/server-settings/ServerMembersTable";
+import { DetailsSection } from "@/components/DetailsSection";
+import { MembersTable } from "@/components/members/MembersTable";
+import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
-import { memberOrder } from "@/lib/membership-utils";
 import { deleteMembership } from "@/lib/memberships-store";
 import { userRefKey } from "@/lib/runelink-store-utils";
 import { deleteServer } from "@/lib/servers-store";
 import { usersAtom } from "@/lib/users-store";
 import * as Effect from "effect/Effect";
 import { requestFailureMessage } from "@/lib/request-failure";
-import { formatTimestamp } from "@/lib/format-timestamp";
-import { hourCycleAtom } from "@/lib/hour-cycle";
 
 type ServerSettingsPageProps = {
   server: ServerWithChannels | null;
@@ -107,7 +105,6 @@ function ServerSettingsContent({
       mountedRef.current = false;
     };
   }, []);
-  const hourCycle = useAtomValue(hourCycleAtom);
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
@@ -115,10 +112,6 @@ function ServerSettingsContent({
   const activeUser = activeAccount
     ? (userByRefKey[userRefKey(activeAccount)] ?? null)
     : null;
-  const sortedMembers = useMemo(
-    () => Arr.sort(members, memberOrder(userByRefKey)),
-    [members, userByRefKey]
-  );
   const activeServerMember = useMemo(() => {
     if (!activeAccount) {
       return null;
@@ -358,39 +351,10 @@ function ServerSettingsContent({
               </form>
             </section>
 
-            <section>
-              <div>
-                <h2 className="text-base font-semibold text-foreground">
-                  Details
-                </h2>
-              </div>
-
-              <div className="mt-5 overflow-hidden rounded-2xl border border-border/60 bg-background/35">
-                <div className="grid gap-0 divide-y divide-border/60">
-                  <div className="grid gap-2 px-4 py-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-6 sm:px-5">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
-                        Host
-                      </p>
-                    </div>
-                    <div className="min-w-0 text-sm text-foreground">
-                      {server.server.host}
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 px-4 py-4 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-6 sm:px-5">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
-                        Created
-                      </p>
-                    </div>
-                    <div className="min-w-0 text-sm text-foreground">
-                      {formatTimestamp(server.server.created_at, hourCycle)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
+            <DetailsSection
+              host={server.server.host}
+              createdAt={server.server.created_at}
+            />
 
             {canModerateMembers || server.server.visibility === "public" ? (
               <ServerInvitesSection server={server.server} />
@@ -405,13 +369,19 @@ function ServerSettingsContent({
               </div>
 
               <div className="mt-5">
-                <ServerMembersTable
-                  serverRef={server.server}
-                  members={sortedMembers}
-                  isLoadingMembers={isLoadingMembers}
-                  membersError={membersError}
-                  activeAccount={activeAccount}
-                  canModerateMembers={canModerateMembers}
+                <MembersTable
+                  members={members}
+                  isLoading={isLoadingMembers}
+                  error={membersError}
+                  renderActions={(member, contextMenu) => (
+                    <ServerMemberActionsMenu
+                      contextMenu={contextMenu}
+                      serverRef={server.server}
+                      userRef={member.user}
+                      role={member.role}
+                      canModerateMembers={canModerateMembers}
+                    />
+                  )}
                 />
               </div>
             </section>

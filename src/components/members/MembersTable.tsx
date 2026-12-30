@@ -1,9 +1,13 @@
+import * as Arr from "effect/Array";
 import { useAtomValue } from "@effect/atom-react";
-import type { ServerMember, ServerRef } from "@runelink/sdk";
+import type { DmChannelMember, ServerMember } from "@runelink/sdk";
+import { useMemo } from "react";
+import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { ServerMemberActionsMenu } from "@/components/members/ServerMemberList";
 import { UserAvatar } from "@/components/members/UserAvatar";
 import { UserLabel } from "@/components/members/UserLabel";
+import { sameUserRef } from "@/lib/account-storage";
+import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import {
   PRESENCE_STATUS_DISPLAY,
@@ -22,32 +26,36 @@ import {
 } from "@/components/ui/table";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
+import { memberOrder } from "@/lib/membership-utils";
+import { usersAtom } from "@/lib/users-store";
 
-type ServerMembersTableProps = {
-  serverRef: ServerRef;
-  members: readonly ServerMember[];
-  isLoadingMembers: boolean;
-  membersError: string | null;
-  activeAccount: { name: string; host: string } | null;
-  canModerateMembers: boolean;
+// Server and DM channel members, which have the same roles
+type Member = ServerMember | DmChannelMember;
+
+type MembersTableProps = {
+  members: readonly Member[];
+  isLoading: boolean;
+  error: string | null;
+  showsRoles?: boolean;
+  renderActions: (
+    member: Member,
+    contextMenu: ReturnType<typeof useContextActionsMenu>
+  ) => ReactNode;
 };
 
-function ServerMemberTableRow({
-  serverRef,
+function MemberTableRow({
   member,
-  activeAccount,
-  canModerateMembers,
-}: Pick<
-  ServerMembersTableProps,
-  "serverRef" | "activeAccount" | "canModerateMembers"
-> & { member: ServerMember }) {
+  showsRoles,
+  renderActions,
+}: Pick<MembersTableProps, "showsRoles" | "renderActions"> & {
+  member: Member;
+}) {
+  const activeAccount = useAtomValue(authAtom, getActiveAccount);
   const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
   const status = PRESENCE_STATUS_DISPLAY[usePresenceStatus(member.user)];
 
-  const isActiveAccount =
-    activeAccount?.name === member.user.name &&
-    activeAccount.host === member.user.host;
+  const isActiveAccount = sameUserRef(activeAccount, member.user);
 
   return (
     <TableRow {...contextMenu.targetProps} className="group">
@@ -61,18 +69,20 @@ function ServerMemberTableRow({
           </UserLabel>
         </div>
       </TableCell>
-      <TableCell>
-        <Badge
-          variant="secondary"
-          className={
-            member.role === "admin"
-              ? `rounded-full border border-violet-200 bg-violet-100 dark:border-violet-400/30 dark:bg-violet-400/15 ${ROLE_TEXT_CLASS_NAMES.admin}`
-              : "rounded-full"
-          }
-        >
-          {ROLE_LABELS[member.role]}
-        </Badge>
-      </TableCell>
+      {showsRoles ? (
+        <TableCell>
+          <Badge
+            variant="secondary"
+            className={
+              member.role === "admin"
+                ? `rounded-full border border-violet-200 bg-violet-100 dark:border-violet-400/30 dark:bg-violet-400/15 ${ROLE_TEXT_CLASS_NAMES.admin}`
+                : "rounded-full"
+            }
+          >
+            {ROLE_LABELS[member.role]}
+          </Badge>
+        </TableCell>
+      ) : null}
       <TableCell>
         <span className="text-muted-foreground inline-flex items-center gap-1.5 text-sm">
           <status.Icon className={cn("size-3.5", status.className)} />
@@ -83,35 +93,34 @@ function ServerMemberTableRow({
         {formatTimestamp(member.joined_at, hourCycle)}
       </TableCell>
       <TableCell className="w-0 pr-3 text-right">
-        <ServerMemberActionsMenu
-          contextMenu={contextMenu}
-          serverRef={serverRef}
-          userRef={member.user}
-          role={member.role}
-          canModerateMembers={canModerateMembers}
-        />
+        {renderActions(member, contextMenu)}
       </TableCell>
     </TableRow>
   );
 }
 
-export function ServerMembersTable({
-  serverRef,
+/** Members with admins first, their presence statuses, and their menus. */
+export function MembersTable({
   members,
-  isLoadingMembers,
-  membersError,
-  activeAccount,
-  canModerateMembers,
-}: ServerMembersTableProps) {
-  if (membersError != null && membersError !== "") {
+  isLoading,
+  error,
+  showsRoles = true,
+  renderActions,
+}: MembersTableProps) {
+  const userByRefKey = useAtomValue(usersAtom, (state) => state.userByRefKey);
+  const sortedMembers = useMemo(
+    () => Arr.sort(members, memberOrder(userByRefKey)),
+    [members, userByRefKey]
+  );
+  if (error != null && error !== "") {
     return (
       <div className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-        {membersError}
+        {error}
       </div>
     );
   }
 
-  if (isLoadingMembers) {
+  if (isLoading) {
     return (
       <div className="rounded-2xl border border-border/70 bg-muted/30 px-4 py-10 text-center text-sm text-muted-foreground">
         Loading members...
@@ -122,7 +131,7 @@ export function ServerMembersTable({
   if (members.length === 0) {
     return (
       <div className="rounded-2xl border border-border/70 bg-muted/30 px-4 py-10 text-center text-sm text-muted-foreground">
-        No members are available for this server yet.
+        No members yet.
       </div>
     );
   }
@@ -133,20 +142,19 @@ export function ServerMembersTable({
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>Member</TableHead>
-            <TableHead>Role</TableHead>
+            {showsRoles ? <TableHead>Role</TableHead> : null}
             <TableHead>Status</TableHead>
             <TableHead>Joined</TableHead>
             <TableHead className="w-0 pr-3" />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {members.map((member) => (
-            <ServerMemberTableRow
+          {sortedMembers.map((member) => (
+            <MemberTableRow
               key={`${member.user.name}@${member.user.host}`}
-              serverRef={serverRef}
               member={member}
-              activeAccount={activeAccount}
-              canModerateMembers={canModerateMembers}
+              showsRoles={showsRoles}
+              renderActions={renderActions}
             />
           ))}
         </TableBody>

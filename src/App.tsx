@@ -36,6 +36,7 @@ import { AccountSettingsPage } from "@/components/account-settings/AccountSettin
 import { AuthorizePage } from "@/components/AuthorizePage";
 import { AuthScreen } from "@/components/AuthScreen";
 import { DmMemberList } from "@/components/dms/DmMemberList";
+import { DmSettingsPage } from "@/components/dms/DmSettingsPage";
 import { DmSidebarPanel } from "@/components/dms/DmSidebarPanel";
 import { useDmMembers } from "@/components/dms/use-dm-members";
 import { JoinServerPage } from "@/components/JoinServerPage";
@@ -772,10 +773,7 @@ export function App() {
       "replace"
     );
   }, [navigate, openThread, selectedThread, threadRouteOpen]);
-  const openDmChannelRef =
-    route.screen === "dm" || route.screen === "dm-members"
-      ? route.dmChannelRef
-      : null;
+  const openDmChannelRef = "dmChannelRef" in route ? route.dmChannelRef : null;
   const openDmMembership =
     openDmChannelRef === null
       ? undefined
@@ -858,6 +856,9 @@ export function App() {
   const isServerSettingsOpen = serverSettingsServerKey != null;
   const isChannelSettingsOpen =
     route.screen === "channel-settings" || route.screen === "thread-settings";
+  // While the DM loads, or if the user isn't in it, the DM list shows instead
+  const isDmSettingsOpen =
+    route.screen === "dm-settings" && openDmChannel !== null;
   const channelSettingsServer =
     route.screen === "channel-settings"
       ? (hydratedServerByKey[resourceKey(route.serverRef)] ?? null)
@@ -955,6 +956,10 @@ export function App() {
     if (isDmView) {
       if (conversation?.kind !== "dm") {
         document.title = "Direct Messages | RuneLink";
+        return;
+      }
+      if (route.screen === "dm-settings") {
+        document.title = `${conversation.name} Settings | RuneLink`;
         return;
       }
       document.title = isMembersPageOpen
@@ -1256,6 +1261,10 @@ export function App() {
 
   function handleSelectDm(dmChannel: DmChannel) {
     navigate({ screen: "dm", dmChannelRef: dmChannel }, "push");
+  }
+
+  function handleOpenDmSettings(dmChannel: DmChannel) {
+    navigate({ screen: "dm-settings", dmChannelRef: dmChannel }, "push");
   }
 
   function handleCreateDm(newDmChannel: NewDmChannel): RequestEffect<void> {
@@ -1678,6 +1687,18 @@ export function App() {
         />
       );
     }
+    if (isDmSettingsOpen && conversation?.kind === "dm") {
+      return (
+        <DmSettingsPage
+          key={`${activeAccountKey}:${resourceKey(conversation.dmChannel)}`}
+          dmChannel={conversation.dmChannel}
+          name={conversation.name}
+          {...openDmMembers}
+          canModerateMembers={isOpenDmAdmin}
+          onDone={handleBackToContent}
+        />
+      );
+    }
     if (isMembersPageOpen) {
       return (
         <MembersPage
@@ -1708,6 +1729,7 @@ export function App() {
         onStartThread={handleStartThread}
         canManageThread={canManageSelectedThread}
         onOpenThreadSettings={handleOpenThreadSettings}
+        onOpenDmSettings={handleOpenDmSettings}
         onOpenRoute={handleOpenRoute}
         onDeleteChannel={handleDeleteChannel}
         onEditChannel={handleOpenChannelSettings}
@@ -1769,7 +1791,8 @@ export function App() {
     if (
       isAccountSettingsOpen ||
       isServerSettingsOpen ||
-      isChannelSettingsOpen
+      isChannelSettingsOpen ||
+      isDmSettingsOpen
     ) {
       return "hidden";
     }
@@ -1818,6 +1841,7 @@ export function App() {
                 }
                 selectedDmChannelRef={openDmChannelRef}
                 onSelectDm={handleSelectDm}
+                onOpenDmSettings={handleOpenDmSettings}
                 onCreateDm={handleCreateDm}
               />
             }
