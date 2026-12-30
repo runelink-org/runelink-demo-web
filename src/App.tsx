@@ -1724,10 +1724,7 @@ export function App() {
       <MembersPaneLayout
         members={isWideLayout && hasMembers ? renderMemberList() : null}
         onOpenMembers={
-          // Leaving a new post would discard it
-          isConversationOpen && hasMembers && route.screen !== "new-post"
-            ? handleOpenMembers
-            : undefined
+          isConversationOpen && hasMembers ? handleOpenMembers : undefined
         }
       >
         {renderContent()}
