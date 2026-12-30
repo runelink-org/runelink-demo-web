@@ -1,5 +1,6 @@
 import * as fixtures from "./fixtures.ts";
 import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
+import type * as HostTransportModule from "../src/lib/host-transport.ts";
 import type * as AuthStoreModule from "../src/lib/auth-store.ts";
 import type * as LoginsStoreModule from "../src/lib/logins-store.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
@@ -17,9 +18,11 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { WsEnvelopeSchema } from "@runelink/sdk";
 import * as Socket from "effect/socket/Socket";
+import * as TestClock from "effect/testing/TestClock";
 
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
+let hostTransport: typeof HostTransportModule;
 let loginsStore: typeof LoginsStoreModule;
 let session$: typeof RunelinkSessionModule;
 let handleRunelinkUpdate: typeof RunelinkUpdatesModule.handleRunelinkUpdate;
@@ -27,6 +30,8 @@ let presenceStore: typeof PresenceStoreModule;
 let sockets: FakeSocket[];
 // Whether new sockets never open, like a host that stops responding
 let stalled: boolean;
+// Whether the host refuses encrypted sockets
+let refusesSecure: boolean;
 // Requests written to the sockets, and the auth replies delivered, in order
 type Sent = {
   socket: FakeSocket;
@@ -54,10 +59,16 @@ const decodeEnvelope = Schema.decodeUnknownSync(
 );
 class FakeSocket extends EventTarget {
   readyState = 0;
-  constructor() {
+  constructor(url: string) {
     super();
     sockets.push(this);
     if (stalled) return;
+    if (refusesSecure && url.startsWith("wss:")) {
+      queueMicrotask(() => {
+        this.close(1006);
+      });
+      return;
+    }
     queueMicrotask(() => {
       this.readyState = 1;
       this.dispatchEvent(new Event("open"));
@@ -149,6 +160,9 @@ beforeAll(() =>
       () => import("../src/lib/atom-registry.ts")
     ));
     authStore = yield* Effect.promise(() => import("../src/lib/auth-store.ts"));
+    hostTransport = yield* Effect.promise(
+      () => import("../src/lib/host-transport.ts")
+    );
     session$ = yield* Effect.promise(
       () => import("../src/lib/runelink-session.ts")
     );
@@ -172,6 +186,7 @@ beforeEach(() => {
   sockets = [];
   trace = [];
   stalled = false;
+  refusesSecure = false;
   const authCache = {
     accounts: {
       "test@localhost": {
@@ -221,7 +236,10 @@ function withSession<A, E, R>(
 ) {
   return Effect.flatMap(
     Layer.build(session$.layer(handleRunelinkUpdate)).pipe(
-      Effect.provideService(Socket.WebSocketConstructor, () => new FakeSocket())
+      Effect.provideService(
+        Socket.WebSocketConstructor,
+        (url) => new FakeSocket(url)
+      )
     ),
     (context) => body(Context.get(context, session$.RunelinkSession))
   );
@@ -336,6 +354,157 @@ it.effect(
         assert.equal(request.type, "auth_token_access");
         assert.equal(request.data.access_token, "other");
         assert.equal(sockets[0].readyState, 3);
+      })
+    );
+  },
+  options
+);
+
+// As if an earlier visit had connected to the host securely
+const rememberSecureHost = () => {
+  window.localStorage.setItem(
+    "runelink.demo.host-transports",
+    encodeJson({ localhost: { secure: true } })
+  );
+};
+
+// As a host that only answers unencrypted requests
+const refuseSecureFetch = () => {
+  globalThis.fetch = (input) =>
+    typeof input === "string" && input.startsWith("https:")
+      ? Promise.reject(new TypeError("Failed to fetch"))
+      : Promise.resolve(new Response("", { status: 200 }));
+};
+
+// Racing nothing never settles
+const neverAnswer = () => Promise.race<Response>([]);
+
+it.effect(
+  "a new host is checked before it is dialed",
+  () => {
+    globalThis.fetch = neverAnswer;
+    return withSession(() =>
+      Effect.gen(function* () {
+        for (let turn = 0; turn < 100; turn += 1) yield* Effect.yieldNow;
+        assert.equal(sockets.length, 0);
+      })
+    );
+  },
+  options
+);
+
+it.effect(
+  "a host that was secure before is dialed without waiting for its check",
+  () => {
+    rememberSecureHost();
+    globalThis.fetch = neverAnswer;
+    return withSession(() => authenticate());
+  },
+  options
+);
+
+it.effect(
+  "a host that was secure before is retried if its check fails",
+  () => {
+    rememberSecureHost();
+    stalled = true;
+    const respond = globalThis.fetch;
+    globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+    return withSession(() =>
+      Effect.gen(function* () {
+        const { lastError } = yield* waitFor(() => {
+          const state = registry.get(session$.connectionAtom);
+          return state.status === "reconnecting" ? state : null;
+        });
+        assert.match(lastError ?? "", /Unable to connect securely/u);
+        assert.equal(sockets[0].readyState, 3);
+
+        stalled = false;
+        globalThis.fetch = respond;
+        yield* TestClock.adjust("5 seconds");
+        yield* authenticate();
+      })
+    );
+  },
+  options
+);
+
+it.effect(
+  "a host that is no longer secure asks before connecting unencrypted",
+  () => {
+    rememberSecureHost();
+    window.location.protocol = "http:";
+    refusesSecure = true;
+    refuseSecureFetch();
+    return withSession(() =>
+      Effect.gen(function* () {
+        const prompt = yield* waitFor(() =>
+          registry.get(hostTransport.hostTransportPromptAtom)
+        );
+        assert.equal(prompt.host, "localhost");
+        prompt.respond(true);
+        yield* waitFor(
+          () => registry.get(session$.connectionAtom).status === "reconnecting"
+        );
+        yield* TestClock.adjust("5 seconds");
+        yield* authenticate();
+      })
+    );
+  },
+  options
+);
+
+it.effect(
+  "a host that was secure before isn't dialed again once its check rejects it",
+  () => {
+    rememberSecureHost();
+    stalled = true;
+    globalThis.fetch = () => Promise.resolve(new Response("", { status: 404 }));
+    return withSession(() =>
+      Effect.gen(function* () {
+        const { lastError } = yield* waitFor(() => {
+          const state = registry.get(session$.connectionAtom);
+          return state.status === "disconnected" && state.lastError !== null
+            ? state
+            : null;
+        });
+        assert.match(lastError ?? "", /HTTP 404/u);
+        stalled = false;
+        yield* TestClock.adjust("1 minute");
+        assert.equal(sockets.length, 1);
+        assert.equal(sockets[0].readyState, 3);
+        const state = registry.get(session$.connectionAtom);
+        assert.equal(state.status, "disconnected");
+        assert.equal(state.lastError, lastError);
+      })
+    );
+  },
+  options
+);
+
+it.effect(
+  "a host isn't dialed again once an unencrypted connection is declined",
+  () => {
+    rememberSecureHost();
+    window.location.protocol = "http:";
+    refusesSecure = true;
+    refuseSecureFetch();
+    return withSession(() =>
+      Effect.gen(function* () {
+        const prompt = yield* waitFor(() =>
+          registry.get(hostTransport.hostTransportPromptAtom)
+        );
+        prompt.respond(false);
+        yield* waitFor(
+          () => registry.get(session$.connectionAtom).status === "disconnected"
+        );
+        const dialed = sockets.length;
+        yield* TestClock.adjust("1 minute");
+        assert.equal(sockets.length, dialed);
+        assert.match(
+          registry.get(session$.connectionAtom).lastError ?? "",
+          /was not approved/u
+        );
       })
     );
   },
