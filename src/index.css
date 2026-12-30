@@ -16,6 +16,14 @@
   mask: url("./assets/icons/check.svg") center / contain no-repeat;
 }
 
+/* Fades out the end of a code block's first line, under its copy button */
+@utility mask-under-copy {
+  mask:
+    linear-gradient(to left, transparent 1.75rem, #000 2.75rem) top / 100%
+      1.75rem no-repeat,
+    linear-gradient(#000, #000) bottom / 100% calc(100% - 1.75rem) no-repeat;
+}
+
 [data-sonner-toast][data-type="error"][data-styled="true"] {
   background: var(--error-bg);
   border-color: var(--error-border);
