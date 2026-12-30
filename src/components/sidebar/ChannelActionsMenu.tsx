@@ -98,6 +98,8 @@ export function ChannelActionsMenu({
       contentClassName="w-64"
       forceVisible={forceVisible}
       finalFocus={() => {
+        // Focusing its button could scroll the list during the drag
+        if (contextMenu?.wasClosedByDrag()) return false;
         if (!editOnCloseRef.current) return true;
         editOnCloseRef.current = false;
         onEditChannel(channel);
