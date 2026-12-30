@@ -41,6 +41,7 @@ import {
   Hash,
   LoaderCircle,
   MessageSquareText,
+  MessagesSquare,
   PanelRight,
   ServerCrash,
   Users,
@@ -1774,6 +1775,7 @@ export function MessagesPane({
       return {
         parent: (
           <>
+            {isPost ? <MessagesSquare className={HEADER_ICON} /> : null}
             <NavigationLink
               href={getAppRoutePath(parentRoute)}
               onNavigate={() => {
@@ -1795,7 +1797,8 @@ export function MessagesPane({
             onOpenRoute={onOpenRoute}
           />
         ) : null,
-        icon: <MessageSquareText className={HEADER_ICON} />,
+        // Posts have their forum's icon instead, before its title
+        icon: isPost ? null : <MessageSquareText className={HEADER_ICON} />,
         title: threadTitle(thread),
         onTitleClick: canManageThread
           ? () => {
