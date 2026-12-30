@@ -7,8 +7,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { getAppRoutePath, parseAppLink } from "@/lib/app-route";
 import { copyToClipboard } from "@/lib/clipboard";
-import { parseMarkdown } from "@/lib/markdown";
-import type { Block, Inline, ListItem } from "@/lib/markdown";
+import { inlineText, parseMarkdown } from "@/lib/markdown";
+import type {
+  Alignment,
+  Block,
+  Inline,
+  ListItem,
+  TableCell,
+  TableRow,
+} from "@/lib/markdown";
 import { OpenLinkContext } from "@/lib/open-link-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { cn } from "@/lib/utils";
@@ -16,6 +23,11 @@ import { Fragment, createElement, memo, useContext, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { CodePiece } from "./highlight-worker";
 import { useHighlightedCode } from "./use-highlighted-code";
+
+// Columns are at least as wide as their longest word, even where text and URLs
+// may otherwise break anywhere
+const TABLE_CELL =
+  "h-9 max-w-96 px-3 py-1.5 text-left align-top wrap-break-word [&_a]:[word-break:normal]";
 
 // How each kind of Markdown looks. Rows have a muted background on hover, so
 // backgrounds here are see-through to stand out from it too.
@@ -36,6 +48,10 @@ const STYLES = {
   listBullet: "pr-1.5 text-xl leading-6",
   codeBlock:
     "my-1.5 overflow-x-auto rounded-xl border border-border/70 bg-background/60 px-3 py-2 font-mono text-[13px] leading-5",
+  table:
+    "my-1.5 w-fit max-w-full overflow-x-auto rounded-xl border border-border/70 bg-background/60",
+  th: `${TABLE_CELL} bg-foreground/5 font-semibold text-foreground`,
+  td: `${TABLE_CELL} border-t border-border/70`,
   code: "rounded-md box-decoration-clone bg-foreground/8 px-1 py-0.5 font-mono text-[13px] leading-none",
   strong: "font-semibold text-foreground",
   emphasis: "italic",
@@ -48,6 +64,10 @@ const STYLES = {
   // Breaks anywhere, so a long URL doesn't leave a gap by starting a line
   link: "font-medium break-all underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
 };
+
+// Cells with more text than this don't get as narrow as one word, so tables with
+// them scroll on small screens instead
+const LONG_CELL_LENGTH = 30;
 
 // Below the headings of the page
 const HEADINGS = [
@@ -120,6 +140,22 @@ function renderBlock(block: Block): ReactNode {
         </blockquote>
       );
     }
+    case "table": {
+      const { header, alignments, rows } = block;
+      return (
+        <div className={STYLES.table} data-md-gap={gap}>
+          {/* Collapsing its borders is slow with many columns */}
+          <table className="border-separate border-spacing-0">
+            <tbody>
+              {renderTableRow("th", header, alignments)}
+              {withoutKeys(
+                rows.map((row) => renderTableRow("td", row, alignments))
+              )}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       return (
@@ -151,6 +187,42 @@ function renderListItem({ number, mark, children }: ListItem): ReactNode {
       </span>
       {renderBlocks(children)}
     </li>
+  );
+}
+
+function renderTableRow(
+  Tag: "td" | "th",
+  { cells, end }: TableRow,
+  alignments: (Alignment | undefined)[]
+): ReactNode {
+  return (
+    <tr data-md-gap={0} data-md-after={end}>
+      {withoutKeys(
+        cells.map((cell, column) =>
+          renderTableCell(Tag, cell, alignments[column])
+        )
+      )}
+    </tr>
+  );
+}
+
+function renderTableCell(
+  Tag: "td" | "th",
+  { mark, children }: TableCell,
+  textAlign: Alignment | undefined
+): ReactNode {
+  return (
+    <Tag
+      className={
+        inlineText(children).length > LONG_CELL_LENGTH
+          ? `${STYLES[Tag]} min-w-40`
+          : STYLES[Tag]
+      }
+      style={{ textAlign }}
+      data-md-before={mark}
+    >
+      {renderInlines(children)}
+    </Tag>
   );
 }
 

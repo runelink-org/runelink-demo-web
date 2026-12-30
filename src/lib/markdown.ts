@@ -19,7 +19,14 @@ type BlockContent =
   | { type: "heading"; level: number; mark: string; children: Inline[] }
   | { type: "code"; language: string; text: string }
   | { type: "quote"; children: Block[] }
-  | { type: "list"; ordered: boolean; items: ListItem[] };
+  | { type: "list"; ordered: boolean; items: ListItem[] }
+  | {
+      type: "table";
+      /** Its end has the line below it too, which aligns the columns. */
+      header: TableRow;
+      alignments: (Alignment | undefined)[];
+      rows: TableRow[];
+    };
 
 /** A block, with how many blank lines are before it. */
 export type Block = BlockContent & { gap: number };
@@ -32,16 +39,40 @@ export type ListItem = {
   children: Block[];
 };
 
+export type Alignment = "left" | "center" | "right";
+
+/**
+ * Rows may have more or fewer cells than the header. Filling them in could make
+ * millions from a short body.
+ */
+export type TableRow = {
+  cells: TableCell[];
+  /** What follows its last cell, such as ` |`. */
+  end: string;
+};
+
+export type TableCell = {
+  /** What separates it from what is before it, such as ` | `. */
+  mark: string;
+  children: Inline[];
+};
+
 // Bounds how deep quotes and lists nest. Inline styles can't nest in themselves.
 const MAX_DEPTH = 5;
 const MAX_CACHED = 1000;
 
 // Anything that could start Markdown, for skipping the parser without it
 const MAYBE_MARKDOWN = /[*[\\_`|~]|^[\t ]*(?:#{1,3}|[>-]|\d+\.) /mu;
+// Likewise for inline Markdown, or a link, which has at least one dot or colon
+const MAYBE_INLINE = /[*[\\_`|~.:]/u;
 const FENCE = "```";
 const FENCE_START = /^ {0,3}```([\w#+.-]*)[\t ]*$/u;
 const HEADING = /^(#{1,3}) +(\S.*)$/u;
 const LIST_ITEM = /^([\t ]*)([*-]|(\d{1,3})\.) +(?=\S)/u;
+const DELIMITER_ROW = /^[\t :|-]+$/u;
+const DELIMITER_CELL = /^:?-+:?$/u;
+// Pipes after a backslash are part of a cell, even in code
+const CELL = /(^[\t ]*\|?|\|)((?:\\\||[^|])*)/gu;
 
 const MARKS = new Map<string, InlineStyle>([
   ["**", "strong"],
@@ -102,6 +133,15 @@ function blockText(block: Block): string {
         .map(({ children }) => children.map(blockText).join("\n"))
         .join("\n");
     }
+    case "table": {
+      return [block.header, ...block.rows]
+        .map(({ cells }) =>
+          cells
+            .map(({ children }) => inlineText(children, "(spoiler)"))
+            .join(" | ")
+        )
+        .join("\n");
+    }
     case "heading":
     case "paragraph": {
       return inlineText(block.children, "(spoiler)");
@@ -109,7 +149,7 @@ function blockText(block: Block): string {
   }
 }
 
-function inlineText(nodes: Inline[], spoilerText?: string): string {
+export function inlineText(nodes: Inline[], spoilerText?: string): string {
   return nodes
     .map((node) => {
       if (typeof node === "string") return node;
@@ -192,7 +232,34 @@ function parseBlocks(lines: string[], depth: number): Block[] {
         end,
       };
     }
-    return LIST_ITEM.test(line) ? listAt(at) : null;
+    return LIST_ITEM.test(line) ? listAt(at) : tableAt(at);
+  }
+
+  function tableAt(at: number): { block: BlockContent; end: number } | null {
+    const delimiter = lines[at + 1] ?? "";
+    if (!isTableRow(delimiter) || !DELIMITER_ROW.test(delimiter)) return null;
+    if (!isTableRow(lines[at])) return null;
+    const { cells, end: headerEnd } = parseRow(lines[at] ?? "");
+    const marks = parseRow(delimiter).cells.map((cell) =>
+      inlineText(cell.children)
+    );
+    if (
+      marks.length !== cells.length ||
+      !marks.every((mark) => DELIMITER_CELL.test(mark))
+    ) {
+      return null;
+    }
+    let end = at + 2;
+    while (isTableRow(lines[end])) end++;
+    return {
+      block: {
+        type: "table",
+        header: { cells, end: `${headerEnd}\n${delimiter}` },
+        alignments: marks.map(alignmentOf),
+        rows: lines.slice(at + 2, end).map(parseRow),
+      },
+      end,
+    };
   }
 
   function listAt(at: number): { block: BlockContent; end: number } {
@@ -241,6 +308,40 @@ function parseBlocks(lines: string[], depth: number): Block[] {
   return blocks;
 }
 
+/** Whether a line may be in a table, rather than start another block. */
+function isTableRow(line = ""): boolean {
+  return (
+    line.includes("|") &&
+    !line.startsWith("> ") &&
+    !HEADING.test(line) &&
+    !LIST_ITEM.test(line)
+  );
+}
+
+function parseRow(line: string): TableRow {
+  const cells: TableCell[] = [];
+  let end = "";
+  for (const [, pipe = "", content = ""] of line.matchAll(CELL)) {
+    const text = content.trim();
+    const start = content.length - content.trimStart().length;
+    const children = parseInline(text.replaceAll(String.raw`\|`, "|"));
+    cells.push({ mark: end + pipe + content.slice(0, start), children });
+    end = content.slice(start + text.length);
+  }
+  // The last pipe only ends the row
+  const last = cells.at(-1);
+  if (cells.length > 1 && last?.children.length === 0) {
+    cells.pop();
+    end = last.mark;
+  }
+  return { cells, end };
+}
+
+function alignmentOf(mark: string): Alignment | undefined {
+  if (mark.endsWith(":")) return mark.startsWith(":") ? "center" : "right";
+  return mark.startsWith(":") ? "left" : undefined;
+}
+
 function toInline({ text, href }: MessageSegment): Inline {
   return href === undefined ? text : { type: "url", text, href };
 }
@@ -251,6 +352,7 @@ function toInline({ text, href }: MessageSegment): Inline {
  * text already.
  */
 function parseInline(text: string): Inline[] {
+  if (!MAYBE_INLINE.test(text)) return text === "" ? [] : [text];
   const nodes: Inline[] = [];
   // The latest first. At most one of each mark, so this stays short.
   let open: { mark: string; index: number }[] = [];
