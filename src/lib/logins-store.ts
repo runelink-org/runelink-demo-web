@@ -4,6 +4,7 @@ import type {
   LoginSession,
   LoginSessionId,
   NewApiToken,
+  NewLinkedAccount,
   User,
 } from "@runelink/sdk";
 import * as Arr from "effect/Array";
@@ -211,10 +212,10 @@ export const logOut = Effect.fn("Logins.logOut")(function* () {
 });
 
 export const createLinkedAccount = Effect.fn("Logins.createLinkedAccount")(
-  function* (name: string) {
+  function* (newAccount: NewLinkedAccount) {
     const { data } = yield* request({
       type: "linked_accounts_create",
-      data: { name },
+      data: newAccount,
     });
     cacheUsers([data]);
     changeLoaded(({ linkedAccounts }) => ({
