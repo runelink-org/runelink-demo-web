@@ -970,8 +970,10 @@ export function MessagesPane({
     ? resourceKey(textChannelRef)
     : null;
   // Another channel's messages render after the rest of the pane, which
-  // shows it at once
-  const shownMessagesKey = useDeferredValue(selectedChannelKey);
+  // shows it at once. The first channel's don't wait, since each server that
+  // loads meanwhile would start them over.
+  const shownMessagesKey =
+    useDeferredValue(selectedChannelKey) ?? selectedChannelKey;
   const [channelPendingDelete, setChannelPendingDelete] =
     useState<ServerChannel | null>(null);
   const [messagePendingDelete, setMessagePendingDelete] =

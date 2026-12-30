@@ -209,9 +209,34 @@ export function useAppNavigation() {
     [navigate]
   );
 
+  // A link into a server the user isn't in leads there once they join
+  const offerToJoin = useCallback(
+    (servers: readonly ServerWithChannels[]) => {
+      const currentRoute = routeRef.current;
+      if (
+        !isServerRoute(currentRoute) ||
+        [...servers, ...reconciledServersRef.current].some(({ server }) =>
+          sameResource(server, currentRoute.serverRef)
+        )
+      ) {
+        return;
+      }
+      const { screen, serverRef } = currentRoute;
+      navigate(
+        {
+          screen: "join",
+          serverRef,
+          ...(screen !== "server" && { next: currentRoute }),
+        },
+        "replace"
+      );
+    },
+    [navigate]
+  );
+
   const reconcileServers = useCallback(
     (servers: readonly ServerWithChannels[]) => {
-      const previousServers = reconciledServersRef.current;
+      offerToJoin(servers);
       reconciledServersRef.current = servers;
       const navigationState = getState(navigationAtom);
       const { selectedServerRef } = navigationState;
@@ -237,23 +262,6 @@ export function useAppNavigation() {
       const currentRoute = routeRef.current;
       // Other routes don't depend on servers
       if (!isServerRoute(currentRoute)) return;
-      // A link into a server the user isn't in leads there once they join
-      if (
-        ![...servers, ...previousServers].some(({ server }) =>
-          sameResource(server, currentRoute.serverRef)
-        )
-      ) {
-        const { screen, serverRef } = currentRoute;
-        navigate(
-          {
-            screen: "join",
-            serverRef,
-            ...(screen !== "server" && { next: currentRoute }),
-          },
-          "replace"
-        );
-        return;
-      }
       const isValidChannelRoute =
         currentRoute.screen === "channel" &&
         sameResource(currentRoute.serverRef, nextSelection.serverRef) &&
@@ -288,7 +296,7 @@ export function useAppNavigation() {
         );
       }
     },
-    [navigate]
+    [navigate, offerToJoin]
   );
 
   useEffect(() => {
@@ -393,6 +401,7 @@ export function useAppNavigation() {
     getCurrentRoute,
     backOrReplace,
     leaveGoneThread,
+    offerToJoin,
     reconcileServers,
   };
 }
