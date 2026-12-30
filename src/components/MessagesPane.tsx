@@ -42,19 +42,11 @@ import {
   LoaderCircle,
   MessageSquareText,
   MessagesSquare,
-  PanelRight,
   ServerCrash,
-  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { sameUserRef, tryGetItem, trySetItem } from "@/lib/account-storage";
+import { sameUserRef } from "@/lib/account-storage";
 import { DmActionsMenu } from "@/components/dms/DmActionsMenu";
 import { DmAvatar } from "@/components/dms/DmAvatar";
 import { DmUserAvatarButton } from "@/components/dms/DmUserAvatarButton";
@@ -128,6 +120,7 @@ import {
   readPositionsAtom,
 } from "@/lib/read-positions-store";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
+import { MembersButton } from "@/components/members/MembersPane";
 import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { NavigationLink } from "@/components/NavigationLink";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
@@ -166,11 +159,6 @@ type MessagesPaneProps = {
   onOpenRoute: (route: AppRoute) => void;
   onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
   onEditChannel: (channel: ServerChannel) => void;
-  // Shown beside the messages when passed, which App does on wide screens
-  membersPane: ReactNode;
-  // Opens the full-screen members page when there is no members pane. It is
-  // absent for a conversation without members.
-  onOpenMembers?: () => void;
 };
 
 const HEADER_ICON = "size-5 shrink-0 text-muted-foreground";
@@ -184,63 +172,6 @@ const KEEP_SCREENS = LOAD_AHEAD_SCREENS + 1;
 // How far below the top of the view a channel opens with its first unread
 // message, leaving room for the divider and a little of what was read
 const FIRST_UNREAD_OFFSET = 72;
-const MEMBERS_PANE_OPEN_KEY = "runelink.demo.members-pane-open";
-const MEMBERS_PANE_WIDTH_KEY = "runelink.demo.members-pane-width";
-const DEFAULT_MEMBERS_PANE_WIDTH = 240;
-const MIN_MEMBERS_PANE_WIDTH = 180;
-const MAX_MEMBERS_PANE_WIDTH = 360;
-
-type MembersPaneToggleProps = {
-  isOpen: boolean;
-  onToggle: () => void;
-};
-
-function MembersPaneToggle({ isOpen, onToggle }: MembersPaneToggleProps) {
-  const label = isOpen ? "Hide members" : "Show members";
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-9 shrink-0 rounded-full text-muted-foreground"
-            onClick={onToggle}
-            aria-label={label}
-          />
-        }
-      >
-        <PanelRight className="size-4" />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function loadStoredMembersPaneOpen(): boolean {
-  return tryGetItem(MEMBERS_PANE_OPEN_KEY) !== "false";
-}
-
-function clampMembersPaneWidth(value: number): number {
-  return Math.min(
-    MAX_MEMBERS_PANE_WIDTH,
-    Math.max(MIN_MEMBERS_PANE_WIDTH, value)
-  );
-}
-
-function loadStoredMembersPaneWidth(): number {
-  const storedWidth = tryGetItem(MEMBERS_PANE_WIDTH_KEY);
-  if (storedWidth == null || storedWidth === "") {
-    return DEFAULT_MEMBERS_PANE_WIDTH;
-  }
-
-  const parsedWidth = Number(storedWidth);
-  return Number.isFinite(parsedWidth)
-    ? clampMembersPaneWidth(parsedWidth)
-    : DEFAULT_MEMBERS_PANE_WIDTH;
-}
 
 // Shared, as each message's timestamps are formatted on every render of the
 // list, and creating a format is slow
@@ -838,11 +769,7 @@ function ConversationHeader({
   onTitleClick,
   renderMenu,
   isMenuAlwaysShown = false,
-  hasMembersPane,
-  isMembersPaneOpen,
   onDeselectChannel,
-  onOpenMembers,
-  onToggleMembersPane,
 }: {
   // Shown before the title, such as a thread's parent channel
   parent?: ReactNode;
@@ -854,11 +781,7 @@ function ConversationHeader({
   renderMenu: (menu: ReturnType<typeof useContextActionsMenu>) => ReactNode;
   // Otherwise only on mobile, as the sidebar has the menu elsewhere
   isMenuAlwaysShown?: boolean;
-  hasMembersPane: boolean;
-  isMembersPaneOpen: boolean;
   onDeselectChannel: () => void;
-  onOpenMembers?: () => void;
-  onToggleMembersPane: () => void;
 }) {
   const channelMenu = useContextActionsMenu();
   return (
@@ -890,24 +813,10 @@ function ConversationHeader({
 
       <div className="flex shrink-0 items-center gap-1">
         {actions}
-        {hasMembersPane || onOpenMembers === undefined ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-9 rounded-full"
-            onClick={onOpenMembers}
-            aria-label="Show members"
-          >
-            <Users className="size-4" />
-          </Button>
-        )}
-        {hasMembersPane && !isMembersPaneOpen ? (
-          <MembersPaneToggle isOpen={false} onToggle={onToggleMembersPane} />
-        ) : null}
         <div className={cn(!isMenuAlwaysShown && "sm:hidden")}>
           {renderMenu(channelMenu)}
         </div>
+        <MembersButton />
       </div>
     </div>
   );
@@ -945,8 +854,6 @@ export function MessagesPane({
   onOpenRoute,
   onDeleteChannel,
   onEditChannel,
-  membersPane,
-  onOpenMembers,
 }: MessagesPaneProps) {
   // By host and ID, since the conversation changes with its members too
   const { host: textChannelHost = null, id: textChannelId = null } =
@@ -978,14 +885,6 @@ export function MessagesPane({
     useState<ActiveMessage | null>(null);
   const [threadPendingDelete, setThreadPendingDelete] =
     useState<ServerThread | null>(null);
-  const [isMembersPaneOpen, setIsMembersPaneOpen] = useState(() =>
-    loadStoredMembersPaneOpen()
-  );
-  const [membersPaneWidth, setMembersPaneWidth] = useState(() =>
-    loadStoredMembersPaneWidth()
-  );
-  const hasMembersPane = Boolean(membersPane);
-  const isMembersPaneShown = hasMembersPane && isMembersPaneOpen;
   const editingMessage = useComposerValue(
     selectedChannelKey,
     (state) => state.editing?.message ?? null
@@ -1181,10 +1080,6 @@ export function MessagesPane({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Refocus the composer on channel navigation.
     selectedChannelKey,
   ]);
-
-  useEffect(() => {
-    trySetItem(MEMBERS_PANE_WIDTH_KEY, String(membersPaneWidth));
-  }, [membersPaneWidth]);
 
   useLayoutEffect(() => {
     if (previousChannelKeyRef.current === selectedChannelKey) {
@@ -1707,36 +1602,6 @@ export function MessagesPane({
     void handleSubmit();
   }
 
-  function handleToggleMembersPane() {
-    const nextIsOpen = !isMembersPaneOpen;
-    setIsMembersPaneOpen(nextIsOpen);
-    window.localStorage.setItem(MEMBERS_PANE_OPEN_KEY, String(nextIsOpen));
-  }
-
-  function handleMembersPaneResizeStart(
-    event: React.PointerEvent<HTMLButtonElement>
-  ) {
-    event.preventDefault();
-
-    const startX = event.clientX;
-    const startWidth = membersPaneWidth;
-
-    // The pane is on the right, so dragging left widens it
-    function handlePointerMove(pointerEvent: PointerEvent) {
-      setMembersPaneWidth(
-        clampMembersPaneWidth(startWidth - (pointerEvent.clientX - startX))
-      );
-    }
-
-    function handlePointerUp() {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-    }
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-  }
-
   function handleComposerResizeStart(
     event: React.PointerEvent<HTMLButtonElement>
   ) {
@@ -2009,30 +1874,21 @@ export function MessagesPane({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <>
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="border-b border-border/70 bg-background/80 px-4 py-4 backdrop-blur sm:px-6">
           {conversation ? (
             <ConversationHeader
               key={selectedChannelKey}
               {...getHeaderContent(conversation)}
-              hasMembersPane={hasMembersPane}
-              isMembersPaneOpen={isMembersPaneOpen}
               onDeselectChannel={onDeselectChannel}
-              onOpenMembers={onOpenMembers}
-              onToggleMembersPane={handleToggleMembersPane}
             />
           ) : (
             <div className="flex min-h-9 items-center justify-between gap-3">
               <h1 className="text-xl font-semibold text-foreground">
                 {emptyState.header}
               </h1>
-              {hasMembersPane && !isMembersPaneOpen ? (
-                <MembersPaneToggle
-                  isOpen={false}
-                  onToggle={handleToggleMembersPane}
-                />
-              ) : null}
+              <MembersButton />
             </div>
           )}
         </header>
@@ -2146,40 +2002,6 @@ export function MessagesPane({
         </div>
       </section>
 
-      {isMembersPaneShown ? (
-        <>
-          <button
-            type="button"
-            className="group relative flex w-3 shrink-0 cursor-col-resize items-stretch justify-center bg-sidebar/40 transition hover:bg-sidebar-accent/60"
-            aria-label="Resize members pane"
-            onPointerDown={handleMembersPaneResizeStart}
-          >
-            <Separator
-              orientation="vertical"
-              className="bg-sidebar-border transition group-hover:bg-primary"
-            />
-          </button>
-          <aside
-            aria-labelledby="members-pane-title"
-            className="flex shrink-0 flex-col bg-background"
-            style={{ width: `${membersPaneWidth}px` }}
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-border/70 py-4 pr-6 pl-4">
-              <p
-                id="members-pane-title"
-                className="text-sm font-semibold text-foreground"
-              >
-                Members
-              </p>
-              <MembersPaneToggle isOpen onToggle={handleToggleMembersPane} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 py-4">
-              {membersPane}
-            </div>
-          </aside>
-        </>
-      ) : null}
-
       <DeleteMessageDialog
         key={selectedChannelKey}
         composerRef={textareaRef}
@@ -2216,6 +2038,6 @@ export function MessagesPane({
         }}
         onDeleteChannel={onDeleteChannel}
       />
-    </div>
+    </>
   );
 }

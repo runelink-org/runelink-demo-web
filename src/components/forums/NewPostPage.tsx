@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import { ArrowLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import type { SubmitEvent } from "react";
+import { MembersButton } from "@/components/members/MembersPane";
 import {
   AttachedFiles,
   AttachFilesButton,
@@ -129,13 +130,14 @@ export function NewPostPage({
           >
             <ArrowLeft className="size-4" />
           </Button>
-          <h1 className="min-w-0 truncate text-xl font-semibold text-foreground">
+          <h1 className="min-w-0 flex-1 truncate text-xl font-semibold text-foreground">
             <span className="font-medium text-muted-foreground">
               {channel.title}
             </span>
             <span className="px-2 text-muted-foreground">/</span>
             <span>New Post</span>
           </h1>
+          <MembersButton />
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-5 sm:px-6">
