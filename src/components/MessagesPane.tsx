@@ -2,7 +2,6 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
-import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { formatMessagePreview } from "@/lib/message-preview";
 import {
   MessageIdSchema,
@@ -75,6 +74,7 @@ import {
   EMPTY_COMPOSER,
   getComposer,
   messageComposerAtom,
+  nextAttempt,
   updateComposer as updateChannel,
 } from "@/lib/message-composer-store";
 import type {
@@ -390,16 +390,6 @@ function messageRows(scroller: HTMLElement): HTMLElement[] {
 }
 
 const decodeMessageId = Schema.decodeUnknownOption(MessageIdSchema);
-// A retry keeps its attempt's key only for the same body, since the host
-// returns what that key sent
-function threadAttempt(
-  previous: { key: MessageIdempotencyKey; body: string } | null,
-  body: string
-): { key: MessageIdempotencyKey; body: string } {
-  return previous?.body === body
-    ? previous
-    : { key: newIdempotencyKey(), body };
-}
 
 // Notes the messages around the view, to unload the rest after a while
 function noteViewForUnloading(
@@ -1085,7 +1075,7 @@ export function MessagesPane({
   );
   const startThreadFrom = useCallback(
     (message: ActiveMessage) => {
-      setComposerTarget({ kind: "thread", message, attempt: null });
+      setComposerTarget({ kind: "thread", message });
       textareaRef.current?.focus();
     },
     [setComposerTarget]
@@ -1571,7 +1561,8 @@ export function MessagesPane({
     ) {
       return;
     }
-    const nextBody = getComposer(selectedChannelKey).draft.trim();
+    const composer = getComposer(selectedChannelKey);
+    const nextBody = composer.draft.trim();
     if (!nextBody) return;
 
     if (isReplyDeleted) {
@@ -1579,16 +1570,10 @@ export function MessagesPane({
       return;
     }
     const sending = {};
-    const attempt =
-      composerTarget?.kind === "thread"
-        ? threadAttempt(composerTarget.attempt, nextBody)
-        : null;
+    const attempt = nextAttempt(composer.attempt, nextBody, composerTarget);
     updateChannel(selectedChannelKey, (state) => ({
       ...state,
-      target:
-        attempt && state.target?.kind === "thread"
-          ? { ...state.target, attempt }
-          : state.target,
+      attempt,
       sending,
       sendError: null,
     }));
@@ -1603,12 +1588,13 @@ export function MessagesPane({
       );
     }
     await runPromise(
-      (attempt && targetMessage
+      (isStartingThread && targetMessage
         ? onStartThread(targetMessage, nextBody, attempt.key)
         : createMessage(textChannelRef, {
             author: activeAccount,
             body: nextBody,
             reply_to: targetMessage?.id ?? null,
+            idempotency_key: attempt.key,
           })
       ).pipe(
         Effect.match({
@@ -1630,6 +1616,7 @@ export function MessagesPane({
                     draft: "",
                     selection: null,
                     target: null,
+                    attempt: null,
                     sending: null,
                   }
                 : state

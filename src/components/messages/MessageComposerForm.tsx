@@ -11,11 +11,11 @@ import {
   getComposer,
   messageComposerAtom,
   updateComposer,
+  updateDraft,
 } from "@/lib/message-composer-store";
 import {
   readTextareaSelection,
   restoreTextareaSelection,
-  sameTextareaSelection,
 } from "@/lib/textarea-selection";
 import { useIsTouchInput } from "@/lib/touch-input";
 import { noteDraftChanged } from "@/lib/typing-store";
@@ -71,21 +71,16 @@ export function MessageComposerForm({
     );
   }, [channelKey, editSession, textareaRef]);
 
-  function updateDraft(input: HTMLTextAreaElement) {
+  function handleDraftChange(input: HTMLTextAreaElement) {
     const nextDraft = input.value;
     const selection = readTextareaSelection(input);
     if (nextDraft !== draft) {
       noteDraftChanged(textChannelRef, nextDraft);
     }
-    updateComposer(channelKey, (state) =>
-      state.draft === nextDraft &&
-      sameTextareaSelection(state.selection, selection)
-        ? state
-        : { ...state, draft: nextDraft, selection }
-    );
+    updateDraft(channelKey, nextDraft, selection);
   }
 
-  const updateText = editor ? editor.updateBody : updateDraft;
+  const updateText = editor ? editor.updateBody : handleDraftChange;
   const isBusy = editor ? editor.isSaving : isSending;
   let submitLabel = isSending ? "Sending message" : "Send message";
   if (editor) submitLabel = editor.isSaving ? "Saving edit" : "Save edit";

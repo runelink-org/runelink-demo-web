@@ -748,7 +748,7 @@ export const createMessage = Effect.fn("Messages.create")(function* (
   textChannelRef: TextChannelRef,
   newMessage: NewMessage
 ) {
-  const reply = yield* request({
+  const { data: message } = yield* request({
     type: "messages_create",
     data: {
       text_channel_ref: textChannelRef,
@@ -756,14 +756,28 @@ export const createMessage = Effect.fn("Messages.create")(function* (
       // Sending from the open channel reads what came before
       mark_read: true,
     },
-  });
+  }).pipe(
+    Effect.tap(({ data }) =>
+      Effect.sync(() => {
+        // The host moves the position too, which may come after the reply.
+        applyReadPositions([
+          { text_channel_ref: textChannelRef, message: data, marks: [] },
+        ]);
+      })
+    ),
+    // An earlier try sent it, though its reply was lost. Its update may have
+    // been too, as when the connection between the user's host and the
+    // channel's dropped, so it loads here. If that fails, so does this, since
+    // trying again is safe.
+    Effect.catchTag("RunelinkDuplicateMessageError", ({ messageRef }) =>
+      request({
+        type: "messages_get_by_id",
+        data: { message_ref: messageRef },
+      })
+    )
+  );
 
-  storeMessages(resourceKey(textChannelRef), [reply.data]);
-  // The host moves the position too, which may come after the reply.
-  applyReadPositions([
-    { text_channel_ref: textChannelRef, message: reply.data, marks: [] },
-  ]);
-  return reply.data;
+  storeMessages(resourceKey(textChannelRef), [message]);
 });
 
 // Messages this client is deleting, whose deletion updates can arrive before
