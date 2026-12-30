@@ -91,6 +91,13 @@ export function useContextActionsMenu({ isDraggable = false } = {}) {
     openMenu({ getBoundingClientRect: () => point });
   }
 
+  // Below the menu's own trigger, which may mount along with it
+  function openMenuAtTrigger() {
+    setMenuAnchor(undefined);
+    setMenuOpen(true);
+    setHasOpenedMenu(true);
+  }
+
   // For a button that opens the menu below it
   const buttonProps: ButtonHTMLAttributes<HTMLButtonElement> = {
     "aria-haspopup": "menu",
@@ -198,6 +205,7 @@ export function useContextActionsMenu({ isDraggable = false } = {}) {
     targetProps,
     anchor: menuAnchor,
     hasOpenedMenu,
+    openMenuAtTrigger,
     wasClosedByDrag: () => closedByDrag.current,
     buttonProps,
   };

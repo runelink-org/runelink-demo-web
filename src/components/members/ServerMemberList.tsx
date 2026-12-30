@@ -59,8 +59,9 @@ function ServerMemberListContent({
       members={members}
       isLoading={isLoading}
       error={error}
-      renderActions={(member, contextMenu) => (
+      renderActions={(member, contextMenu, autoFocus) => (
         <ServerMemberActionsMenu
+          autoFocus={autoFocus}
           contextMenu={contextMenu}
           serverRef={serverRef}
           userRef={member.user}

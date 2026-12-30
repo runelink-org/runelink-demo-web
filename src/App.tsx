@@ -1214,6 +1214,7 @@ export function App() {
     if (isDmView) {
       return openDmChannel ? (
         <DmMemberList
+          key={resourceKey(openDmChannel)}
           dmChannel={openDmChannel}
           {...openDmMembers}
           canModerateMembers={isOpenDmAdmin}
@@ -1222,6 +1223,7 @@ export function App() {
     }
     return selectedServer && selectedServerKey != null ? (
       <ServerMemberList
+        key={selectedServerKey}
         serverRef={selectedServer.server}
         members={membersByServerKey[selectedServerKey] ?? []}
         isLoading={isLoadingMembersByServerKey[selectedServerKey] ?? false}

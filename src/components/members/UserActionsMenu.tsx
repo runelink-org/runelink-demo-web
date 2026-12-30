@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { UserRef } from "@runelink/sdk";
 import { Ellipsis, MessageCircle, UserRound } from "lucide-react";
 import { useContext } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { IdIcon } from "@/components/icons/IdIcon";
 import {
   DropdownMenu,
@@ -21,6 +21,8 @@ import { useUserName } from "@/lib/use-user-name";
 export type UserActionsMenuProps = {
   contextMenu?: ReturnType<typeof useContextActionsMenu>;
   contextOnly?: boolean;
+  // Focuses the menu's button when it mounts in place of one that had focus
+  autoFocus?: boolean;
   userRef: UserRef;
   canMessage: boolean;
   // Where it already shows
@@ -29,17 +31,35 @@ export type UserActionsMenuProps = {
   children?: ReactNode;
 };
 
+/** The button of a user's menu, without the menu. */
+export function UserMenuButton({
+  userRef,
+  ...props
+}: ComponentProps<"button"> & { userRef: UserRef }) {
+  const name = useUserName(userRef);
+  return (
+    <button
+      type="button"
+      className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      aria-label={`Open ${name} menu`}
+      {...props}
+    >
+      <Ellipsis className="size-4" />
+    </button>
+  );
+}
+
 /** The menu of any user. */
 export function UserActionsMenu({
   contextMenu,
   contextOnly = false,
+  autoFocus = false,
   userRef,
   canMessage,
   hidesProfile = false,
   children,
 }: UserActionsMenuProps) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
-  const name = useUserName(userRef);
   const openDm = useContext(OpenDmContext);
   const { openFull } = useProfileActions();
   const isActiveAccount = sameUserRef(activeAccount, userRef);
@@ -49,16 +69,8 @@ export function UserActionsMenu({
     <DropdownMenu {...contextMenu?.menuProps}>
       {contextOnly ? null : (
         <DropdownMenuTrigger
-          render={
-            <button
-              type="button"
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              aria-label={`Open ${name} menu`}
-            />
-          }
-        >
-          <Ellipsis className="size-4" />
-        </DropdownMenuTrigger>
+          render={<UserMenuButton userRef={userRef} autoFocus={autoFocus} />}
+        />
       )}
       <DropdownMenuContent
         anchor={contextMenu?.anchor}
