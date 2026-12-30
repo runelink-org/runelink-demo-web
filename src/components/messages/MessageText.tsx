@@ -47,11 +47,12 @@ const STYLES = {
   listNumber: "pr-1 tabular-nums",
   // As large as the browser's own
   listBullet: "pr-1.5 text-xl leading-6",
-  // The button comes first, but is beside the code
   codeBlock:
-    "group/code my-1.5 flex flex-row-reverse items-start rounded-xl border border-border/70 bg-background/60",
+    "group/code relative my-1.5 rounded-xl border border-border/70 bg-background/60",
+  // Fades wherever the copy button shows, and its end can scroll out from under
+  // the button
   codeText:
-    "min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-[13px] leading-5",
+    "overflow-x-auto py-2 pr-11 pl-3 font-mono text-[13px] leading-5 group-hover/code:mask-under-copy peer-focus-visible/copy:mask-under-copy peer-data-copied/copy:mask-under-copy pointer-coarse:mask-under-copy",
   table:
     "my-1.5 w-fit max-w-full overflow-x-auto rounded-xl border border-border/70 bg-background/60",
   th: `${TABLE_CELL} bg-foreground/5 font-semibold text-foreground`,
