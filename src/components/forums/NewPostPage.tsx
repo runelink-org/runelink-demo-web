@@ -25,6 +25,7 @@ import { requestFailureMessage } from "@/lib/request-failure";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import { createThread } from "@/lib/threads-store";
+import { confirmLeaving } from "@/lib/use-app-navigation";
 import { useIsMounted } from "@/lib/use-is-mounted";
 
 /** Creates a post in a forum, opening it once created. */
@@ -126,7 +127,9 @@ export function NewPostPage({
             variant="ghost"
             size="icon"
             className="-ml-2 size-9 shrink-0 rounded-full"
-            onClick={onBack}
+            onClick={() => {
+              confirmLeaving(onBack);
+            }}
             aria-label={`Back to ${channel.title}`}
           >
             <ArrowLeft className="size-4" />
@@ -205,7 +208,9 @@ export function NewPostPage({
               type="button"
               variant="ghost"
               disabled={isCreating}
-              onClick={onBack}
+              onClick={() => {
+                confirmLeaving(onBack);
+              }}
             >
               Cancel
             </Button>

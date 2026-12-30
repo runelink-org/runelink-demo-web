@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -26,8 +26,9 @@ const MAX_MEMBERS_PANE_WIDTH = 360;
 const MembersButtonContext = createContext<ReactNode>(null);
 
 /**
- * Shows the members of the open page, last in its header. Nothing while the
- * members pane is open, which has the button to hide it.
+ * Shows the members of the open page, last in its header. Nothing for a page
+ * without members, or while the members pane is open, which has the button to
+ * hide it.
  */
 export function MembersButton() {
   return useContext(MembersButtonContext);
@@ -132,7 +133,7 @@ export function MembersPaneLayout({
     );
   }, [handleToggle, hasPane, isOpen, onOpenMembers]);
 
-  function handleResizeStart(event: ReactPointerEvent<HTMLButtonElement>) {
+  function handleResizeStart(event: React.PointerEvent<HTMLButtonElement>) {
     event.preventDefault();
 
     const startX = event.clientX;
