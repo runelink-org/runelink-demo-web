@@ -13,6 +13,7 @@ import {
   AttachedFiles,
   AttachFilesButton,
 } from "@/components/messages/AttachedFiles";
+import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -211,6 +212,10 @@ export function NewPostPage({
           </div>
         </form>
       </div>
+      <UnsavedChangesDialog
+        dirty={title !== "" || body !== "" || files.length > 0}
+        noun="post"
+      />
     </section>
   );
 }
