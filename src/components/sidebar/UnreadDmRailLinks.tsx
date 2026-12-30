@@ -1,6 +1,7 @@
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type { DmChannel } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
+import { memo } from "react";
 import { DmAvatar } from "@/components/dms/DmAvatar";
 import { useDmMembers } from "@/components/dms/use-dm-members";
 import { RailLink } from "@/components/sidebar/RailLink";
@@ -19,7 +20,10 @@ import {
 import { useMessagePrefetch } from "@/lib/channel-prefetch";
 import { usersAtom } from "@/lib/users-store";
 
-function UnreadDmRailLink({
+// Memoized, since any read position that changes renders the list again
+const UnreadDmRailLink = memo(UnreadDmRailLinkContent);
+
+function UnreadDmRailLinkContent({
   dmChannel,
   unreadCount,
   onSelect,

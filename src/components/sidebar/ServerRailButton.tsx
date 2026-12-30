@@ -1,12 +1,14 @@
+import { resourceKey } from "@runelink/sdk";
 import type { Server, ServerChannelKind } from "@runelink/sdk";
+import { useAtomValue } from "@effect/atom-react";
 import { RailLink } from "@/components/sidebar/RailLink";
 import { getServerMonogram } from "@/components/sidebar/server-display";
 import { ServerActionsMenu } from "@/components/sidebar/ServerActionsMenu";
+import { unreadServerKeysAtom } from "@/lib/unread-servers";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 
 type ServerRailButtonProps = {
   isSelected: boolean;
-  isUnread: boolean;
   server: Server;
   href: string;
   onSelect: () => void;
@@ -18,7 +20,6 @@ type ServerRailButtonProps = {
 
 export function ServerRailButton({
   isSelected,
-  isUnread,
   server,
   href,
   onSelect,
@@ -28,6 +29,9 @@ export function ServerRailButton({
   onLeaveServer,
 }: ServerRailButtonProps) {
   const contextMenu = useContextActionsMenu({ isDraggable: true });
+  const isUnread = useAtomValue(unreadServerKeysAtom, (keys) =>
+    keys.has(resourceKey(server))
+  );
 
   return (
     <>
@@ -47,15 +51,18 @@ export function ServerRailButton({
         </RailLink>
       </div>
 
-      <ServerActionsMenu
-        contextOnly
-        contextMenu={contextMenu}
-        server={server}
-        onOpenServerSettings={onOpenServerSettings}
-        canCreateChannels={canCreateChannels}
-        onCreateChannel={onCreateChannel}
-        onLeaveServer={onLeaveServer}
-      />
+      {/* Mounted once opened, since a menu for each server is slow to render */}
+      {contextMenu.hasOpenedMenu ? (
+        <ServerActionsMenu
+          contextOnly
+          contextMenu={contextMenu}
+          server={server}
+          onOpenServerSettings={onOpenServerSettings}
+          canCreateChannels={canCreateChannels}
+          onCreateChannel={onCreateChannel}
+          onLeaveServer={onLeaveServer}
+        />
+      ) : null}
     </>
   );
 }

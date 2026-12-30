@@ -1294,9 +1294,13 @@ export function App() {
     );
   }
 
-  function handleSelectDm(dmChannel: DmChannel) {
-    navigate({ screen: "dm", dmChannelRef: dmChannel }, "push");
-  }
+  // Kept the same, so the memoized DM links don't render with every navigation
+  const handleSelectDm = useCallback(
+    (dmChannel: DmChannel) => {
+      navigate({ screen: "dm", dmChannelRef: dmChannel }, "push");
+    },
+    [navigate]
+  );
 
   function handleOpenDmSettings(dmChannel: DmChannel) {
     navigate({ screen: "dm-settings", dmChannelRef: dmChannel }, "push");
