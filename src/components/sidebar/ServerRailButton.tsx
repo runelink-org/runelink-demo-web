@@ -27,24 +27,25 @@ export function ServerRailButton({
   onCreateChannel,
   onLeaveServer,
 }: ServerRailButtonProps) {
-  const contextMenu = useContextActionsMenu();
+  const contextMenu = useContextActionsMenu({ isDraggable: true });
 
   return (
     <>
-      <RailLink
-        {...contextMenu.targetProps}
-        label={server.title}
-        href={href}
-        isSelected={isSelected}
-        isUnread={isUnread}
-        onSelect={onSelect}
-        isTooltipSuppressed={contextMenu.menuProps.open}
-        className="text-sm font-semibold"
-      >
-        <span className="pointer-events-none select-none">
-          {getServerMonogram(server.title)}
-        </span>
-      </RailLink>
+      <div {...contextMenu.targetProps}>
+        <RailLink
+          label={server.title}
+          href={href}
+          isSelected={isSelected}
+          isUnread={isUnread}
+          onSelect={onSelect}
+          isTooltipSuppressed={contextMenu.menuProps.open}
+          className="text-sm font-semibold"
+        >
+          <span className="pointer-events-none select-none">
+            {getServerMonogram(server.title)}
+          </span>
+        </RailLink>
+      </div>
 
       <ServerActionsMenu
         contextOnly

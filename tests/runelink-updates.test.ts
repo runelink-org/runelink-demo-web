@@ -212,6 +212,7 @@ beforeEach(() => {
   });
   registry.set(memberships.membershipsAtom, {
     membershipsByUserRefKey: {},
+    areMembershipsStale: false,
     membersByServerKey: entries(() => [
       { user: bob, role: "member" as const, joined_at: at, updated_at: at },
     ]),
@@ -556,3 +557,54 @@ it.effect("lists that may predate an update are fetched again", () =>
     );
   })
 );
+
+it("servers follow the order they're moved to, with ones joined later last", () => {
+  const membership = {
+    role: "member" as const,
+    joined_at: at,
+    updated_at: at,
+    synced_at: null,
+  };
+  const anaKey = "ana@a.example";
+  registry.set(memberships.membershipsAtom, {
+    ...registry.get(memberships.membershipsAtom),
+    membershipsByUserRefKey: {
+      [anaKey]: [
+        { ...membership, server: server(a), user_ref: ana },
+        { ...membership, server: server(b), user_ref: ana },
+      ],
+    },
+  });
+  const order = () =>
+    registry
+      .get(memberships.membershipsAtom)
+      .membershipsByUserRefKey[anaKey]?.map((entry) => entry.server.host);
+
+  updates.handleRunelinkUpdate({
+    type: "servers_moved",
+    data: { server_refs: [server(b), server(a)] },
+  });
+  assert.deepEqual(order(), [b, a]);
+  const isStale = () =>
+    registry.get(memberships.membershipsAtom).areMembershipsStale;
+  assert.equal(isStale(), false);
+
+  const c = fixtures.host("c.example");
+  updates.handleRunelinkUpdate({
+    type: "membership_upserted",
+    data: { ...membership, server: server(c), user: { ...bob, ...ana } },
+  });
+  assert.deepEqual(order(), [b, a, c]);
+  assert.equal(isStale(), true);
+
+  updates.handleRunelinkUpdate({
+    type: "membership_upserted",
+    data: {
+      ...membership,
+      role: "admin",
+      server: server(b),
+      user: { ...bob, ...ana },
+    },
+  });
+  assert.deepEqual(order(), [b, a, c]);
+});

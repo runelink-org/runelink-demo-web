@@ -16,9 +16,9 @@ import { getState, setState, stateAtom } from "@/lib/atom-registry";
 import { fetchUntilCurrent } from "@/lib/fetch-until-current";
 import { debugRunelink } from "@/lib/runelink-debug";
 import {
+  orderMemberships,
   removeMember,
   removeMembership,
-  sortMemberships,
   toServerMember,
   toServerMembership,
   upsertMember,
@@ -28,12 +28,16 @@ import { request, SessionChangedError } from "@/lib/runelink-session";
 import {
   bindStoreToActiveAccount,
   membershipKey,
+  sameResource,
   userRefKey,
 } from "@/lib/runelink-store-utils";
 import { cacheUsers } from "@/lib/users-store";
 
 type MembershipsState = {
   membershipsByUserRefKey: Record<string, readonly ServerMembership[]>;
+  // Whether the host may list the account's memberships in another order, so
+  // they need to be fetched again
+  areMembershipsStale: boolean;
   membersByServerKey: Record<ResourceKey<ServerId>, readonly ServerMember[]>;
   hasFetchedMembersByServerKey: Record<ResourceKey<ServerId>, boolean>;
   isLoadingByServerKey: Record<ResourceKey<ServerId>, boolean>;
@@ -41,6 +45,7 @@ type MembershipsState = {
 
 const initialState: MembershipsState = {
   membershipsByUserRefKey: {},
+  areMembershipsStale: false,
   membersByServerKey: {},
   hasFetchedMembersByServerKey: {},
   isLoadingByServerKey: {},
@@ -80,12 +85,13 @@ export const fetchMembershipsByUser = Effect.fn("Memberships.fetchByUser")(
         type: "memberships_get_by_user",
         data: { user_ref: userRef },
       }),
-      ({ data }) => {
+      ({ data }, isCurrent) => {
         setState(membershipsAtom, (state) => ({
           membershipsByUserRefKey: {
             ...state.membershipsByUserRefKey,
-            [userRefKey(userRef)]: sortMemberships(data),
+            [userRefKey(userRef)]: data,
           },
+          areMembershipsStale: !isCurrent,
         }));
       }
     );
@@ -166,6 +172,39 @@ export const updateMembership = Effect.fn("Memberships.update")(function* (
   applyMembershipUpsert(reply.data);
 });
 
+/**
+ * Moves a server to an index among the active account's servers. The host sends
+ * the new order as an update too, so the reply, which could arrive after the
+ * update of a later move, isn't applied.
+ */
+export const moveServer = Effect.fn("Memberships.moveServer")(function* (
+  serverRef: ServerRef,
+  index: number
+) {
+  yield* request({
+    type: "servers_move",
+    data: {
+      server_ref: { host: serverRef.host, id: serverRef.id },
+      server_move: { index },
+    },
+  });
+});
+
+/** Puts the active account's servers in a new order. */
+export function applyServerOrder(serverRefs: readonly ServerRef[]): void {
+  noteMembershipChanged();
+  setState(membershipsAtom, (state) => ({
+    membershipsByUserRefKey: Object.fromEntries(
+      Object.entries(state.membershipsByUserRefKey).map(
+        ([userKey, memberships]) => [
+          userKey,
+          orderMemberships(memberships, serverRefs),
+        ]
+      )
+    ),
+  }));
+}
+
 /** Applies a membership to the lists that are loaded. */
 export function applyMembershipUpsert(membership: FullServerMembership): void {
   noteMembershipChanged();
@@ -189,7 +228,15 @@ export function applyMembershipUpsert(membership: FullServerMembership): void {
     user: membership.user,
   });
 
+  // It's shown last until then, but the host may order it before others that
+  // were joined around the same time
+  const isNew =
+    userKey in state.membershipsByUserRefKey &&
+    !state.membershipsByUserRefKey[userKey].some(({ server }) =>
+      sameResource(server, membership.server)
+    );
   setState(membershipsAtom, (currentState) => ({
+    ...(isNew && { areMembershipsStale: true }),
     ...(userKey in currentState.membershipsByUserRefKey && {
       membershipsByUserRefKey: {
         ...currentState.membershipsByUserRefKey,
