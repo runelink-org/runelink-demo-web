@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { CreateApiTokenDialog } from "@/components/account-settings/CreateApiTokenDialog";
+import { CreateLinkedAccountDialog } from "@/components/account-settings/CreateLinkedAccountDialog";
 import { CreatedApiTokenDialog } from "@/components/account-settings/CreatedApiTokenDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { UserAvatar } from "@/components/members/UserAvatar";
@@ -21,7 +22,6 @@ import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
 import type { HourCycle } from "@/lib/hour-cycle";
 import {
-  createLinkedAccount,
   createPassword,
   deleteLogin,
   deleteLoginSession,
@@ -265,16 +265,7 @@ export function LoginSections() {
         />
       ) : null}
       {dialog?.kind === "create-linked-account" ? (
-        <TextInputDialog
-          onClose={closeDialog}
-          title="Create Linked Account"
-          label="Username"
-          submitLabel="Create"
-          pendingLabel="Creating..."
-          onSubmit={(name) =>
-            createLinkedAccount(name.trim()).pipe(Effect.as(null))
-          }
-        />
+        <CreateLinkedAccountDialog onClose={closeDialog} />
       ) : null}
       {dialog?.kind === "create-token" ? (
         <CreateApiTokenDialog
