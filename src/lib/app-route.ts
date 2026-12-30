@@ -115,8 +115,8 @@ export function getContentRoute(
 
 // Pushed entries record the path of the entry before them, and of the page
 // before theirs if another entry of their page is between, such as for a jump
-// to a message. Replacing an entry keeps them, since the entries before are
-// the same.
+// to a message, or of another thread in its channel. Replacing an entry keeps
+// them, since the entries before are the same.
 const AppHistoryStateSchema = Schema.Struct({
   previousPath: Schema.String,
   originPath: Schema.optional(Schema.String),
@@ -331,8 +331,8 @@ export function parseAppRoute(pathname: string, search = ""): AppRoute | null {
 
 // A path with its search, as `getAppRoutePath` returns it
 function parseAppPath(path: string): AppRoute | null {
-  const [pathname = "", search] = path.split("?", 2);
-  return parseAppRoute(pathname, search);
+  const [pathname = "", ...search] = path.split("?");
+  return parseAppRoute(pathname, search.join("?"));
 }
 
 export function getAppRoutePath(
@@ -412,17 +412,18 @@ export function getAppRoutePath(
   }
 }
 
+function pathWithoutPostList(route: AppRoute): string {
+  if (route.screen !== "channel") return getAppRoutePath(route);
+  const { postListQuery: _, ...page } = route;
+  return getAppRoutePath(page);
+}
+
 /**
  * Whether routes only differ in how a forum's list is sorted and filtered,
  * which share a history entry.
  */
 export function isSamePage(a: AppRoute, b: AppRoute): boolean {
-  const [pathA, pathB] = [a, b].map((route) => {
-    if (route.screen !== "channel") return getAppRoutePath(route);
-    const { postListQuery: _, ...page } = route;
-    return getAppRoutePath(page);
-  });
-  return pathA === pathB;
+  return pathWithoutPostList(a) === pathWithoutPostList(b);
 }
 
 // Links to the public instance open in the app wherever it runs
@@ -461,9 +462,13 @@ export function inviteLink(serverRef: ServerRef, inviteCode?: string): string {
  * app, other than the account screen, which back buttons never return to.
  */
 export function canGoBackInApp(state: unknown): boolean {
-  if (!isAppHistoryState(state)) return false;
-  const previousRoute = parseAppPath(state.previousPath);
+  const previousRoute = previousRouteOf(state);
   return previousRoute !== null && previousRoute.screen !== "auth";
+}
+
+/** The page of the entry before the one with this history state, if known. */
+export function previousRouteOf(state: unknown): AppRoute | null {
+  return isAppHistoryState(state) ? parseAppPath(state.previousPath) : null;
 }
 
 /**
@@ -475,15 +480,25 @@ export function historyIndex(state: unknown): number {
   return (isAppHistoryState(state) ? state.index : undefined) ?? 0;
 }
 
+// Whether both are of the same page, or of threads in the same channel
+function hasSameOrigin(path: string, nextPath: string): boolean {
+  const [pathname = ""] = path.split("?");
+  const [nextPathname = ""] = nextPath.split("?");
+  const threadsPath = /^.+\/threads\//u.exec(pathname)?.[0];
+  return (
+    nextPathname === pathname ||
+    (threadsPath !== undefined && nextPathname.startsWith(threadsPath))
+  );
+}
+
 /** The history state of an entry for `nextPath` pushed over the current one. */
 export function pushedHistoryState(
   currentState: unknown,
   currentPath: string,
   nextPath: string
 ): AppHistoryState {
-  const isSamePathname = nextPath.split("?")[0] === currentPath.split("?")[0];
   const originPath =
-    isSamePathname && isAppHistoryState(currentState)
+    hasSameOrigin(currentPath, nextPath) && isAppHistoryState(currentState)
       ? (currentState.originPath ?? currentState.previousPath)
       : undefined;
   return {
@@ -494,33 +509,45 @@ export function pushedHistoryState(
 }
 
 /**
+ * A thread's parent channel as it was when the thread was opened from it, with
+ * how a forum's list was sorted and filtered, or null if it wasn't.
+ */
+export function threadOriginRoute(
+  serverRef: ServerRef,
+  channelId: ServerChannelId,
+  state: unknown
+): Extract<AppRoute, { screen: "channel" }> | null {
+  const route = isAppHistoryState(state)
+    ? parseAppPath(state.originPath ?? state.previousPath)
+    : null;
+  if (
+    route?.screen !== "channel" ||
+    route.serverRef.host !== serverRef.host ||
+    route.serverRef.id !== serverRef.id ||
+    route.channelId !== channelId
+  ) {
+    return null;
+  }
+  // Not back to a message
+  const { messageId: _, ...channelRoute } = route;
+  return channelRoute;
+}
+
+/**
  * Where a thread's back button on narrow layouts goes: to its parent channel
- * if the thread was opened from it, with a forum's list as it was, or else to
- * its server's channel list.
+ * if the thread was opened from it, or else to its server's channel list.
  */
 export function threadBackRoute(
   serverRef: ServerRef,
   channelId: ServerChannelId,
   state: unknown
 ): AppRoute {
-  const originRoute = isAppHistoryState(state)
-    ? parseAppPath(state.originPath ?? state.previousPath)
-    : null;
-  if (
-    originRoute?.screen !== "channel" ||
-    originRoute.serverRef.host !== serverRef.host ||
-    originRoute.serverRef.id !== serverRef.id ||
-    originRoute.channelId !== channelId
-  ) {
-    return { screen: "server", serverRef };
-  }
-  const { postListQuery } = originRoute;
-  return {
-    screen: "channel",
-    serverRef,
-    channelId,
-    ...(postListQuery !== undefined && { postListQuery }),
-  };
+  return (
+    threadOriginRoute(serverRef, channelId, state) ?? {
+      screen: "server",
+      serverRef,
+    }
+  );
 }
 
 export function writeAppRoute(route: AppRoute, mode: "push" | "replace"): void {

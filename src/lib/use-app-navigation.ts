@@ -21,6 +21,7 @@ import {
   isSamePage,
   isServerRoute,
   parseAppRoute,
+  previousRouteOf,
   writeAppRoute,
 } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
@@ -182,6 +183,22 @@ export function useAppNavigation() {
         return;
       }
       navigate(fallbackRoute, "replace");
+    },
+    [navigate]
+  );
+
+  // Leaves a page that is gone for `nextRoute`, going back if that is the page
+  // before it, which would otherwise be there twice
+  const leaveFor = useCallback(
+    (nextRoute: AppRoute) => {
+      const previousRoute = previousRouteOf(window.history.state);
+      if (previousRoute !== null && isSamePage(previousRoute, nextRoute)) {
+        leaveWithoutAsking(() => {
+          window.history.back();
+        });
+        return;
+      }
+      navigate(nextRoute, "replace");
     },
     [navigate]
   );
@@ -369,6 +386,7 @@ export function useAppNavigation() {
     navigate,
     getCurrentRoute,
     backOrReplace,
+    leaveFor,
     reconcileServers,
   };
 }

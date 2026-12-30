@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { serverRefOf } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getState } from "@/lib/atom-registry";
+import { threadOriginRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import { threadRoute } from "@/lib/conversation";
 import {
@@ -14,7 +16,9 @@ import {
   loadPostPage,
   postListOf,
   postListsAtom,
+  setPostQuery,
 } from "@/lib/post-list-store";
+import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import { readPositionsAtom } from "@/lib/read-positions-store";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
@@ -24,8 +28,8 @@ import { useIsMounted } from "@/lib/use-is-mounted";
 import { usePostList } from "@/lib/use-post-list";
 
 /**
- * Moves to the posts before and after one, as its forum's list sorts and
- * filters them, loading more of the list to find the next one.
+ * Moves to the posts before and after one, as the forum's list it was opened
+ * from sorts and filters them, loading more of the list to find the next one.
  */
 export function PostNavigation({
   channel,
@@ -36,6 +40,14 @@ export function PostNavigation({
   thread: ServerThread;
   onOpenRoute: (route: AppRoute) => void;
 }) {
+  useLayoutEffect(() => {
+    const origin = threadOriginRoute(
+      serverRefOf(channel),
+      channel.id,
+      window.history.state
+    );
+    setPostQuery(channel, origin?.postListQuery ?? DEFAULT_POST_LIST_QUERY);
+  }, [channel]);
   const list = usePostList(channel, false);
   const threads = useAtomValue(threadsAtom);
   const readPositions = useAtomValue(readPositionsAtom);
