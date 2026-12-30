@@ -47,7 +47,8 @@ const STYLES = {
   listNumber: "pr-1 tabular-nums",
   // As large as the browser's own
   listBullet: "pr-1.5 text-xl leading-6",
-  codeBlock: "my-1.5 rounded-xl border border-border/70 bg-background/60",
+  codeBlock:
+    "group/code my-1.5 rounded-xl border border-border/70 bg-background/60",
   // The button is beside the code instead
   codeBlockWithoutHeader: "flex flex-row-reverse items-start",
   // The language isn't text, so selecting or copying the code leaves it out
