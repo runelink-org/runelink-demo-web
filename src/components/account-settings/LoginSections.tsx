@@ -12,12 +12,15 @@ import { CreateApiTokenDialog } from "@/components/account-settings/CreateApiTok
 import { CreateLinkedAccountDialog } from "@/components/account-settings/CreateLinkedAccountDialog";
 import { CreatedApiTokenDialog } from "@/components/account-settings/CreatedApiTokenDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { UserActionsMenu } from "@/components/members/UserActionsMenu";
 import { UserAvatar } from "@/components/members/UserAvatar";
 import { UserLabel } from "@/components/members/UserLabel";
 import { TextInputDialog } from "@/components/TextInputDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { appDomain } from "@/lib/app-authorization";
+import { accountStorageKey } from "@/lib/account-storage";
+import { authAtom, selectAccount } from "@/lib/auth-store";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
 import type { HourCycle } from "@/lib/hour-cycle";
@@ -35,9 +38,11 @@ import { userRefKey } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import { runOrToast } from "@/lib/toast-failure";
 import { confirmLeaving } from "@/lib/use-app-navigation";
+import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
 import { useReturnCount } from "@/lib/use-return-count";
+import { fetchUserByRef } from "@/lib/users-store";
 
 type LoginDialog =
   | { kind: "create-password" }
@@ -47,7 +52,7 @@ type LoginDialog =
   | { kind: "log-out" };
 
 /** How the active account can log in, and the accounts it manages. */
-export function LoginSections() {
+export function LoginSections({ account }: { account: UserRef }) {
   const isMounted = useIsMounted();
   const error = useLoadWhileConnected(loadLogins, useReturnCount());
   const loaded = useAtomValue(loginsAtom, (state) => state.loaded);
@@ -88,14 +93,17 @@ export function LoginSections() {
 
   const { logins, sessions, linkedAccounts } = loaded;
   const password = logins.find((login) => login.kind === "password");
-  const manager = logins.find((login) => login.kind === "manager");
+  // They are always on the same host
+  const managers = logins.flatMap(({ manager_name }) =>
+    manager_name === null ? [] : [{ name: manager_name, host: account.host }]
+  );
   const apiTokens = logins.filter((login) => login.kind === "api_token");
   const apps = logins.filter((login) => login.kind === "app");
 
   function sessionDetail(session: LoginSession): string {
     const method =
       session.login_kind === "manager"
-        ? `Linked account (${manager?.manager_name ?? "unknown"})`
+        ? `Linked account (${managers[0]?.name ?? "unknown"})`
         : "Password";
     return session.current
       ? method
@@ -125,7 +133,7 @@ export function LoginSections() {
             detail={loginDetail(password, hourCycle)}
           >
             {/* The manager can still log in without it */}
-            {manager === undefined ? null : (
+            {managers.length === 0 ? null : (
               <OutlineButton
                 onClick={() => {
                   setDialog({ kind: "delete-login", login: password });
@@ -137,6 +145,14 @@ export function LoginSections() {
           </SettingsRow>
         )}
       </SettingsList>
+
+      {managers.length === 0 ? null : (
+        <SettingsList title="Managed By" empty={null}>
+          {managers.map((manager) => (
+            <ManagerRow key={manager.name} manager={manager} />
+          ))}
+        </SettingsList>
+      )}
 
       <SettingsList
         title="Linked Accounts"
@@ -152,12 +168,7 @@ export function LoginSections() {
         empty={linkedAccounts.length === 0 ? "No linked accounts." : null}
       >
         {linkedAccounts.map((user) => (
-          <li
-            key={userRefKey(user)}
-            className="flex items-center gap-3 px-4 py-3"
-          >
-            <UserAvatar userRef={user} />
-            <UserLabel userRef={user} />
+          <AccountRow key={userRefKey(user)} userRef={user}>
             <OutlineButton
               disabled={isLoggingIn}
               onClick={() => {
@@ -166,7 +177,7 @@ export function LoginSections() {
             >
               Log in
             </OutlineButton>
-          </li>
+          </AccountRow>
         ))}
       </SettingsList>
 
@@ -310,6 +321,33 @@ export function LoginSections() {
   );
 }
 
+/**
+ * An account that manages the active one, with a button to go back to it if it
+ * is logged in here. If its session is over, the app then asks for its password.
+ */
+function ManagerRow({ manager }: { manager: UserRef }) {
+  useLoadWhileConnected(() => Effect.asVoid(fetchUserByRef(manager)));
+  const isLoggedIn = useAtomValue(
+    authAtom,
+    ({ authCache }) => accountStorageKey(manager) in authCache.accounts
+  );
+  return (
+    <AccountRow userRef={manager}>
+      {isLoggedIn ? (
+        <OutlineButton
+          onClick={() => {
+            confirmLeaving(() => {
+              selectAccount(manager);
+            });
+          }}
+        >
+          Log in
+        </OutlineButton>
+      ) : null}
+    </AccountRow>
+  );
+}
+
 function loginDetail(login: Login, hourCycle: HourCycle): string {
   const lastUsed =
     login.last_used_at === null
@@ -403,6 +441,33 @@ function SettingsList({
         )}
       </ul>
     </section>
+  );
+}
+
+function AccountRow({
+  userRef,
+  children,
+}: {
+  userRef: UserRef;
+  // The row's button, if any
+  children: ReactNode;
+}) {
+  const contextMenu = useContextActionsMenu();
+  return (
+    <li
+      {...contextMenu.targetProps}
+      className="flex items-center gap-3 px-4 py-3"
+    >
+      <UserAvatar userRef={userRef} />
+      <UserLabel userRef={userRef} />
+      {children}
+      <UserActionsMenu
+        contextMenu={contextMenu}
+        contextOnly
+        userRef={userRef}
+        canMessage
+      />
+    </li>
   );
 }
 
