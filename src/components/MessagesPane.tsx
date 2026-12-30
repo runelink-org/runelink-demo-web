@@ -1772,10 +1772,13 @@ export function MessagesPane({
       const { thread, channel } = openConversation;
       const parentRoute = getContentRoute(serverRefOf(channel), channel.id);
       const isPost = channel.kind === "forum";
+      const ParentIcon = isPost ? MessagesSquare : Hash;
+      // In place of the parent, which is hidden on mobile
+      const MobileIcon = isPost ? MessagesSquare : MessageSquareText;
       return {
         parent: (
           <>
-            {isPost ? <MessagesSquare className={HEADER_ICON} /> : null}
+            <ParentIcon className={cn(HEADER_ICON, "hidden sm:block")} />
             <NavigationLink
               href={getAppRoutePath(parentRoute)}
               onNavigate={() => {
@@ -1783,7 +1786,7 @@ export function MessagesPane({
               }}
               className="hidden max-w-40 shrink-0 truncate rounded-sm text-xl font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:block"
             >
-              {isPost ? channel.title : `#${channel.title}`}
+              {channel.title}
             </NavigationLink>
             <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
           </>
@@ -1797,8 +1800,7 @@ export function MessagesPane({
             onOpenRoute={onOpenRoute}
           />
         ) : null,
-        // Posts have their forum's icon instead, before its title
-        icon: isPost ? null : <MessageSquareText className={HEADER_ICON} />,
+        icon: <MobileIcon className={cn(HEADER_ICON, "sm:hidden")} />,
         title: threadTitle(thread),
         onTitleClick: canManageThread
           ? () => {
