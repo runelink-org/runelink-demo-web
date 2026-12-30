@@ -109,6 +109,7 @@ function isLoadedServer(serverRef: ServerRef): boolean {
  * reply, so that the update, which may come later, has nothing left to do.
  */
 export function removeServerState(serverRef: ServerRef): void {
+  noteMembershipChanged();
   const serverKey = resourceKey(serverRef);
   // A channel in both stores is listed twice
   const deletedChannels = [
@@ -430,9 +431,8 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
       break;
     }
     case "server_deleted": {
-      if (isLoadedServer(update.data.server_ref)) {
-        removeServerState(update.data.server_ref);
-      }
+      // Even if it isn't loaded, since the account's memberships list it
+      removeServerState(update.data.server_ref);
       break;
     }
     case "servers_moved": {
