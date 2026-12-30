@@ -5,17 +5,14 @@ import * as Effect from "effect/Effect";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { getState } from "@/lib/atom-registry";
 import { threadOriginRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import { threadRoute } from "@/lib/conversation";
 import {
   adjacentPosts,
+  findNextPost,
   isUnreadKnown,
   keepPostOrder,
-  loadPostPage,
-  postListOf,
-  postListsAtom,
 } from "@/lib/post-list-store";
 import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import { readPositionsAtom } from "@/lib/read-positions-store";
@@ -65,33 +62,6 @@ export function PostNavigation({
   );
   const canFindNext = next !== undefined || list.next !== null;
 
-  // Loads pages until one has the next post or the list ends
-  const findNext = Effect.gen(function* () {
-    for (;;) {
-      const current = postListOf(getState(postListsAtom), channel);
-      const found = adjacentPosts(
-        getState(threadsAtom),
-        getState(readPositionsAtom),
-        getState(usersAtom).userByRefKey,
-        channel,
-        current,
-        thread
-      ).next;
-      if (
-        found !== undefined ||
-        current.next === null ||
-        current.error !== null
-      ) {
-        return found;
-      }
-      yield* loadPostPage(channel, "next");
-      // Another load was running, so wait for it
-      if (postListOf(getState(postListsAtom), channel).isLoading) {
-        yield* Effect.sleep("100 millis");
-      }
-    }
-  });
-
   return (
     <div className="flex items-center">
       <Button
@@ -121,7 +91,7 @@ export function PostNavigation({
           }
           setIsFinding(true);
           void runPromise(
-            findNext.pipe(
+            findNextPost(channel, thread).pipe(
               Effect.tap((found) =>
                 Effect.sync(() => {
                   // Not once the reader moved on meanwhile

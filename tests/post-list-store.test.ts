@@ -444,3 +444,47 @@ it.effect("closing a post reaches a list loaded before its server", () =>
     );
   }).pipe(Effect.provideService(sessionTag, session))
 );
+
+it.effect("finding the next post loads its page again after a failure", () =>
+  Effect.gen(function* () {
+    requests.length = 0;
+    registry.set(postList.postListsAtom, {});
+    registry.set(threadState.threadsAtom, threadState.initialThreadsState);
+    const loading = yield* Effect.forkScoped(
+      postList.loadPostList(channel, false),
+      { startImmediately: true }
+    );
+    requests[0].resolve({
+      type: "threads_get_by_channel",
+      data: {
+        threads: [posts[4], posts[3]],
+        next: {
+          after_time: time(4),
+          after_id: posts[3].id,
+          after_unread: false,
+        },
+      },
+    });
+    yield* Fiber.join(loading);
+
+    const find = () =>
+      Effect.forkScoped(postList.findNextPost(channel, posts[3]), {
+        startImmediately: true,
+      });
+    const failed = yield* find();
+    assert.equal(requests.length, 2);
+    requests[1].reject(new SessionChangedError());
+    const notFound = yield* Fiber.join(failed);
+    assert.equal(notFound, undefined);
+    assert.equal(requests.length, 2);
+
+    const retried = yield* find();
+    assert.equal(requests.length, 3);
+    requests[2].resolve({
+      type: "threads_get_by_channel",
+      data: { threads: [posts[2]], next: null },
+    });
+    const found = yield* Fiber.join(retried);
+    assert.equal(found?.title, "Post 3");
+  }).pipe(Effect.provideService(sessionTag, session))
+);
