@@ -17,8 +17,8 @@ import {
 import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import { readPositionsAtom } from "@/lib/read-positions-store";
 import type { ForumServerChannel } from "@/lib/runelink-store-utils";
-import { runPromise } from "@/lib/runtime";
 import { threadsAtom } from "@/lib/thread-state";
+import { runOrToast } from "@/lib/toast-failure";
 import { usersAtom } from "@/lib/users-store";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { usePostList } from "@/lib/use-post-list";
@@ -90,7 +90,8 @@ export function PostNavigation({
             return;
           }
           setIsFinding(true);
-          void runPromise(
+          runOrToast(
+            "Couldn't load the next post",
             findNextPost(channel, thread).pipe(
               Effect.tap((found) =>
                 Effect.sync(() => {

@@ -11,6 +11,7 @@ import type {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
+import * as Result from "effect/Result";
 import { sameUserRef } from "@/lib/account-storage";
 import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
@@ -416,7 +417,8 @@ export const refreshPostList = Effect.fn("PostList.refresh")(function* (
 /**
  * Loads the first page of a channel's list, as on opening it, or the page
  * after those loaded. This checks the stored posts it was expected to list,
- * which may have been closed or deleted meanwhile.
+ * which may have been closed or deleted meanwhile. The list shows a failure,
+ * which this also returns.
  */
 export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
   channel: ChannelOfList,
@@ -424,7 +426,7 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
 ) {
   const key = listKey(channel);
   const list = postListOf(getState(postListsAtom), channel);
-  if (page === "next" && (list.next === null || list.isLoading)) return;
+  if (page === "next" && (list.next === null || list.isLoading)) return null;
   if (page === "first") startLoad(key);
   const token = loadTokenByKey.get(key);
   const isCurrent = () => loadTokenByKey.get(key) === token;
@@ -440,22 +442,18 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
     query,
     page === "next" ? list.next : null,
     POST_PAGE_LIMIT
-  ).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        if (isCurrent()) {
-          updateList(channel, (current) => ({
-            ...current,
-            isLoading: false,
-            error: requestFailureMessage(error),
-          }));
-        }
-        return null;
-      })
-    )
-  );
-  if (reply === null || !isCurrent()) return;
-  const { threads, next } = reply.data;
+  ).pipe(Effect.result);
+  if (!isCurrent()) return null;
+  if (Result.isFailure(reply)) {
+    const { failure } = reply;
+    updateList(channel, (current) => ({
+      ...current,
+      isLoading: false,
+      error: requestFailureMessage(failure),
+    }));
+    return failure;
+  }
+  const { threads, next } = reply.success.data;
   // Stored posts in the new page's range that it didn't return, as ones
   // changed while disconnected, before storing it changes them
   const readPositions = getState(readPositionsAtom);
@@ -488,18 +486,17 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
     isLoading: false,
   }));
   yield* checkMissingThreads(expected);
+  return null;
 });
 
 /**
- * Finds the post after one in a forum's list, loading pages until one has it,
- * the list ends or a page fails to load. A page that failed before loads
- * again.
+ * Finds the post after one in a forum's list, loading pages until one has it
+ * or the list ends. A page that failed to load before loads again.
  */
 export const findNextPost = Effect.fn("PostList.findNext")(function* (
   channel: ChannelOfList,
   thread: ServerThread
 ) {
-  let hasFailed = false;
   for (;;) {
     const list = postListOf(getState(postListsAtom), channel);
     const { next } = adjacentPosts(
@@ -510,14 +507,13 @@ export const findNextPost = Effect.fn("PostList.findNext")(function* (
       list,
       thread
     );
-    if (next !== undefined || list.next === null || hasFailed) {
-      return next;
-    }
-    yield* loadPostPage(channel, "next");
-    const loaded = postListOf(getState(postListsAtom), channel);
-    hasFailed = loaded.error !== null;
+    if (next !== undefined || list.next === null) return next;
+    const failure = yield* loadPostPage(channel, "next");
+    if (failure !== null) return yield* failure;
     // Another load was running, so wait for it
-    if (loaded.isLoading) yield* Effect.sleep("100 millis");
+    if (postListOf(getState(postListsAtom), channel).isLoading) {
+      yield* Effect.sleep("100 millis");
+    }
   }
 });
 
