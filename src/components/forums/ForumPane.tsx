@@ -15,6 +15,7 @@ import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { NavigationLink } from "@/components/NavigationLink";
 import { PostCard } from "@/components/forums/PostCard";
 import { PostListControls } from "@/components/forums/PostListControls";
+import { MembersButton } from "@/components/members/MembersPane";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -291,6 +292,7 @@ export function ForumPane({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
+            <MembersButton />
           </div>
         </div>
       </header>

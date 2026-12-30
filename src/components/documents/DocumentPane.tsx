@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { LatestDocument } from "@/components/documents/LatestDocument";
+import { MembersButton } from "@/components/members/MembersPane";
 import { MessageText } from "@/components/messages/MessageText";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { Button } from "@/components/ui/button";
@@ -318,6 +319,7 @@ export function DocumentPane({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {renderActions()}
+            <MembersButton />
           </div>
         </div>
       </header>

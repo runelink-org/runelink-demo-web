@@ -41,6 +41,7 @@ import { DmSidebarPanel } from "@/components/dms/DmSidebarPanel";
 import { useDmMembers } from "@/components/dms/use-dm-members";
 import { JoinServerPage } from "@/components/JoinServerPage";
 import { MembersPage } from "@/components/members/MembersPage";
+import { MembersPaneLayout } from "@/components/members/MembersPane";
 import { ServerMemberList } from "@/components/members/ServerMemberList";
 import { MessagesPane } from "@/components/MessagesPane";
 import { ServerSettingsPage } from "@/components/server-settings/ServerSettingsPage";
@@ -1062,6 +1063,11 @@ export function App() {
       return;
     }
 
+    if (isMembersPageOpen) {
+      document.title = `Members | ${selectedServer.server.title}`;
+      return;
+    }
+
     if (selectedDocument) {
       document.title = `${selectedDocument.title} | ${selectedServer.server.title}`;
       return;
@@ -1069,11 +1075,6 @@ export function App() {
 
     if (!selectedChannel) {
       document.title = selectedServer.server.title;
-      return;
-    }
-
-    if (isMembersPageOpen) {
-      document.title = `Members | ${selectedServer.server.title}`;
       return;
     }
 
@@ -1707,6 +1708,50 @@ export function App() {
         />
       );
     }
+    if (isDmSettingsOpen && conversation?.kind === "dm") {
+      return (
+        <DmSettingsPage
+          key={`${activeAccountKey}:${resourceKey(conversation.dmChannel)}`}
+          dmChannel={conversation.dmChannel}
+          name={conversation.name}
+          {...openDmMembers}
+          canModerateMembers={isOpenDmAdmin}
+          onDone={handleBackToContent}
+        />
+      );
+    }
+    return (
+      <MembersPaneLayout
+        members={isWideLayout && hasMembers ? renderMemberList() : null}
+        onOpenMembers={
+          // Leaving a new post would discard it
+          isConversationOpen && hasMembers && route.screen !== "new-post"
+            ? handleOpenMembers
+            : undefined
+        }
+      >
+        {renderContent()}
+      </MembersPaneLayout>
+    );
+  }
+
+  // What is open in a server or the DMs, other than settings
+  function renderContent() {
+    if (isMembersPageOpen) {
+      return (
+        <MembersPage
+          // Only explicit titles, not names derived from the members
+          subtitle={
+            conversation?.kind === "dm"
+              ? (dmGroupTitle(conversation.dmChannel) ?? undefined)
+              : selectedServer?.server.title
+          }
+          onBack={handleBackToContent}
+        >
+          {renderMemberList()}
+        </MembersPage>
+      );
+    }
     if (selectedForum && forumScreen === "new-post") {
       const channel = selectedForum;
       return (
@@ -1772,33 +1817,6 @@ export function App() {
         />
       );
     }
-    if (isDmSettingsOpen && conversation?.kind === "dm") {
-      return (
-        <DmSettingsPage
-          key={`${activeAccountKey}:${resourceKey(conversation.dmChannel)}`}
-          dmChannel={conversation.dmChannel}
-          name={conversation.name}
-          {...openDmMembers}
-          canModerateMembers={isOpenDmAdmin}
-          onDone={handleBackToContent}
-        />
-      );
-    }
-    if (isMembersPageOpen) {
-      return (
-        <MembersPage
-          // Only explicit titles, not names derived from the members
-          subtitle={
-            conversation?.kind === "dm"
-              ? (dmGroupTitle(conversation.dmChannel) ?? undefined)
-              : selectedServer?.server.title
-          }
-          onBack={handleBackToContent}
-        >
-          {renderMemberList()}
-        </MembersPage>
-      );
-    }
     return (
       <MessagesPane
         conversation={conversation}
@@ -1817,8 +1835,6 @@ export function App() {
         onOpenRoute={handleOpenRoute}
         onDeleteChannel={handleDeleteChannel}
         onEditChannel={handleOpenChannelSettings}
-        membersPane={isWideLayout && hasMembers ? renderMemberList() : null}
-        onOpenMembers={hasMembers ? handleOpenMembers : undefined}
       />
     );
   }
