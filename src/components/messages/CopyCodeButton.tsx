@@ -8,7 +8,8 @@ const COPIED_MS = 1500;
 // times as long to render as a plain one with its icon in CSS
 const STYLE = cn(
   buttonVariants({ variant: "ghost", size: "icon-xs" }),
-  "text-muted-foreground before:size-3 before:bg-current before:forced-color-adjust-none forced-colors:before:bg-[ButtonText]"
+  // Centered on the first line of the code
+  "m-1.5 text-muted-foreground before:size-3 before:bg-current before:forced-color-adjust-none forced-colors:before:bg-[ButtonText]"
 );
 // Touch screens can't hover to show it
 const COPY_STYLE = cn(
