@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +19,7 @@ import {
 } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { setPostQuery } from "@/lib/post-list-store";
-import type { PostListQuery } from "@/lib/post-list-store";
-import type { ForumServerChannel } from "@/lib/runelink-store-utils";
+import type { PostListQuery } from "@/lib/post-list-query";
 import { cn } from "@/lib/utils";
 
 // How long typing in a text filter waits before filtering
@@ -155,17 +153,25 @@ function SortMenu({
 
 /** How a forum's list is sorted and filtered, to change it. */
 export function PostListControls({
-  channel,
   query,
+  onChange,
 }: {
-  channel: ForumServerChannel;
   query: PostListQuery;
+  onChange: (query: PostListQuery) => void;
 }) {
   const authorId = useId();
   const exactId = useId();
   // Kept here, as closing the popover removes the author's input
   const [titleInput, setTitleInput] = useState(query.title);
   const [authorInput, setAuthorInput] = useState(query.creator);
+  // Of the inputs. Another query than one chosen here, as on going back,
+  // replaces their text.
+  const [inputQuery, setInputQuery] = useState(query);
+  if (query !== inputQuery) {
+    setInputQuery(query);
+    setTitleInput(query.title);
+    setAuthorInput(query.creator);
+  }
   const title = titleInput.trim();
   const creator = authorInput.trim();
   const filterCount =
@@ -173,19 +179,24 @@ export function PostListControls({
 
   function update(patch: Partial<PostListQuery>) {
     // Along with text still being typed
-    setPostQuery(channel, { ...query, title, creator, ...patch });
+    const next = { ...query, title, creator, ...patch };
+    setInputQuery(next);
+    onChange(next);
   }
 
   // Filters once the user stops typing
+  const filterByText = useEffectEvent(() => {
+    update({});
+  });
   useEffect(() => {
     if (title === query.title && creator === query.creator) return undefined;
     const timeout = window.setTimeout(() => {
-      setPostQuery(channel, { ...query, title, creator });
+      filterByText();
     }, TEXT_FILTER_DELAY_MS);
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [channel, title, creator, query]);
+  }, [title, creator, query]);
 
   return (
     // Laid out by its own width, which the sidebars take from

@@ -18,6 +18,7 @@ import {
   getAppRoutePath,
   getContentRoute,
   historyIndex,
+  isSamePage,
   isServerRoute,
   parseAppRoute,
   writeAppRoute,
@@ -153,12 +154,9 @@ export function useAppNavigation() {
 
   const navigate = useCallback(
     (nextRoute: AppRoute, mode: "push" | "replace") => {
-      const nextPath = getAppRoutePath(nextRoute);
-      const nextMode =
-        mode === "push" &&
-        nextPath === window.location.pathname + window.location.search
-          ? "replace"
-          : mode;
+      const nextMode = isSamePage(nextRoute, routeRef.current)
+        ? "replace"
+        : mode;
       const go = () => {
         writeAppRoute(nextRoute, nextMode);
         routeRef.current = nextRoute;
