@@ -15,6 +15,7 @@ import {
 } from "@effect/vitest";
 import {
   RunelinkBadRequestError,
+  RunelinkDuplicateMessageError,
   RunelinkProtocolError,
   resourceKey,
   textChannelRefOf,
@@ -1394,4 +1395,92 @@ it.effect("messages missed while disconnected load on fetching again", () =>
     assert.equal(window.after, fourth.id);
     assert.notEqual(window.newerError, null);
   }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect.each(["loads", "was deleted", "fails to load"])(
+  "a message that a retry finds already sent, which %s, counts as sent once loaded",
+  (outcome) =>
+    Effect.gen(function* () {
+      requests.length = 0;
+      const sent = outcome === "was deleted" ? tombstone(message) : message;
+      const retry = yield* Effect.forkScoped(
+        messages.createMessage(channelRef, {
+          author: fixtures.userRef({ name: "alice", host: peer }),
+          body: message.body,
+        }),
+        { startImmediately: true }
+      );
+      const messageRef = { host: peer, id: message.id };
+      requests[0].reject(
+        new RunelinkDuplicateMessageError({
+          messageRef,
+          hostMessage: "Already sent",
+          details: null,
+        })
+      );
+      yield* Effect.yieldNow;
+      assert.deepEqual(requests[1].request, {
+        type: "messages_get_by_id",
+        data: { message_ref: messageRef },
+      });
+      if (outcome === "fails to load") {
+        const error = new NotConnectedError();
+        requests[1].reject(error);
+        const failure = yield* retry.pipe(Fiber.join, Effect.flip);
+        assert.equal(failure, error);
+        return;
+      }
+      requests[1].resolve({ type: "messages_get_by_id", data: sent });
+      yield* Fiber.join(retry);
+      assert.deepEqual(getMessageState().messagesByTextChannelKey[channelKey], [
+        sent,
+      ]);
+    }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("only a retry of the same message keeps its idempotency key", () =>
+  Effect.gen(function* () {
+    const composer = yield* Effect.promise(
+      () => import("../src/lib/message-composer-store.ts")
+    );
+    const { nextAttempt } = composer;
+    const type = (draft: string) => {
+      const end = draft.length;
+      composer.updateDraft(channelKey, draft, {
+        start: end,
+        end,
+        direction: "none",
+      });
+    };
+    const lastAttempt = () => composer.getComposer(channelKey).attempt;
+    const replying = { kind: "reply", message } as const;
+    type("hello");
+    const first = nextAttempt(lastAttempt(), "hello", replying);
+    composer.updateComposer(channelKey, (state) => ({
+      ...state,
+      attempt: first,
+    }));
+
+    // Edited and changed back
+    type("hello!");
+    type("hello ");
+    assert.equal(nextAttempt(lastAttempt(), "hello", { ...replying }), first);
+
+    for (const [body, target] of [
+      ["hello!", replying],
+      ["hello", null],
+      ["hello", { ...replying, kind: "thread" }],
+      ["hello", { ...replying, message: pagedMessage(1) }],
+    ] as const) {
+      assert.notEqual(nextAttempt(lastAttempt(), body, target).key, first.key);
+    }
+
+    // Given up, so the same text written later is another message
+    type("");
+    type("hello");
+    assert.notEqual(
+      nextAttempt(lastAttempt(), "hello", replying).key,
+      first.key
+    );
+  })
 );

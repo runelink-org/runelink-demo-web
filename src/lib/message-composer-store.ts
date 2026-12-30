@@ -2,14 +2,17 @@ import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   ActiveMessage,
   Message,
+  MessageId,
   MessageIdempotencyKey,
   MessageRef,
   ResourceKey,
   TextChannelId,
 } from "@runelink/sdk";
 import * as Rec from "effect/Record";
+import { sameTextareaSelection } from "@/lib/textarea-selection";
 import type { TextareaSelection } from "@/lib/textarea-selection";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
+import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { compareResourceVersions } from "@/lib/resource-version";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
@@ -22,16 +25,19 @@ type MessageEditState = {
   error: string | null;
 };
 
-// The message the draft replies to or starts a thread from. Starting one
-// keeps the key of its last attempt, so that a retry of the same body finds a
-// thread already created.
-export type ComposerTarget =
-  | { kind: "reply"; message: Message }
-  | {
-      kind: "thread";
-      message: Message;
-      attempt: { key: MessageIdempotencyKey; body: string } | null;
-    };
+// The message the draft replies to or starts a thread from
+export type ComposerTarget = {
+  kind: "reply" | "thread";
+  message: Message;
+};
+
+// The last message or thread that a draft was sent as
+type SendAttempt = {
+  key: MessageIdempotencyKey;
+  body: string;
+  targetKind: ComposerTarget["kind"] | null;
+  targetId: MessageId | null;
+};
 
 export type ChannelComposerState = {
   focusedInput: "draft" | "edit";
@@ -39,6 +45,9 @@ export type ChannelComposerState = {
   selection: TextareaSelection | null;
   // Kept current by updates, since the window may move away from it
   target: ComposerTarget | null;
+  // Kept if sending fails, until the draft is emptied, since the host may have
+  // stored the message all the same
+  attempt: SendAttempt | null;
   editing: MessageEditState | null;
   sending: object | null;
   sendError: string | null;
@@ -49,6 +58,7 @@ export const EMPTY_COMPOSER: ChannelComposerState = {
   draft: "",
   selection: null,
   target: null,
+  attempt: null,
   editing: null,
   sending: null,
   sendError: null,
@@ -75,6 +85,42 @@ export function updateComposer(
     if (next === current) return byChannelKey;
     return { ...byChannelKey, [channelKey]: next };
   });
+}
+
+export function updateDraft(
+  channelKey: ResourceKey<TextChannelId>,
+  draft: string,
+  selection: TextareaSelection
+): void {
+  updateComposer(channelKey, (state) =>
+    state.draft === draft && sameTextareaSelection(state.selection, selection)
+      ? state
+      : {
+          ...state,
+          draft,
+          selection,
+          // What is written next is another message, even with the same text
+          attempt: draft.trim() === "" ? null : state.attempt,
+        }
+  );
+}
+
+/**
+ * The attempt to send a body with. A retry of the previous one keeps its key,
+ * so that the host doesn't store the message twice.
+ */
+export function nextAttempt(
+  previous: SendAttempt | null,
+  body: string,
+  target: ComposerTarget | null
+): SendAttempt {
+  const targetKind = target?.kind ?? null;
+  const targetId = target?.message.id ?? null;
+  return previous?.body === body &&
+    previous.targetKind === targetKind &&
+    previous.targetId === targetId
+    ? previous
+    : { key: newIdempotencyKey(), body, targetKind, targetId };
 }
 
 export function updateEdit(
