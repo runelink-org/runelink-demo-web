@@ -16,10 +16,9 @@ import type {
   ServerThread,
   ServerThreadId,
   ServerWithChannels,
-  TextChannelRef,
 } from "@runelink/sdk";
 import { Layers3, LoaderCircle } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -46,8 +45,10 @@ import { confirmLeaving } from "@/lib/use-app-navigation";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { dmChannelsAtom } from "@/lib/dm-channels-store";
 import { tryGetItem, trySetItem } from "@/lib/account-storage";
-import { readPositionsAtom } from "@/lib/read-positions-store";
-import { threadsAtom } from "@/lib/thread-state";
+import {
+  readPositionsAtom,
+  selectUnreadCount,
+} from "@/lib/read-positions-store";
 import { sameResource } from "@/lib/runelink-store-utils";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
@@ -213,46 +214,15 @@ export function Sidebar({
   const pendingNavigationTimeoutRef = useRef<number | null>(null);
 
   const isDmsShown = isDmsSelected && pendingSelection === null;
-  // As one string, so only a change to which are unread renders again
-  const unreadTextChannelKeys = useAtomValue(readPositionsAtom, (state) =>
-    Object.values(state.summaryByTextChannelKey)
-      .filter((summary) => summary.unread_count > 0)
-      .map((summary) => resourceKey(summary.text_channel_ref))
-      .join(" ")
-  );
-  const unreadKeys = useMemo(
-    () => new Set(unreadTextChannelKeys.split(" ")),
-    [unreadTextChannelKeys]
-  );
-  const isUnread = (textChannelRef: TextChannelRef) =>
-    unreadKeys.has(resourceKey(textChannelRef));
-  // The channels that own unread text channels, or whose threads do
-  const unreadChannelKeyList = useAtomValue(readPositionsAtom, (state) =>
-    Object.values(state.summaryByTextChannelKey)
-      .flatMap(({ unread_count, channel_id, text_channel_ref }) =>
-        unread_count > 0 && channel_id !== null
-          ? [resourceKey({ host: text_channel_ref.host, id: channel_id })]
-          : []
-      )
-      .join(" ")
-  );
-  const unreadChannelKeys = useMemo(
-    () => new Set(unreadChannelKeyList.split(" ")),
-    [unreadChannelKeyList]
-  );
   const dmMemberships = useAtomValue(
     dmChannelsAtom,
     (state) => state.memberships
   );
-  // The servers with unread threads. Archived ones aren't shown.
-  const unreadThreadServerKeys = useAtomValue(threadsAtom, (state) =>
-    Object.values(state.threadByKey)
-      .filter(
-        (thread) =>
-          thread.archived_at === null && isUnread(textChannelRefOf(thread))
-      )
-      .map((thread) => resourceKey(serverRefOf(thread)))
-      .join(" ")
+  const hasUnreadDms = useAtomValue(readPositionsAtom, (state) =>
+    (dmMemberships ?? []).some(
+      ({ dm_channel }) =>
+        selectUnreadCount(state, textChannelRefOf(dm_channel)) > 0
+    )
   );
   const effectiveSelectedServerKey =
     pendingSelection?.serverKey ?? selectedServerKey;
@@ -422,17 +392,9 @@ export function Sidebar({
         </div>
       );
     }
-    return servers.map(({ server, channels }, index) => {
+    return servers.map(({ server }, index) => {
       const serverKey = resourceKey(server);
       const isSelected = serverKey === effectiveSelectedServerKey;
-      const hasUnread =
-        channels.some((channel) => {
-          // With the posts the user is in, which it rolls up
-          if (channel.kind === "forum") {
-            return unreadChannelKeys.has(resourceKey(channel));
-          }
-          return channel.kind === "text" && isUnread(textChannelRefOf(channel));
-        }) || unreadThreadServerKeys.split(" ").includes(serverKey);
 
       return (
         <div
@@ -456,7 +418,6 @@ export function Sidebar({
           ) : null}
           <ServerRailButton
             isSelected={isSelected}
-            isUnread={hasUnread}
             server={server}
             href={getAppRoutePath(
               getContentRoute(
@@ -515,9 +476,7 @@ export function Sidebar({
               label="Direct Messages"
               href={dmsHref}
               isSelected={isDmsShown}
-              isUnread={(dmMemberships ?? []).some(({ dm_channel }) =>
-                isUnread(textChannelRefOf(dm_channel))
-              )}
+              isUnread={hasUnreadDms}
               onSelect={onSelectDms}
             >
               <span
