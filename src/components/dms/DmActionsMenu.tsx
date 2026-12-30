@@ -214,7 +214,12 @@ export function DmActionsMenu({
                     // which it also hides from people who were removed
                     RunelinkNotFoundError: () =>
                       Effect.succeed(
-                        `${unknownUserMessage([userRef], [value], activeAccount)} You may also no longer be in this group.`
+                        unknownUserMessage(
+                          [userRef],
+                          [value],
+                          activeAccount,
+                          ", or you're no longer in this group"
+                        )
                       ),
                   })
                 ),

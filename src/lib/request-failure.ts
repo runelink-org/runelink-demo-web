@@ -28,11 +28,9 @@ export function requestFailureMessage(
     case "RunelinkBadRequestError":
     case "RunelinkConflictError":
     case "RunelinkDuplicateMessageError":
-    case "RunelinkPeerUnreachableError": {
-      return error.hostMessage;
-    }
+    case "RunelinkPeerUnreachableError":
     case "RunelinkUnavailableError": {
-      return "The host can't do this right now. Try again.";
+      return error.hostMessage;
     }
     case "RunelinkInternalError": {
       return "The host couldn't complete the request. Try again later.";

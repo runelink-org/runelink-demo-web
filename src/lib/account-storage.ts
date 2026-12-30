@@ -141,15 +141,19 @@ const listFormat = new Intl.ListFormat("en");
 /**
  * Why a DM couldn't start or add the missing users, with a hint for any that
  * were entered without a host and so were looked for on the account's host.
+ * `otherReason` continues the sentence, for errors that could mean either.
  */
 export function unknownUserMessage(
   missing: readonly [UserRef, ...UserRef[]],
   entries: readonly string[],
-  account: UserRef | null
+  account: UserRef | null,
+  otherReason = ""
 ): string {
   const names = listFormat.format(missing.map(accountStorageKey));
   const subject =
-    missing.length > 1 ? `${names} don't exist.` : `${names} doesn't exist.`;
+    missing.length > 1
+      ? `${names} don't exist${otherReason}.`
+      : `${names} doesn't exist${otherReason}.`;
   if (account === null) return subject;
   const enteredWithoutHost = missing.filter((userRef) =>
     entries.some(
