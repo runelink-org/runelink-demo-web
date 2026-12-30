@@ -740,7 +740,11 @@ it.effect(
           data: {
             request_id: refresh.request.request_id,
             event_id: refresh.request.request_id,
-            error: { code: "auth_error", message: "Revoked", details: null },
+            error: {
+              code: "unauthenticated",
+              message: "Revoked",
+              details: null,
+            },
           },
         });
 

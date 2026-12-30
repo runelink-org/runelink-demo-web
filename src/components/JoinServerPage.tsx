@@ -63,7 +63,8 @@ export function JoinServerPage({
           onFailure: (failure) => {
             if (!isMounted()) return;
             setJoinError(
-              failure._tag === "RunelinkAuthError"
+              failure._tag === "RunelinkForbiddenError" ||
+                failure._tag === "RunelinkNotFoundError"
                 ? "You can't join this server. It may take another invite, or you may be banned."
                 : requestFailureMessage(failure)
             );
