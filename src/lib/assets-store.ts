@@ -11,6 +11,7 @@ import type {
   TextChannelRef,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   appAtomRegistry,
@@ -51,6 +52,14 @@ export class FileUploadError extends Schema.TaggedError<FileUploadError>()(
     reason: Schema.String,
   }
 ) {}
+
+// Why a host refused a file, if that is something people can act on
+const decodeUploadRefusal = Schema.decodeUnknownOption(
+  Schema.Struct({
+    code: Schema.Literals(["bad_request", "conflict"]),
+    error: Schema.String,
+  })
+);
 
 interface StoredUrl {
   url: string;
@@ -144,7 +153,10 @@ const uploadFile = Effect.fn("Assets.upload")(function* (
     (error: RequestFailure) =>
       new FileUploadError({
         fileName: file.name,
-        reason: requestFailureMessage(error),
+        reason:
+          error._tag === "RunelinkNotFoundError"
+            ? "The channel or upload doesn't exist, or you don't have access to it."
+            : requestFailureMessage(error),
       })
   );
   const { data: upload } = yield* Effect.acquireRelease(
@@ -180,10 +192,16 @@ const uploadFile = Effect.fn("Assets.upload")(function* (
     catch: () => fail("Check your connection and that the file still exists."),
   });
   if (!response.ok) {
-    return yield* fail(
-      response.status === 400
-        ? "It is damaged, or it changed during the upload."
-        : "The host couldn't store it. Try again later."
+    const unknown = fail("The host couldn't store it. Try again later.");
+    const body: unknown = yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: () => unknown,
+    });
+    return yield* decodeUploadRefusal(body).pipe(
+      Option.match({
+        onNone: () => unknown,
+        onSome: ({ error }) => fail(error),
+      })
     );
   }
   const assetId = upload.asset.id;

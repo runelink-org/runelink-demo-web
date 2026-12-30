@@ -176,6 +176,36 @@ it.effect("uploads are deleted when one of them fails", () =>
   })
 );
 
+it.effect.each([
+  {
+    title: "a refused file says why",
+    response: () =>
+      Response.json(
+        {
+          error: "The host is out of space for files",
+          code: "conflict",
+          details: null,
+        },
+        { status: 409 }
+      ),
+    reason: "The host is out of space for files",
+  },
+  {
+    title: "a file that couldn't be stored has a general reason",
+    response: () => new Response("Bad gateway", { status: 502 }),
+    reason: "The host couldn't store it. Try again later.",
+  },
+])("$title", ({ response, reason }) =>
+  Effect.gen(function* () {
+    receive.mockImplementation(() => Promise.resolve(response()));
+    const sending = yield* sendFiles(() => Effect.die("Sent without a file"));
+    yield* replyToAll;
+    const error = yield* Fiber.join(sending).pipe(Effect.flatten, Effect.flip);
+    assert.ok(typeof error !== "string" && error._tag === "FileUploadError");
+    assert.equal(error.reason, reason);
+  })
+);
+
 it.effect("uploads are deleted when the message can't be sent", () =>
   Effect.gen(function* () {
     yield* sendFiles(() => Effect.fail("refused"));
