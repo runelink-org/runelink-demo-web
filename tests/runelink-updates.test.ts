@@ -558,6 +558,60 @@ it.effect("lists that may predate an update are fetched again", () =>
   })
 );
 
+it.effect("a server deleted before it loads leaves the account's list", () =>
+  Effect.gen(function* () {
+    const listed = [server(a), server(b)].map((joined) => ({
+      server: joined,
+      user_ref: ana,
+      role: "member" as const,
+      joined_at: at,
+      updated_at: at,
+      synced_at: null,
+    }));
+    const anaKey = "ana@a.example";
+    registry.set(servers.serversAtom, {
+      serverByKey: {},
+      serverWithChannelsByKey: {},
+    });
+    registry.set(memberships.membershipsAtom, {
+      ...registry.get(memberships.membershipsAtom),
+      membershipsByUserRefKey: { [anaKey]: listed },
+    });
+    const listedHosts = () =>
+      registry
+        .get(memberships.membershipsAtom)
+        .membershipsByUserRefKey[anaKey]?.map((entry) => entry.server.host);
+
+    // As after reconnecting
+    const requests: PendingRequest[] = [];
+    const load = yield* memberships
+      .fetchMembershipsByUser(ana)
+      .pipe(
+        Effect.provideService(
+          session.RunelinkSession,
+          controlledSession(requests)
+        ),
+        Effect.forkScoped({ startImmediately: true })
+      );
+    updates.handleRunelinkUpdate({
+      type: "server_deleted",
+      data: { server_ref: { host: a, id: serverId } },
+    });
+    assert.deepEqual(listedHosts(), [b]);
+
+    // A list from before the deletion doesn't bring it back
+    requests[0].resolve({ type: "memberships_get_by_user", data: listed });
+    yield* Effect.yieldNow;
+    assert.deepEqual(listedHosts(), [b]);
+    requests[1].resolve({
+      type: "memberships_get_by_user",
+      data: listed.slice(1),
+    });
+    yield* Fiber.join(load);
+    assert.deepEqual(listedHosts(), [b]);
+  })
+);
+
 it("servers follow the order they're moved to, with ones joined later last", () => {
   const membership = {
     role: "member" as const,
