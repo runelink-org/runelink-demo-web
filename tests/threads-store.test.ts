@@ -74,6 +74,8 @@ function message(
 const stored = () =>
   registry.get(threadState.threadsAtom).threadByKey[resourceKey(thread)];
 
+const started = () => registry.get(threadState.threadByStarterKeyAtom);
+
 beforeAll(() =>
   Effect.gen(function* () {
     vi.stubGlobal("window", {
@@ -150,6 +152,22 @@ it("messages keep a thread's count, latest message, and preview", () => {
     true
   );
   assert.equal(stored()?.starter_preview?.body, "Edited starter");
+});
+
+it("threads are looked up by their starters", () => {
+  const starterKey = resourceKey(message(0, parentTextChannelId));
+  threads.applyThreadUpsert(
+    fixtures.thread({
+      ...thread,
+      id: fixtures.uuid(11),
+      starter_message_id: null,
+    })
+  );
+  assert.deepEqual([...started()], [[starterKey, stored()]]);
+  threads.noteThreadMessage(message(2, thread.text_channel_id), false);
+  assert.equal(started().get(starterKey)?.message_count, 2);
+  registry.set(threadState.threadsAtom, threadState.initialThreadsState);
+  assert.equal(started().size, 0);
 });
 
 it("a reply that predates a message keeps the later count", () => {

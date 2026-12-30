@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { serverRefOf } from "@runelink/sdk";
+import { resourceKey, serverRefOf } from "@runelink/sdk";
 import type { Message, ServerThread } from "@runelink/sdk";
 import type { AppRoute } from "@/lib/app-route";
 import { useEffect } from "react";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import { fetchThreadOfStarter } from "@/lib/threads-store";
-import { findThreadOfStarter, threadsAtom } from "@/lib/thread-state";
+import { threadByStarterKeyAtom } from "@/lib/thread-state";
 
 /**
  * The thread a message in a channel started, if it started one, and the route
@@ -17,10 +17,8 @@ export function useStartedThread(
   channel: TextServerChannel | null,
   message: Message
 ): { thread: ServerThread | undefined; route: AppRoute } | null {
-  const thread = useAtomValue(threadsAtom, (state) =>
-    channel === null
-      ? undefined
-      : findThreadOfStarter(state, message.host, message.id)
+  const thread = useAtomValue(threadByStarterKeyAtom, (threadByStarterKey) =>
+    channel === null ? undefined : threadByStarterKey.get(resourceKey(message))
   );
   const threadId = thread?.id ?? message.thread_id;
   const isMissing =
