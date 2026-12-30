@@ -149,9 +149,10 @@ function ChannelSettingsForm({
   const label = channel.kind === "category" ? "Category" : "Channel";
   const submittedTitle = title.trim();
   const submittedDescription = normalizeDescription(description);
-  const dirty =
-    submittedTitle !== baseline.title.trim() ||
+  const titleChanged = submittedTitle !== baseline.title.trim();
+  const descriptionChanged =
     submittedDescription !== normalizeDescription(baseline.description);
+  const dirty = titleChanged || descriptionChanged;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -185,8 +186,12 @@ function ChannelSettingsForm({
         data: {
           channel_ref: { host: channel.host, id: channel.id },
           channel_update: {
-            title: submittedTitle,
-            description: submittedDescription || null,
+            // Only what changed, since an old description may be longer than
+            // hosts now allow
+            ...(titleChanged && { title: submittedTitle }),
+            ...(descriptionChanged && {
+              description: submittedDescription || null,
+            }),
             expected_updated_at: baseline.updated_at,
           },
         },

@@ -53,7 +53,11 @@ beforeEach(() => {
 const lookupCases = [
   [
     "the host's not-found error",
-    () => Response.json({ error: "Resource not found" }, { status: 404 }),
+    () =>
+      Response.json(
+        { error: "This doesn't exist", code: "not_found" },
+        { status: 404 }
+      ),
     true,
   ],
   [

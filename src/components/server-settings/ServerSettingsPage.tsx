@@ -93,12 +93,15 @@ function ServerSettingsContent({
   const mountedRef = useRef(false);
   const submittedTitle = title.trim();
   const submittedDescription = normalizeDescription(description);
+  const titleChanged = submittedTitle !== baseline?.title.trim();
+  const descriptionChanged =
+    submittedDescription !==
+    normalizeDescription(baseline?.description ?? null);
+  const accessChanged =
+    visibility !== baseline?.visibility ||
+    discoverable !== baseline.discoverable;
   const dirty =
-    baseline !== null &&
-    (submittedTitle !== baseline.title.trim() ||
-      submittedDescription !== normalizeDescription(baseline.description) ||
-      visibility !== baseline.visibility ||
-      discoverable !== baseline.discoverable);
+    baseline !== null && (titleChanged || descriptionChanged || accessChanged);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -161,10 +164,14 @@ function ServerSettingsContent({
         data: {
           server_ref: { host: baseline.host, id: baseline.id },
           server_update: {
-            title: submittedTitle,
-            description: submittedDescription || null,
-            visibility,
-            discoverable,
+            // Only what changed, since an old description may be longer than
+            // hosts now allow
+            ...(titleChanged && { title: submittedTitle }),
+            ...(descriptionChanged && {
+              description: submittedDescription || null,
+            }),
+            // Changing the visibility alone would reset the other
+            ...(accessChanged && { visibility, discoverable }),
             expected_updated_at: baseline.updated_at,
           },
         },

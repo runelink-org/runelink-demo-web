@@ -19,11 +19,10 @@ class AccountLookupError extends Schema.TaggedError<AccountLookupError>()(
 ) {}
 
 const LOOKUP_TIMEOUT_MS = 10_000;
-const NOT_FOUND_ERROR = "Resource not found";
 // HTTP requests use the same capability versions as websocket requests.
 const USERS_READ = `users.read@${CLIENT_WS_SUPPORTED_CAPABILITIES["users.read"][0]}`;
 const decodeErrorBody = Schema.decodeUnknownOption(
-  Schema.Struct({ error: Schema.Unknown })
+  Schema.Struct({ code: Schema.Unknown })
 );
 
 // Set by the app, so the stores that use this module never import UI code.
@@ -89,7 +88,7 @@ const isDeletedOnHomeHost = Effect.fn("AccountDeletion.isDeletedOnHomeHost")(
     );
     // Make sure the 404 is the host's "not found" error, not a proxy's.
     const body = decodeErrorBody(data);
-    return Option.isSome(body) && body.value.error === NOT_FOUND_ERROR;
+    return Option.isSome(body) && body.value.code === "not_found";
   }
 );
 

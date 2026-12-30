@@ -210,11 +210,11 @@ export function DmActionsMenu({
                 addDmMember(dialog.group, userRef).pipe(
                   Effect.as(null),
                   Effect.catchTags({
-                    // A missing group fails authorization, so it is the user
-                    // that wasn't found
+                    // The host doesn't say whether it is the user or the group,
+                    // which it also hides from people who were removed
                     RunelinkNotFoundError: () =>
                       Effect.succeed(
-                        unknownUserMessage([userRef], [value], activeAccount)
+                        `${unknownUserMessage([userRef], [value], activeAccount)} You may also no longer be in this group.`
                       ),
                   })
                 ),
