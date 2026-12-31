@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
 import { mergeMessages } from "@/lib/message-cache";
 import { fetchMessage } from "@/lib/message-requests";
+import { shareRecentLoad } from "@/lib/recent-loads";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
 // The starter messages of posts, since a forum's own messages aren't loaded as
@@ -34,8 +35,10 @@ export function storePostStarter(message: Message): void {
 export const fetchPostStarter = Effect.fn("PostStarters.fetch")(function* (
   messageRef: MessageRef
 ) {
-  const message = yield* fetchMessage(messageRef);
-  storePostStarter(message);
+  yield* shareRecentLoad(
+    `post-starter/${resourceKey(messageRef)}`,
+    fetchMessage(messageRef).pipe(Effect.map(storePostStarter))
+  );
 });
 
 bindStoreToActiveAccount(() => {
