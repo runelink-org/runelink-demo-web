@@ -1,5 +1,6 @@
 import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as AuthStoreModule from "../src/lib/auth-store.ts";
+import type * as PostStartersStoreModule from "../src/lib/post-starters-store.ts";
 import type * as ReadPositionsStoreModule from "../src/lib/read-positions-store.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import type * as ServersStoreModule from "../src/lib/servers-store.ts";
@@ -7,16 +8,22 @@ import type * as ThreadStateModule from "../src/lib/thread-state.ts";
 import type * as ThreadsStoreModule from "../src/lib/threads-store.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
-import { resourceKey, textChannelRefOf } from "@runelink/sdk";
+import {
+  RunelinkNotFoundError,
+  resourceKey,
+  textChannelRefOf,
+} from "@runelink/sdk";
 import type { Message, ServerThread } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as fixtures from "./fixtures.ts";
 import { controlledSession } from "./session-fixture.ts";
 import type { PendingRequest } from "./session-fixture.ts";
 
 let registry: typeof AtomRegistryModule.appAtomRegistry;
 let authStore: typeof AuthStoreModule;
+let postStarters: typeof PostStartersStoreModule;
 let readPositions: typeof ReadPositionsStoreModule;
 let servers: typeof ServersStoreModule;
 let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
@@ -84,6 +91,9 @@ beforeAll(() =>
       () => import("../src/lib/atom-registry.ts")
     ));
     authStore = yield* Effect.promise(() => import("../src/lib/auth-store.ts"));
+    postStarters = yield* Effect.promise(
+      () => import("../src/lib/post-starters-store.ts")
+    );
     readPositions = yield* Effect.promise(
       () => import("../src/lib/read-positions-store.ts")
     );
@@ -445,4 +455,47 @@ it.effect("checks for missing threads stop on switching accounts", () =>
     yield* Fiber.join(checking);
     assert.equal(requests.length, 4);
   })
+);
+
+it.effect("opening a post shares its starter's prefetch", () =>
+  Effect.gen(function* () {
+    const starter = message(0, parentTextChannelId);
+    const fetchStarter = postStarters.fetchPostStarter(starter);
+    const start = Effect.forkScoped(fetchStarter, { startImmediately: true });
+    const reply = {
+      type: "messages_get_by_id",
+      data: { ...starter, asset_urls: [], deferred_asset_urls: [] },
+    } as const;
+
+    // A prefetch that stops, such as when the replies fail to load, leaves the
+    // starter loading for the opened post
+    const prefetch = yield* start;
+    const opened = yield* start;
+    yield* Fiber.interrupt(prefetch);
+    assert.equal(requests.length, 1);
+    requests[0].reject(
+      new RunelinkNotFoundError({ hostMessage: "Not found", details: null })
+    );
+    const failure = yield* Fiber.join(opened).pipe(Effect.flip);
+    assert.equal(failure._tag, "RunelinkNotFoundError");
+
+    // A failed one loads again, and one that just loaded doesn't
+    const retry = yield* start;
+    assert.equal(requests.length, 2);
+    requests[1].resolve(reply);
+    yield* Fiber.join(retry);
+    yield* fetchStarter;
+    assert.equal(requests.length, 2);
+    assert.deepEqual(
+      registry.get(postStarters.postStartersAtom)[resourceKey(starter)],
+      starter
+    );
+
+    // Opening it later refreshes it
+    yield* TestClock.adjust("5 seconds");
+    const refresh = yield* start;
+    assert.equal(requests.length, 3);
+    requests[2].resolve(reply);
+    yield* Fiber.join(refresh);
+  }).pipe(Effect.provideService(sessionTag, session))
 );

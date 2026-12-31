@@ -7,6 +7,7 @@ import { NavigationLink } from "@/components/NavigationLink";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
+import { usePostPrefetch } from "@/lib/channel-prefetch";
 import { threadRoute } from "@/lib/conversation";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
@@ -64,6 +65,7 @@ export function PostCard({
 }) {
   const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
+  const prefetchProps = usePostPrefetch(thread);
   const route = threadRoute(thread);
   const title = threadTitle(thread);
   const starter = thread.starter_preview;
@@ -83,6 +85,7 @@ export function PostCard({
     <>
       <NavigationLink
         {...contextMenu.targetProps}
+        {...prefetchProps}
         data-post-id={thread.id}
         href={getAppRoutePath(route)}
         onNavigate={() => {

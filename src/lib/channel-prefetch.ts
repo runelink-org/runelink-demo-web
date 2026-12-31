@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
-import type { DmChannel, TextChannelRef, UserRef } from "@runelink/sdk";
+import type {
+  DmChannel,
+  ServerThread,
+  TextChannelRef,
+  UserRef,
+} from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import {
   useCallback,
@@ -30,6 +35,7 @@ import {
   postListsAtom,
   setPostQuery,
 } from "@/lib/post-list-store";
+import { fetchPostStarter } from "@/lib/post-starters-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { connectionAtom } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
@@ -52,9 +58,13 @@ function runInBackground(load: RequestEffect<void>): void {
   void runPromise(load.pipe(Effect.ignore));
 }
 
-// Loads what a sidebar row opens ahead of opening it, so that it opens with
-// its content ready. Rows are keyed by what they open.
-function useRowPrefetch(load: (isHovered: boolean) => RequestEffect<void>) {
+// Loads what a row opens ahead of opening it, so that it opens with its content
+// ready. Rows are keyed by what they open.
+function useRowPrefetch(
+  load: (isHovered: boolean) => RequestEffect<void>,
+  // How long the row stays on screen first
+  onScreenDelayMs = 0
+) {
   // Changes with the account too, which can change without disconnecting
   const connectedAccountKey = useAtomValue(connectionAtom, (connection) =>
     connection.status === "connected" && connection.connectedAccount !== null
@@ -86,8 +96,12 @@ function useRowPrefetch(load: (isHovered: boolean) => RequestEffect<void>) {
     runInBackground(load(false));
   });
   useEffect(() => {
-    if (connectedAccountKey !== null && isOnScreen) startOnScreen();
-  }, [connectedAccountKey, isOnScreen]);
+    if (connectedAccountKey === null || !isOnScreen) return undefined;
+    const onScreenTimer = setTimeout(startOnScreen, onScreenDelayMs);
+    return () => {
+      clearTimeout(onScreenTimer);
+    };
+  }, [connectedAccountKey, isOnScreen, onScreenDelayMs]);
 
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Cancel a hover's prefetch for the previous account.
   useEffect(() => cancel, [cancel, connectedAccountKey]);
@@ -150,6 +164,22 @@ export function useMessagePrefetch(dmChannel: DmChannel) {
   return useRowPrefetch((isHovered) =>
     loadMessages(textChannelRefOf(dmChannel), isHovered)
   );
+}
+
+/** Prefetches a post's messages, returning props for its card's link. */
+export function usePostPrefetch(thread: ServerThread) {
+  const { host, starter_message_id: starterId } = thread;
+  return useRowPrefetch((isHovered) => {
+    const load = loadMessages(textChannelRefOf(thread), isHovered);
+    if (!isHovered || starterId === null) return load;
+    const loadStarter = fetchPostStarter({ host, id: starterId });
+    // The replies go on loading if the starter fails to
+    return Effect.all([load, Effect.ignore(loadStarter)], {
+      concurrency: "unbounded",
+      discard: true,
+    });
+    // So that posts scrolled past in a long forum don't load
+  }, PREFETCH_DELAY_MS);
 }
 
 /**
