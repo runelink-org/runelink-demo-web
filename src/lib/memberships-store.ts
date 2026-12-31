@@ -40,6 +40,9 @@ export type MembershipsState = {
   // Whether the host may list the account's memberships in another order, so
   // they need to be fetched again
   areMembershipsStale: boolean;
+  // Whether the list loaded since connecting, with every change until then, so
+  // that it doesn't have servers that were left
+  areMembershipsCurrent: boolean;
   membersByServerKey: Record<ResourceKey<ServerId>, readonly ServerMember[]>;
   // False for those to load again, as after reconnecting
   hasFetchedMembersByServerKey: Record<ResourceKey<ServerId>, boolean>;
@@ -49,6 +52,7 @@ export type MembershipsState = {
 const initialState: MembershipsState = {
   membershipsByUserRefKey: {},
   areMembershipsStale: false,
+  areMembershipsCurrent: false,
   membersByServerKey: {},
   hasFetchedMembersByServerKey: {},
   isLoadingByServerKey: {},
@@ -95,6 +99,7 @@ export const fetchMembershipsByUser = Effect.fn("Memberships.fetchByUser")(
             [userRefKey(userRef)]: data,
           },
           areMembershipsStale: !isCurrent,
+          areMembershipsCurrent: isCurrent,
         }));
       }
     );
@@ -317,9 +322,11 @@ bindStoreToActiveAccount(() => {
   setState(membershipsAtom, initialState);
 });
 
-// Changes to members, such as their server profiles, may have been missed
+// Changes to memberships and members, such as their server profiles, may have
+// been missed
 bindStoreToSocket(() => {
   setState(membershipsAtom, ({ hasFetchedMembersByServerKey }) => ({
+    areMembershipsCurrent: false,
     hasFetchedMembersByServerKey: Rec.map(
       hasFetchedMembersByServerKey,
       () => false

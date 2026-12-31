@@ -6,12 +6,13 @@ import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import type * as AuthStoreModule from "../src/lib/auth-store.ts";
 import type * as MembershipsStoreModule from "../src/lib/memberships-store.ts";
 import type * as ThreadStateModule from "../src/lib/thread-state.ts";
+import type * as MessageSoundModule from "../src/lib/message-sound.ts";
 import type * as PostListStoreModule from "../src/lib/post-list-store.ts";
 import type * as ServersStoreModule from "../src/lib/servers-store.ts";
 import type { PendingRequest } from "./session-fixture.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
-import { resourceKey } from "@runelink/sdk";
+import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { DEFAULT_POST_LIST_QUERY } from "../src/lib/post-list-query.ts";
@@ -20,6 +21,9 @@ import * as fixtures from "./fixtures.ts";
 import { controlledSession } from "./session-fixture.ts";
 
 let prefetch: typeof ChannelPrefetchModule;
+let connection: typeof RunelinkSessionModule.connectionAtom;
+let notConnected: RunelinkSessionModule.NotConnectedError;
+let messageSound: typeof MessageSoundModule;
 let dms: typeof DmChannelsStoreModule;
 let postList: typeof PostListStoreModule;
 let documents: typeof DocumentsStoreModule;
@@ -87,9 +91,11 @@ beforeAll(() =>
     ({ appAtomRegistry: registry } = yield* Effect.promise(
       () => import("../src/lib/atom-registry.ts")
     ));
-    ({ RunelinkSession: sessionTag } = yield* Effect.promise(
+    const session$ = yield* Effect.promise(
       () => import("../src/lib/runelink-session.ts")
-    ));
+    );
+    ({ RunelinkSession: sessionTag, connectionAtom: connection } = session$);
+    notConnected = new session$.NotConnectedError();
     servers = yield* Effect.promise(
       () => import("../src/lib/servers-store.ts")
     );
@@ -99,6 +105,9 @@ beforeAll(() =>
     );
     threadState = yield* Effect.promise(
       () => import("../src/lib/thread-state.ts")
+    );
+    messageSound = yield* Effect.promise(
+      () => import("../src/lib/message-sound.ts")
     );
     dms = yield* Effect.promise(
       () => import("../src/lib/dm-channels-store.ts")
@@ -124,6 +133,7 @@ function setMemberships(
 ) {
   registry.update(memberships.membershipsAtom, (state) => ({
     ...state,
+    areMembershipsCurrent: true,
     membershipsByUserRefKey: { [accountStorageKey(ana)]: list },
   }));
 }
@@ -152,7 +162,10 @@ beforeEach(() => {
   registry.set(servers.serversAtom, {
     serverByKey: { [key]: server },
     serverWithChannelsByKey: {
-      [key]: { server, channels: [channel(2, "text"), document, forum] },
+      [key]: {
+        server,
+        channels: [channel(2, "text"), document, forum, channel(5, "text")],
+      },
     },
   });
 });
@@ -239,6 +252,12 @@ it.effect("opening a document shares the load of a hovered link to it", () =>
       registry.get(documents.documentsAtom)[resourceKey(document)]?.body,
       "Text"
     );
+    // Another channel's removal doesn't load it again
+    documents.removeDocuments([resourceKey(forum)]);
+    yield* documents
+      .openDocument(document, document.updated_at)
+      .pipe(Effect.provideService(sessionTag, session));
+    assert.equal(requests.length, 1);
     // Someone else changed it since
     yield* Effect.forkScoped(
       documents
@@ -309,6 +328,90 @@ it.effect("a link to a forum with other filters leaves its list alone", () =>
     assert.deepEqual(
       requests.map(({ request }) => request.type),
       ["threads_get_by_channel"]
+    );
+  })
+);
+
+it.effect("a link to the open conversation loads nothing", () =>
+  Effect.gen(function* () {
+    messageSound.setOpenTextChannel(resourceKey(textChannelRefOf(thread)));
+    yield* load({
+      screen: "thread",
+      serverRef,
+      channelId: channel(2, "text").id,
+      threadId: thread.id,
+    });
+    messageSound.setOpenTextChannel(null);
+    assert.equal(requests.length, 0);
+  })
+);
+
+it.effect("server links load nothing until the user's servers are listed", () =>
+  Effect.gen(function* () {
+    // Not loading since an earlier test
+    const unloaded = channel(5, "text");
+    const listed = registry.get(memberships.membershipsAtom)
+      .membershipsByUserRefKey[accountStorageKey(ana)];
+    const setStatus = (status: "connected" | "reconnecting") => {
+      registry.update(connection, (state) => ({
+        ...state,
+        status,
+        connectedAccount: ana,
+      }));
+    };
+    const list = memberships
+      .fetchMembershipsByUser(ana)
+      .pipe(
+        Effect.provideService(sessionTag, session),
+        Effect.forkScoped({ startImmediately: true })
+      );
+    const reply = { type: "memberships_get_by_user", data: listed } as const;
+    // Hovers a link to the server, which sends a request or doesn't
+    const expectPrefetch = Effect.fnUntraced(function* (isSent: boolean) {
+      const sent = requests.length;
+      yield* load({
+        screen: "channel",
+        serverRef,
+        channelId: unloaded.id,
+      });
+      assert.equal(requests.length, isSent ? sent + 1 : sent);
+    });
+
+    setStatus("connected");
+    setStatus("reconnecting");
+    setStatus("connected");
+    yield* expectPrefetch(false);
+    const failed = yield* list;
+    requests[0].reject(notConnected);
+    yield* failed.pipe(Fiber.join, Effect.flip);
+    yield* expectPrefetch(false);
+
+    // The memberships change during each try, so the last may be outdated
+    const outdated = yield* list;
+    for (const n of [1, 2, 3]) {
+      memberships.noteMembershipChanged();
+      requests[n].resolve(reply);
+      yield* Effect.yieldNow;
+    }
+    yield* Fiber.join(outdated);
+    yield* expectPrefetch(false);
+
+    const current = yield* list;
+    requests[4].resolve(reply);
+    yield* Fiber.join(current);
+    yield* expectPrefetch(true);
+
+    // Another account's servers aren't listed yet
+    registry.update(authStore.authAtom, (state) => ({
+      ...state,
+      config: {
+        active_account: fixtures.userRef({ name: "ben", host }),
+        accounts: [],
+      },
+    }));
+    assert.equal(
+      registry.get(memberships.membershipsAtom).areMembershipsCurrent,
+      false
     );
   })
 );

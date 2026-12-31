@@ -44,10 +44,14 @@ export function shareRecentLoad(
   );
 }
 
-/** Has everything load anew, as once something loaded is removed. */
-export function forgetRecentLoads(): void {
-  recentLoads.clear();
+/** Has what is under a key load anew, as once it's removed. */
+export function forgetRecentLoads(keyPrefix: string): void {
+  for (const key of recentLoads.keys()) {
+    if (key.startsWith(keyPrefix)) recentLoads.delete(key);
+  }
 }
 
 // Loads after reconnecting are for what was missed meanwhile
-bindStoreToSocket(forgetRecentLoads);
+bindStoreToSocket(() => {
+  recentLoads.clear();
+});

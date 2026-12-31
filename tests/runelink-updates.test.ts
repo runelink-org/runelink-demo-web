@@ -218,6 +218,7 @@ beforeEach(() => {
   registry.set(memberships.membershipsAtom, {
     membershipsByUserRefKey: {},
     areMembershipsStale: false,
+    areMembershipsCurrent: true,
     membersByServerKey: entries(() => [bobMember]),
     hasFetchedMembersByServerKey: entries(() => true),
     isLoadingByServerKey: {},

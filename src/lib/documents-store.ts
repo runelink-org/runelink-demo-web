@@ -81,7 +81,7 @@ export const saveDocument = Effect.fn("Documents.save")(function* (
 export function removeDocuments(
   channelKeys: readonly ResourceKey<ServerChannelId>[]
 ): void {
-  forgetRecentLoads();
+  for (const key of channelKeys) forgetRecentLoads(`document/${key}/`);
   appAtomRegistry.update(documentsAtom, (documents) =>
     omitRecordKeys(documents, channelKeys)
   );
