@@ -112,7 +112,11 @@ const uploadFile = Effect.fn("Assets.upload")(function* (
     catch: () => fail("Check your connection and that the file still exists."),
   });
   if (!response.ok) {
-    return yield* fail("The host couldn't store it. Try again later.");
+    return yield* fail(
+      response.status === 400
+        ? "It is damaged, or it changed during the upload."
+        : "The host couldn't store it. Try again later."
+    );
   }
   const assetId = upload.asset.id;
   yield* request({
