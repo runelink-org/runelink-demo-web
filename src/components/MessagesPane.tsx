@@ -1461,7 +1461,7 @@ export function MessagesPane({
     selectedChannelKey,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as messages load, unload, or arrive.
     selectedMessages,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Reactions add and remove rows below messages.
+    // Reactions add and remove rows below messages
     reactionsVersion,
     // The list mounts after the rest of the pane
     shownMessagesKey,
