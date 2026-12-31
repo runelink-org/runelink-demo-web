@@ -118,6 +118,7 @@ import {
   showFirstUnread,
   readPositionsAtom,
 } from "@/lib/read-positions-store";
+import { reactionsAtom } from "@/lib/reactions-store";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 import { MembersButton } from "@/components/members/MembersPane";
 import { HeaderTitleButton } from "@/components/HeaderTitleButton";
@@ -1025,6 +1026,7 @@ export function MessagesPane({
   // Whether a post opened at its start and has all fit in the view since
   const isKeptAtStartRef = useRef(false);
   const messageContentRef = useRef<HTMLDivElement | null>(null);
+  const reactions = useAtomValue(reactionsAtom);
   const [isFarFromNewest, setIsFarFromNewest] = useState(false);
 
   const canCompose =
@@ -1446,6 +1448,8 @@ export function MessagesPane({
     selectedChannelKey,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as messages load, unload, or arrive.
     selectedMessages,
+    // They add and remove rows below messages
+    reactions,
     // The list mounts after the rest of the pane
     shownMessagesKey,
     textChannelRef,

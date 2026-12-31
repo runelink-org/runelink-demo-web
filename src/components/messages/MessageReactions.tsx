@@ -15,7 +15,7 @@ export function MessageReactions({ message }: { message: ActiveMessage }) {
   return (
     <div className="mt-1 flex flex-wrap gap-1">
       {reactions.counts.map(({ emoji, count }) => {
-        const isOwn = reactions.own[emoji] ?? false;
+        const isOwn = reactions.own[emoji]?.reacted ?? false;
         return (
           <Button
             key={emoji}
