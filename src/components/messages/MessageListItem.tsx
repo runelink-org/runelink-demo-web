@@ -2,10 +2,12 @@ import { resourceKey } from "@runelink/sdk";
 import { InlineMessageEditor } from "./InlineMessageEditor";
 import { cn } from "@/lib/utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+import { mayHaveCheckbox } from "@/lib/markdown";
 import { formatMessagePreview } from "@/lib/message-preview";
 import type { ActiveMessage, MessageId } from "@runelink/sdk";
 import { MessageActionsMenu } from "./MessageActionsMenu";
 import { MessageAttachments } from "./MessageAttachments";
+import { EditableMessageText } from "./EditableMessageText";
 import { MessageText } from "./MessageText";
 import { PlaceUserActionsMenu } from "@/components/profiles/PlaceUserActionsMenu";
 import { useProfileActions } from "@/lib/profile-actions-context";
@@ -18,6 +20,7 @@ import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { useAuthorName } from "@/lib/use-user-name";
+import { updateMessage } from "@/lib/update-message";
 import { useStartedThread } from "@/lib/use-started-thread";
 import { DeletedUserAvatar } from "@/components/members/UserAvatar";
 import { initials } from "@/components/members/member-display";
@@ -39,7 +42,7 @@ type MessageListItemProps = {
   canDeleteMessage: boolean;
   // Where it is being edited, if it is
   editedIn: "row" | "composer" | null;
-  // Not until the message has loaded
+  // Only for the account's own messages, once loaded
   onEdit?: (message: ActiveMessage) => void;
   onCancelEdit: () => void;
   onReply?: (message: ActiveMessage) => void;
@@ -310,7 +313,17 @@ function MessageListItemContent({
                   isCompact ? "" : "mt-1"
                 }`}
               >
-                <MessageText body={message.body} />
+                {/* Only where needed, since most messages have no checkboxes */}
+                {onEdit &&
+                editedIn === null &&
+                mayHaveCheckbox(message.body) ? (
+                  <EditableMessageText
+                    version={message}
+                    onSave={(update) => updateMessage(message, update)}
+                  />
+                ) : (
+                  <MessageText body={message.body} />
+                )}
                 {isEditedShownInline ? (
                   <EditedMarker
                     className={message.body === "" ? undefined : "ml-2"}

@@ -1,4 +1,4 @@
-import { Check, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 import { NavigationLink } from "@/components/NavigationLink";
 import {
   DropdownMenu,
@@ -7,16 +7,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { getAppRoutePath, parseAppLink } from "@/lib/app-route";
 import { copyToClipboard } from "@/lib/clipboard";
-import { inlineText, parseMarkdown } from "@/lib/markdown";
+import { blockText, inlineText, parseMarkdown } from "@/lib/markdown";
 import type {
   Alignment,
   Block,
+  Checkbox,
   Inline,
   ListItem,
   TableCell,
   TableRow,
 } from "@/lib/markdown";
 import { OpenLinkContext } from "@/lib/open-link-context";
+import { ToggleCheckboxContext } from "@/lib/toggle-checkbox-context";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { cn } from "@/lib/utils";
 import { Fragment, createElement, memo, useContext, useState } from "react";
@@ -29,6 +31,10 @@ import { useHighlightedCode } from "./use-highlighted-code";
 // may otherwise break anywhere
 const TABLE_CELL =
   "h-9 max-w-96 px-3 py-1.5 text-left align-top wrap-break-word [&_a]:[word-break:normal]";
+
+// Like the ones in forms. Messages can have many, and an SVG in each is slow.
+const LIST_CHECKBOX =
+  "relative inline-block size-4 rounded-[4px] border align-middle selection:bg-transparent";
 
 // How each kind of Markdown looks. Rows have a muted background on hover, so
 // backgrounds here are see-through to stand out from it too.
@@ -47,11 +53,11 @@ const STYLES = {
   listNumber: "pr-1 tabular-nums",
   // As large as the browser's own
   listBullet: "pr-1.5 text-xl leading-6",
-  // Like the ones in forms
-  listCheckbox:
-    "relative inline-flex size-4 items-center justify-center rounded-[4px] border align-middle selection:bg-transparent",
-  listUnchecked: "border-muted-foreground",
-  listChecked: "border-primary bg-primary",
+  listUnchecked: `${LIST_CHECKBOX} border-muted-foreground`,
+  listChecked: `${LIST_CHECKBOX} border-primary bg-primary before:absolute before:inset-0 before:bg-primary-foreground before:mask-check before:forced-color-adjust-none forced-colors:before:bg-[CanvasText]`,
+  // Easier to press, up to the ones above and below
+  listCheckboxButton:
+    "cursor-pointer after:absolute after:-inset-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
   codeBlock:
     "group/code relative my-1.5 rounded-xl border border-border/70 bg-background/60",
   // Fades wherever the copy button shows, and its end can scroll out from under
@@ -100,15 +106,19 @@ const STYLE_TAGS = {
 export const MessageText = memo(MessageTextContent);
 
 function MessageTextContent({ body }: { body: string }) {
-  // Editing a message hides its spoilers again
+  // Editing a message hides its spoilers again, unless only checkboxes changed
   return (
-    <div key={body} data-md-body className="contents">
+    <div
+      key={body.replaceAll(/\[[Xx]\]/gu, "[ ]")}
+      data-md-body
+      className="contents"
+    >
       {renderBlocks(parseMarkdown(body))}
     </div>
   );
 }
 
-// An edited body mounts again, so its content needs no keys
+// Only checkboxes change without mounting again, so content needs no keys
 function withoutKeys(children: ReactNode[]): ReactNode {
   return createElement(Fragment, null, ...children);
 }
@@ -136,7 +146,18 @@ function renderBlock(block: Block): ReactNode {
       );
     }
     case "code": {
-      return <CodeBlock {...block} />;
+      const { text, language } = block;
+      return (
+        <div
+          className={STYLES.codeBlock}
+          data-md-gap={gap}
+          data-md-before={`\`\`\`${language}\n`}
+          data-md-after={"\n```"}
+        >
+          {/* Its highlighting is of the code it mounted with */}
+          <CodeBlock key={text} text={text} language={language} />
+        </div>
+      );
     }
     case "quote": {
       return (
@@ -178,7 +199,7 @@ function renderBlock(block: Block): ReactNode {
 }
 
 function renderListItem(item: ListItem): ReactNode {
-  const { number, mark, checkbox = "", children } = item;
+  const { number, mark, checkbox, children } = item;
   return (
     <li
       value={number}
@@ -192,7 +213,7 @@ function renderListItem(item: ListItem): ReactNode {
           STYLES.listMarker,
           number === undefined ? STYLES.listBullet : STYLES.listNumber
         )}
-        data-md-text={mark + checkbox}
+        data-md-text={mark + (checkbox?.mark ?? "")}
       >
         {renderListMarker(item)}
       </span>
@@ -201,24 +222,44 @@ function renderListItem(item: ListItem): ReactNode {
   );
 }
 
-function renderListMarker({ number, checkbox }: ListItem): ReactNode {
+function renderListMarker({
+  number,
+  checkbox,
+  children: [content],
+}: ListItem): ReactNode {
   if (number !== undefined) return `${number}.`;
-  if (checkbox === undefined) return "•";
-  const isChecked = !checkbox.startsWith("[ ]");
+  if (!checkbox) return "•";
+  return <ListCheckbox {...checkbox} label={blockText(content)} />;
+}
+
+function ListCheckbox({
+  isChecked,
+  offset,
+  label,
+}: Checkbox & { label: string }) {
+  const toggle = useContext(ToggleCheckboxContext);
+  const toggleProps = toggle && {
+    tabIndex: 0,
+    onClick: () => {
+      toggle(offset);
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== " ") return;
+      // It would scroll
+      event.preventDefault();
+      if (!event.repeat) toggle(offset);
+    },
+  };
   return (
+    // Not an input, since its text is there to be selected
     <span
-      role="img"
-      aria-label={isChecked ? "Checked" : "Unchecked"}
-      className={cn(
-        STYLES.listCheckbox,
-        isChecked ? STYLES.listChecked : STYLES.listUnchecked
-      )}
+      role="checkbox"
+      aria-checked={isChecked}
+      aria-readonly={!toggle}
+      aria-label={label}
+      className={`${isChecked ? STYLES.listChecked : STYLES.listUnchecked} ${toggle ? STYLES.listCheckboxButton : ""}`}
+      {...toggleProps}
     >
-      {/* Before the text, or a triple-click wouldn't select it */}
-      {isChecked ? (
-        <Check className="absolute size-3.5 text-primary-foreground" />
-      ) : null}
-      {/* Only there to be selected */}
       {"\u00A0"}
     </span>
   );
@@ -318,22 +359,17 @@ function renderInline(node: Inline): ReactNode {
   }
 }
 
-function CodeBlock({ text, language, gap }: Extract<Block, { type: "code" }>) {
+function CodeBlock({ text, language }: { text: string; language: string }) {
   const highlighted = useHighlightedCode(text, language);
   return (
-    <div
-      className={STYLES.codeBlock}
-      data-md-gap={gap}
-      data-md-before={`\`\`\`${language}\n`}
-      data-md-after={"\n```"}
-    >
+    <>
       <CopyCodeButton code={text} />
       <pre className={STYLES.codeText}>
         <code>
           {highlighted ? withoutKeys(highlighted.map(renderCodePiece)) : text}
         </code>
       </pre>
-    </div>
+    </>
   );
 }
 

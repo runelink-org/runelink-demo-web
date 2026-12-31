@@ -618,6 +618,8 @@ function MessageList({
     onOpenRoute,
   };
   const editedIn: "row" | "composer" = useIsTouchInput() ? "composer" : "row";
+  const isOwn = ({ author }: ActiveMessage) =>
+    author !== null && sameUserRef(activeAccount, author);
   const messageProps = (message: ActiveMessage) => ({
     message,
     compactTimestamp: messageFormats.time.format(new Date(shownTime(message))),
@@ -630,11 +632,7 @@ function MessageList({
       message.edited_at === null
         ? null
         : messageFormats.edited.format(new Date(message.edited_at)),
-    canDeleteMessage:
-      canModerateMessages ||
-      (Boolean(activeAccount) &&
-        Boolean(message.author) &&
-        sameUserRef(activeAccount, message.author)),
+    canDeleteMessage: canModerateMessages || isOwn(message),
     editedIn: editingMessage?.id === message.id ? editedIn : null,
   });
 
@@ -652,7 +650,7 @@ function MessageList({
               {...messageProps(message)}
               isCompact={false}
               leadingMessageOffset={false}
-              onEdit={isLoaded ? onEditMessage : undefined}
+              onEdit={isLoaded && isOwn(message) ? onEditMessage : undefined}
             />
           )}
         />
@@ -723,7 +721,7 @@ function MessageList({
                     isCompact={isCompact}
                     leadingMessageOffset={leadingMessageOffset}
                     onReply={onReply}
-                    onEdit={onEditMessage}
+                    onEdit={isOwn(message) ? onEditMessage : undefined}
                   />
                 </Fragment>
               );

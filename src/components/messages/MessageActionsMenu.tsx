@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import type { ActiveMessage } from "@runelink/sdk";
 import { useRef } from "react";
 import { Copy, MessageSquareText, Pencil, Reply, Trash2 } from "lucide-react";
@@ -38,12 +36,6 @@ export function MessageActionsMenu({
   onStartThread,
   onOpenThread,
 }: MessageActionsMenuProps) {
-  const activeAccount = useAtomValue(authAtom, getActiveAccount);
-  const canEdit =
-    onEdit !== undefined &&
-    message.author !== null &&
-    message.author.name === activeAccount?.name &&
-    message.author.host === activeAccount?.host;
   const actionOnCloseRef = useRef<
     "reply" | "edit" | "delete" | "thread" | null
   >(null);
@@ -70,7 +62,7 @@ export function MessageActionsMenu({
           return action === null;
         }}
       >
-        {canEdit ? (
+        {onEdit ? (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
             onClick={() => {
