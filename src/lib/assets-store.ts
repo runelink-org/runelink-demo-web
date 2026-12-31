@@ -65,6 +65,17 @@ type AssetUrlsByKey = Record<ResourceKey<AssetId>, StoredUrl | null>;
 // the images that it loaded from them.
 export const assetUrlsAtom = stateAtom<AssetUrlsByKey>({});
 
+interface ImageSize {
+  width: number;
+  height: number;
+}
+
+// Sizes of the images that have loaded, by asset key, since hosts don't send
+// them yet (runelink-org/runelink#262)
+export const imageSizesAtom = stateAtom<
+  Record<ResourceKey<AssetId>, ImageSize>
+>({});
+
 // Assets whose URLs the host said it will send
 const promisedUrls = new Set<ResourceKey<AssetId>>();
 
@@ -290,6 +301,14 @@ export function keepAssetUrl(assetRef: AssetRef, url: string): void {
   );
 }
 
+/** Keeps the size of an image that loaded, which never changes. */
+export function keepImageSize(assetRef: AssetRef, size: ImageSize): void {
+  const key = resourceKey(assetRef);
+  appAtomRegistry.update(imageSizesAtom, (sizes) =>
+    sizes[key] === undefined ? { ...sizes, [key]: size } : sizes
+  );
+}
+
 // Hosts only send them to the socket that they promised them to
 bindStoreToSocket(() => {
   promisedUrls.clear();
@@ -297,4 +316,5 @@ bindStoreToSocket(() => {
 
 bindStoreToActiveAccount(() => {
   appAtomRegistry.set(assetUrlsAtom, {});
+  appAtomRegistry.set(imageSizesAtom, {});
 });
