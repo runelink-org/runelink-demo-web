@@ -4,6 +4,7 @@ import type {
   MessageId,
   MessageReactions,
   MessageRef,
+  ReactionChange,
   ReactionCount,
   ReactionsUpdate,
   ResourceKey,
@@ -12,46 +13,82 @@ import * as Effect from "effect/Effect";
 import { sameUserRef } from "@/lib/account-storage";
 import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
-import { compareResourceVersions } from "@/lib/resource-version";
+import { compareTimestamps } from "@/lib/resource-version";
 import { request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
+// By emoji
+type OwnReactions = Partial<
+  Record<string, { reacted: boolean; updated_at: string }>
+>;
+
 type KnownReactions = {
   counts: readonly ReactionCount[];
-  // Whether the active account reacts with each emoji, as far as known
-  own: Readonly<Partial<Record<string, boolean>>>;
-  // False until a reply says which emoji the account reacts with, since updates
-  // only say what changed
-  isOwnComplete: boolean;
   updated_at: string;
+  // Whether the active account reacts with an emoji. Known apart from the
+  // counts, since updates only say what changed and can arrive out of order.
+  own: Readonly<OwnReactions>;
+  // The time of the latest reply that had all of the account's own, or null
+  // without one
+  own_replied_at: string | null;
 };
 
 type ReactionsByKey = Readonly<Record<ResourceKey<MessageId>, KnownReactions>>;
 
-// Reactions to messages, by message key. They change apart from their messages,
-// and an update can arrive before the page that has its message does.
+// Reactions to messages, by message key. An update can arrive before the page
+// that has its message does.
 export const reactionsAtom = stateAtom<ReactionsByKey>({});
+
+function isLater(left: string, right: string): boolean {
+  return compareTimestamps(left, right) > 0;
+}
 
 function withReply(
   current: KnownReactions | undefined,
-  { counts, own, updated_at }: MessageReactions
+  { counts, own: replied, updated_at }: MessageReactions
 ): KnownReactions {
-  const replied: KnownReactions = {
-    counts,
-    own: Object.fromEntries(own.map((emoji) => [emoji, true])),
-    isOwnComplete: true,
-    updated_at,
-  };
-  if (current === undefined || compareResourceVersions(current, replied) <= 0) {
-    return replied;
+  if (
+    current !== undefined &&
+    current.own_replied_at !== null &&
+    isLater(current.own_replied_at, updated_at)
+  ) {
+    return current;
   }
-  return current.isOwnComplete
-    ? current
-    : {
-        ...current,
-        own: { ...replied.own, ...current.own },
-        isOwnComplete: true,
-      };
+  const own: OwnReactions = {};
+  for (const emoji of replied) own[emoji] = { reacted: true, updated_at };
+  for (const [emoji, change] of Object.entries(current?.own ?? {})) {
+    if (change !== undefined && isLater(change.updated_at, updated_at)) {
+      own[emoji] = change;
+    }
+  }
+  const newest =
+    current !== undefined && isLater(current.updated_at, updated_at)
+      ? current
+      : { counts, updated_at };
+  return {
+    counts: newest.counts,
+    updated_at: newest.updated_at,
+    own,
+    own_replied_at: updated_at,
+  };
+}
+
+function withUpdate(
+  current: KnownReactions | undefined,
+  { counts, updated_at }: Pick<MessageReactions, "counts" | "updated_at">,
+  ownChanges: readonly ReactionChange[]
+): KnownReactions {
+  const repliedAt = current?.own_replied_at ?? null;
+  const own: OwnReactions = { ...current?.own };
+  for (const { emoji, reacted } of ownChanges) {
+    const knownAt = own[emoji]?.updated_at ?? repliedAt;
+    if (knownAt === null || isLater(updated_at, knownAt)) {
+      own[emoji] = { reacted, updated_at };
+    }
+  }
+  return current !== undefined && isLater(current.updated_at, updated_at)
+    ? { ...current, own }
+    : { counts, updated_at, own, own_replied_at: repliedAt };
 }
 
 /** Keeps the reactions of messages that a host replied with. */
@@ -76,24 +113,13 @@ export function applyReactionsUpdate({
   const account = authAtom.pipe(getState, getActiveAccount);
   appAtomRegistry.update(reactionsAtom, (previous) => {
     const next = { ...previous };
-    for (const { message_id, counts, updated_at, changes } of messages) {
+    for (const { message_id, changes, ...reactions } of messages) {
       const key = resourceKey({ host, id: message_id });
-      const current = next[key];
-      if (
-        current !== undefined &&
-        compareResourceVersions(current, { updated_at }) > 0
-      ) {
-        continue;
-      }
-      const own = changes.flatMap(({ user_ref, emoji, reacted }) =>
-        sameUserRef(user_ref, account) ? [[emoji, reacted] as const] : []
+      next[key] = withUpdate(
+        next[key],
+        reactions,
+        changes.filter(({ user_ref }) => sameUserRef(user_ref, account))
       );
-      next[key] = {
-        counts,
-        own: { ...current?.own, ...Object.fromEntries(own) },
-        isOwnComplete: current?.isOwnComplete ?? false,
-        updated_at,
-      };
     }
     return next;
   });

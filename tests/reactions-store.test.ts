@@ -94,8 +94,8 @@ function shown() {
     counts: Object.fromEntries(
       known?.counts.map(({ emoji, count }) => [emoji, count]) ?? []
     ),
-    own: Object.entries(known?.own ?? {}).flatMap(([emoji, reacted]) =>
-      reacted ? [emoji] : []
+    own: Object.entries(known?.own ?? {}).flatMap(([emoji, own]) =>
+      own?.reacted === true ? [emoji] : []
     ),
   };
 }
@@ -125,4 +125,16 @@ it("older replies and updates can't bring back removed reactions", () => {
   reply(1, { "👍": 1 }, ["👍"]);
   update(2, { "👍": 1 }, [[ann, "👍", true]]);
   assert.deepEqual(shown(), { counts: {}, own: [] });
+});
+
+it("updates that arrive out of order still change the account's own", () => {
+  reply(1, { "👍": 1 }, []);
+  update(3, { "👍": 2, "🎉": 1 }, [[bo, "🎉", true]]);
+  update(2, { "👍": 2 }, [[ann, "👍", true]]);
+  assert.deepEqual(shown(), { counts: { "👍": 2, "🎉": 1 }, own: ["👍"] });
+  // A page from between the two has it as well
+  reply(1, { "👍": 1 }, []);
+  update(4, { "👍": 1, "🎉": 1 }, [[ann, "👍", false]]);
+  reply(2, { "👍": 2 }, ["👍"]);
+  assert.deepEqual(shown(), { counts: { "👍": 1, "🎉": 1 }, own: [] });
 });
