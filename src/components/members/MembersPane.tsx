@@ -141,7 +141,8 @@ export function MembersPaneLayout({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-9 rounded-full"
+        // Settings link to the members on mobile, where headers are short of room
+        className="size-9 rounded-full max-sm:hidden"
         onClick={onOpenMembers}
         aria-label="Show members"
       >

@@ -19,7 +19,7 @@ export function MembersPage({ subtitle, onBack, children }: MembersPageProps) {
             size="icon"
             className="-ml-2 size-9 shrink-0 rounded-full"
             onClick={onBack}
-            aria-label="Back to channel"
+            aria-label="Back"
           >
             <ArrowLeft className="size-4" />
           </Button>

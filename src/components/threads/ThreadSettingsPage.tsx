@@ -1,15 +1,17 @@
-import { threadTitle } from "@runelink/sdk";
+import { serverRefOf, threadTitle } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { SubmitEvent } from "react";
 import { DangerZone, DangerZoneAction } from "@/components/DangerZone";
+import { MembersLink } from "@/components/members/MembersLink";
 import { SettingsLayout } from "@/components/SettingsLayout";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { AppRoute } from "@/lib/app-route";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { runPromise } from "@/lib/runtime";
@@ -24,6 +26,7 @@ type ThreadSettingsPageProps = {
   isPost: boolean;
   onDone: () => void;
   onDeleted: () => void;
+  onOpenRoute: (route: AppRoute) => void;
 };
 
 export function ThreadSettingsPage({
@@ -33,6 +36,7 @@ export function ThreadSettingsPage({
   isPost,
   onDone,
   onDeleted,
+  onOpenRoute,
 }: ThreadSettingsPageProps) {
   if (!thread) {
     const noun = isPost ? "Post" : "Thread";
@@ -56,6 +60,7 @@ export function ThreadSettingsPage({
       isPost={isPost}
       onDone={onDone}
       onDeleted={onDeleted}
+      onOpenRoute={onOpenRoute}
     />
   );
 }
@@ -67,6 +72,7 @@ function ThreadSettingsForm({
   isPost,
   onDone,
   onDeleted,
+  onOpenRoute,
 }: ThreadSettingsPageProps & { thread: ServerThread }) {
   const noun = isPost ? "Post" : "Thread";
   const [title, setTitle] = useState(thread.title ?? "");
@@ -107,6 +113,11 @@ function ThreadSettingsForm({
   return (
     <SettingsLayout title={threadTitle(thread)} noun={noun} onBack={onDone}>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+        <MembersLink
+          serverRef={serverRefOf(thread)}
+          channelId={thread.parent_channel_id}
+          onOpenRoute={onOpenRoute}
+        />
         <section>
           <h2 className="text-base font-semibold text-foreground">Overview</h2>
           <form className="mt-5 space-y-6" onSubmit={handleSubmit}>

@@ -1661,6 +1661,7 @@ export function App() {
               leaveGoneThread(route.serverRef, route.channelId);
             }
           }}
+          onOpenRoute={handleOpenRoute}
         />
       );
     }
