@@ -1,5 +1,5 @@
 import type { ServerChannel } from "@runelink/sdk";
-import { FileText, Hash, MessagesSquare } from "lucide-react";
+import { FileText, Hash, MessagesSquare, Volume2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
 import { SidebarRow } from "@/components/sidebar/SidebarRow";
@@ -9,6 +9,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   DocumentServerChannel,
   ParentServerChannel,
+  VoiceServerChannel,
 } from "@/lib/runelink-store-utils";
 import { isParentChannel } from "@/lib/runelink-store-utils";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
@@ -20,7 +21,7 @@ import {
 import { useChannelPrefetch } from "@/lib/channel-prefetch";
 
 type ChannelListItemProps = {
-  channel: ParentServerChannel | DocumentServerChannel;
+  channel: ParentServerChannel | DocumentServerChannel | VoiceServerChannel;
   isSelected: boolean;
   indentPx: number;
   canDeleteChannel: boolean;
@@ -34,7 +35,11 @@ export function ChannelListItem(props: ChannelListItemProps) {
   return isParentChannel(channel) ? (
     <MessageChannelRow {...props} channel={channel} />
   ) : (
-    <ChannelRow {...props} icon={FileText} unreadCount={0} />
+    <ChannelRow
+      {...props}
+      icon={channel.kind === "voice" ? Volume2 : FileText}
+      unreadCount={0}
+    />
   );
 }
 

@@ -73,7 +73,8 @@ function getCopyOptions(channel: ServerChannel): CopyOption[] {
     case "category": {
       return [cliPath];
     }
-    case "document": {
+    case "document":
+    case "voice": {
       return [link, cliPath];
     }
   }

@@ -27,6 +27,7 @@ export type DocumentServerChannel = Extract<
   ServerChannel,
   { kind: "document" }
 >;
+export type VoiceServerChannel = Extract<ServerChannel, { kind: "voice" }>;
 /** A channel that threads are started beneath. */
 export type ParentServerChannel = TextServerChannel | ForumServerChannel;
 

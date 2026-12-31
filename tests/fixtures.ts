@@ -1,4 +1,6 @@
 import {
+  CallParticipantIdSchema,
+  ChannelCallSchema,
   ActiveMessageSchema,
   DmChannelMemberSchema,
   DmChannelRefSchema,
@@ -14,12 +16,18 @@ import {
   ServerSchema,
   ServerThreadIdSchema,
   ServerThreadSchema,
+  SfuIdSchema,
   TextChannelIdSchema,
   UserRefSchema,
 } from "@runelink/sdk";
 import * as Schema from "effect/Schema";
 
 // Fixtures are decoded through the SDK's schemas, which brand their IDs.
+export const callParticipantId = Schema.decodeUnknownSync(
+  CallParticipantIdSchema
+);
+export const sfuId = Schema.decodeUnknownSync(SfuIdSchema);
+export const channelCall = Schema.decodeUnknownSync(ChannelCallSchema);
 export const host = Schema.decodeUnknownSync(HostSchema);
 export const userRef = Schema.decodeUnknownSync(UserRefSchema);
 export const serverId = Schema.decodeUnknownSync(ServerIdSchema);

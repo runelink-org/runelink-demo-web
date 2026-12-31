@@ -142,6 +142,10 @@ function loadChannel(
         ? Effect.void
         : fetchDocument(channelRef);
     }
+    // Calls are loaded for all channels
+    case "voice": {
+      return Effect.void;
+    }
   }
 }
 

@@ -30,7 +30,7 @@ const ChannelHintSchema = Schema.Union([
     kind: Schema.Literals(["text", "forum"]),
     text_channel_id: TextChannelIdSchema,
   }),
-  Schema.Struct({ kind: Schema.Literal("document") }),
+  Schema.Struct({ kind: Schema.Literals(["document", "voice"]) }),
 ]);
 // By server channel ID, on the server's host
 const ServerHintsSchema = Schema.Record(
@@ -79,7 +79,7 @@ export function rememberChannelNavigationHints(
         if (channel.kind === "category") return [];
         const { id, kind } = channel;
         const hint: ChannelHint =
-          kind === "document"
+          kind === "document" || kind === "voice"
             ? { kind }
             : { kind, text_channel_id: channel.text_channel_id };
         return [[id, hint]];

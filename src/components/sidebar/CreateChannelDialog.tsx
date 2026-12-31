@@ -4,7 +4,13 @@ import type {
   ServerChannelId,
   ServerChannelKind,
 } from "@runelink/sdk";
-import { FileText, FolderPlus, Hash, MessagesSquare } from "lucide-react";
+import {
+  FileText,
+  FolderPlus,
+  Hash,
+  MessagesSquare,
+  Volume2,
+} from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -43,6 +49,8 @@ export type CreateChannelRequest = {
 type CreateChannelDialogProps = {
   request: CreateChannelRequest | null;
   channels: readonly ServerChannel[];
+  // Whether the server's host has calls
+  hasCalls: boolean;
   onOpenChange: (open: boolean) => void;
   onCreateChannel: (
     kind: ServerChannelKind,
@@ -98,6 +106,12 @@ const KINDS: Record<
     Icon: FileText,
     placeholder: "readme",
   },
+  voice: {
+    label: "Voice",
+    noun: "Voice Channel",
+    Icon: Volume2,
+    placeholder: "lounge",
+  },
   category: {
     label: "Category",
     noun: "Category",
@@ -105,11 +119,12 @@ const KINDS: Record<
     placeholder: "Projects",
   },
 };
-const KIND_ORDER = ["text", "forum", "document", "category"] as const;
+const KIND_ORDER = ["text", "forum", "document", "voice", "category"] as const;
 
 function CreateChannelDialogForm({
   request,
   channels,
+  hasCalls,
   onOpenChange,
   onCreateChannel,
 }: CreateChannelDialogProps) {
@@ -176,8 +191,9 @@ function CreateChannelDialogForm({
       </AlertDialogHeader>
 
       <div className="grid grid-cols-2 gap-2" role="radiogroup">
-        {KIND_ORDER.map((value) => [value, KINDS[value]] as const).map(
-          ([value, { label, Icon }]) => (
+        {KIND_ORDER.filter((value) => value !== "voice" || hasCalls)
+          .map((value) => [value, KINDS[value]] as const)
+          .map(([value, { label, Icon }]) => (
             <Button
               key={value}
               type="button"
@@ -197,8 +213,7 @@ function CreateChannelDialogForm({
               <Icon className="size-5" />
               {label}
             </Button>
-          )
-        )}
+          ))}
       </div>
 
       <div className="space-y-2">

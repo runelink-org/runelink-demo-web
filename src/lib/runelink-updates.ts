@@ -1,8 +1,19 @@
 import { omitRecordKey, omitRecordKeys } from "./record";
+import {
+  applyCall,
+  markCallsStale,
+  removeCalls,
+  removeServerCalls,
+} from "@/lib/calls-store";
 import { captureChannelNavigationUpdate } from "@/lib/channel-navigation-hints";
 import { compareResourceVersions } from "./resource-version";
 import { creationOrder, mergeMessages } from "./message-cache";
-import { serverRefOf, resourceKey, textChannelRefOf } from "@runelink/sdk";
+import {
+  serverRefOf,
+  resourceKey,
+  textChannelRefOf,
+  voiceChannelRefOf,
+} from "@runelink/sdk";
 import type {
   DmChannel,
   DmChannelRef,
@@ -106,6 +117,12 @@ function isLoadedServer(serverRef: ServerRef): boolean {
   return key in state.serverByKey || key in state.serverWithChannelsByKey;
 }
 
+function voiceChannelKeys(channel: ServerChannel) {
+  return channel.kind === "voice"
+    ? [resourceKey(voiceChannelRefOf(channel))]
+    : [];
+}
+
 /**
  * Removes a server and everything loaded for it. Deleting it does this on the
  * reply, so that the update, which may come later, has nothing left to do.
@@ -142,6 +159,7 @@ export function removeServerState(serverRef: ServerRef): void {
       return textChannelRef ? [resourceKey(textChannelRef)] : [];
     })
   );
+  removeServerCalls(serverRef, deletedChannels.flatMap(voiceChannelKeys));
   removeDocuments(deletedChannels.map(resourceKey));
   removePostLists(deletedChannels.map(resourceKey));
   removeThreadsOf(serverRef);
@@ -334,6 +352,7 @@ export function removeChannelState(
   if (textChannelRef) {
     removeTextChannelState([resourceKey(textChannelRef)]);
   }
+  if (channel) removeCalls(voiceChannelKeys(channel));
   removeDocuments([channelKey]);
   removePostLists([channelKey]);
   removeThreadsOf(serverRef, channelId);
@@ -525,6 +544,14 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
         id: update.data.thread_id,
         text_channel_id: update.data.text_channel_id,
       });
+      break;
+    }
+    case "call_updated": {
+      applyCall(update.data);
+      break;
+    }
+    case "calls_stale": {
+      markCallsStale(update.data.host);
       break;
     }
   }
