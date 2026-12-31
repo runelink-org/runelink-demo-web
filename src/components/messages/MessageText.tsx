@@ -1,4 +1,4 @@
-import { Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { NavigationLink } from "@/components/NavigationLink";
 import {
   DropdownMenu,
@@ -47,6 +47,11 @@ const STYLES = {
   listNumber: "pr-1 tabular-nums",
   // As large as the browser's own
   listBullet: "pr-1.5 text-xl leading-6",
+  // Like the ones in forms
+  listCheckbox:
+    "relative inline-flex size-4 items-center justify-center rounded-[4px] border align-middle selection:bg-transparent",
+  listUnchecked: "border-muted-foreground",
+  listChecked: "border-primary bg-primary",
   codeBlock:
     "group/code relative my-1.5 rounded-xl border border-border/70 bg-background/60",
   // Fades wherever the copy button shows, and its end can scroll out from under
@@ -172,7 +177,8 @@ function renderBlock(block: Block): ReactNode {
   }
 }
 
-function renderListItem({ number, mark, children }: ListItem): ReactNode {
+function renderListItem(item: ListItem): ReactNode {
+  const { number, mark, checkbox = "", children } = item;
   return (
     <li
       value={number}
@@ -186,12 +192,35 @@ function renderListItem({ number, mark, children }: ListItem): ReactNode {
           STYLES.listMarker,
           number === undefined ? STYLES.listBullet : STYLES.listNumber
         )}
-        data-md-text={mark}
+        data-md-text={mark + checkbox}
       >
-        {number === undefined ? "•" : `${number}.`}
+        {renderListMarker(item)}
       </span>
       {renderBlocks(children)}
     </li>
+  );
+}
+
+function renderListMarker({ number, checkbox }: ListItem): ReactNode {
+  if (number !== undefined) return `${number}.`;
+  if (checkbox === undefined) return "•";
+  const isChecked = !checkbox.startsWith("[ ]");
+  return (
+    <span
+      role="img"
+      aria-label={isChecked ? "Checked" : "Unchecked"}
+      className={cn(
+        STYLES.listCheckbox,
+        isChecked ? STYLES.listChecked : STYLES.listUnchecked
+      )}
+    >
+      {/* Before the text, or a triple-click wouldn't select it */}
+      {isChecked ? (
+        <Check className="absolute size-3.5 text-primary-foreground" />
+      ) : null}
+      {/* Only there to be selected */}
+      {"\u00A0"}
+    </span>
   );
 }
 

@@ -36,6 +36,8 @@ export type ListItem = {
   number: number | undefined;
   /** What it starts with, such as `1. `. */
   mark: string;
+  /** What makes it a checklist's, such as `[x] `. Numbered items have none. */
+  checkbox: string | undefined;
   children: Block[];
 };
 
@@ -69,6 +71,7 @@ const FENCE = "```";
 const FENCE_START = /^ {0,3}```([\w#+.-]*)[\t ]*$/u;
 const HEADING = /^(#{1,3}) +(\S.*)$/u;
 const LIST_ITEM = /^([\t ]*)([*-]|(\d{1,3})\.) +(?=\S)/u;
+const CHECKBOX = /^\[[ Xx]\] +(?=\S)/u;
 const DELIMITER_ROW = /^[\t :|-]+$/u;
 const DELIMITER_CELL = /^:?-+:?$/u;
 // Pipes after a backslash are part of a cell, even in code
@@ -272,7 +275,9 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       const [mark, { length: indent } = "", , number] = marker;
       const { length: width } = mark;
       if (isOrdered !== (number !== undefined)) break;
-      const content = [(lines[end] ?? "").slice(width)];
+      const text = (lines[end] ?? "").slice(width);
+      const checkbox = isOrdered ? undefined : CHECKBOX.exec(text)?.[0];
+      const content = [text.slice(checkbox?.length ?? 0)];
       end++;
       // Its other lines are indented further, with blank ones between them
       for (let next = end; next < lines.length; next++) {
@@ -287,6 +292,7 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       items.push({
         number: number === undefined ? undefined : Number(number),
         mark,
+        checkbox,
         children: parseBlocks(content, depth + 1),
       });
     }
