@@ -28,10 +28,14 @@ import { runOrToast } from "@/lib/toast-failure";
 import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
 import { cn } from "@/lib/utils";
 
-function downloadAsset(assetRef: AssetRef): void {
+// Files that browsers can't show are downloaded either way
+function openAsset(
+  assetRef: AssetRef,
+  { download }: { download: boolean }
+): void {
   runOrToast(
-    "Couldn't download the file",
-    fetchAssetUrl(assetRef).pipe(
+    `Couldn't ${download ? "download" : "open"} the file`,
+    fetchAssetUrl(assetRef, { download }).pipe(
       Effect.tap((url) =>
         Effect.sync(() => {
           if (url === null) {
@@ -40,8 +44,7 @@ function downloadAsset(assetRef: AssetRef): void {
           }
           const link = document.createElement("a");
           link.href = url;
-          // Closes at once, unless the host responds with something other than
-          // a file to save, which must not replace the app
+          // Must not replace the app. It closes at once if the file is saved.
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           link.click();
@@ -51,27 +54,59 @@ function downloadAsset(assetRef: AssetRef): void {
   );
 }
 
-function FileAttachment({ host, asset }: { host: Host; asset: Asset }) {
+function DownloadButton({
+  assetRef,
+  name,
+  className,
+}: {
+  assetRef: AssetRef;
+  name: string;
+  className?: string;
+}) {
   return (
-    <button
+    <Button
       type="button"
-      className="flex max-w-sm min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-left text-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={`Download ${asset.name}`}
+      variant="ghost"
+      size="icon-sm"
+      className={className}
+      aria-label={`Download ${name}`}
       onClick={() => {
-        downloadAsset({ host, id: asset.id });
+        openAsset(assetRef, { download: true });
       }}
     >
-      <FileIcon className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0">
-        <span className="block truncate font-medium text-foreground">
-          {asset.name}
+      <Download />
+    </Button>
+  );
+}
+
+function FileAttachment({ host, asset }: { host: Host; asset: Asset }) {
+  const assetRef = { host, id: asset.id };
+  return (
+    <div className="flex max-w-sm min-w-0 items-center rounded-xl border border-border/70 bg-background/60 pr-2 text-sm">
+      <button
+        type="button"
+        className="flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Open ${asset.name}`}
+        onClick={() => {
+          openAsset(assetRef, { download: false });
+        }}
+      >
+        <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0">
+          <span className="block truncate font-medium text-foreground">
+            {asset.name}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            {formatSize(asset.size)}
+          </span>
         </span>
-        <span className="block text-xs text-muted-foreground">
-          {formatSize(asset.size)}
-        </span>
-      </span>
-      <Download className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+      </button>
+      <DownloadButton
+        assetRef={assetRef}
+        name={asset.name}
+        className="text-muted-foreground"
+      />
+    </div>
   );
 }
 
@@ -157,18 +192,11 @@ function ImageAttachment({
           <DialogTitle className="w-0 min-w-full truncate pr-16 leading-normal">
             {asset.name}
           </DialogTitle>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
+          <DownloadButton
+            assetRef={assetRef}
+            name={asset.name}
             className="absolute top-2 right-10"
-            aria-label={`Download ${asset.name}`}
-            onClick={() => {
-              downloadAsset(assetRef);
-            }}
-          >
-            <Download />
-          </Button>
+          />
           {image(
             "mx-auto max-h-[calc(100dvh-8rem)] max-w-full rounded-lg object-contain"
           )}
