@@ -42,8 +42,9 @@ function show(block: Block): unknown {
     case "list": {
       return [
         block.ordered ? "ol" : "ul",
-        ...block.items.map(({ number, children }) => [
+        ...block.items.map(({ number, checkbox, children }) => [
           ...(number === undefined ? [] : [number]),
+          ...(checkbox === undefined ? [] : [{ checkbox }]),
           ...children.map(show),
         ]),
       ];
@@ -161,6 +162,29 @@ describe("parseMarkdown", () => {
     });
   });
 
+  it("parses checklists", () => {
+    assertParses({
+      "- [ ] a\n  b\n  - [x] *c*\n* [X]  d\n- e": [
+        [
+          "ul",
+          [
+            { checkbox: "[ ] " },
+            "a\nb",
+            ["ul", [{ checkbox: "[x] " }, "emphasis(c)"]],
+          ],
+          [{ checkbox: "[X]  " }, "d"],
+          ["e"],
+        ],
+      ],
+      // Not without a space and text after it, or in numbered lists
+      "- [ ]\n- [x]a\n- [y] b\n- [x](https://x.com)": [
+        ["ul", ["[ ]"], ["[x]a"], ["[y] b"], ["link(https://x.com, x)"]],
+      ],
+      "1. [x] a": [["ol", [1, "[x] a"]]],
+    });
+    assertAsTyped(["[ ] a"]);
+  });
+
   it("parses tables", () => {
     assertParses({
       "| a | *b* |\n| --- | :-: |\n| c |  |\nd": [
@@ -232,6 +256,7 @@ describe("parseMarkdown", () => {
             {
               number: undefined,
               mark: "* ",
+              checkbox: undefined,
               children: [
                 {
                   type: "paragraph",
