@@ -98,12 +98,13 @@ function withUpdate(
 }
 
 /** Keeps the reactions of messages that a host replied with. */
-export function storeReactions(messages: readonly Message[]): void {
-  const reacted = messages.filter((message) => message.reactions !== null);
-  if (reacted.length === 0) return;
+export function storeReactions(
+  messages: readonly Pick<Message, "host" | "id" | "reactions">[]
+): void {
+  if (messages.every((message) => message.reactions === null)) return;
   appAtomRegistry.update(reactionsAtom, (previous) => {
     const next = { ...previous };
-    for (const message of reacted) {
+    for (const message of messages) {
       if (message.reactions === null) continue;
       const key = resourceKey(message);
       next[key] = withReply(next[key], message.reactions);
@@ -138,14 +139,10 @@ export const setReaction = Effect.fn("Reactions.set")(function* (
   reacted: boolean
 ) {
   const { data } = yield* request({
-    type: reacted ? "reactions_create" : "reactions_delete",
-    data: { message_ref: { host, id }, emoji },
+    type: "reactions_set",
+    data: { message_ref: { host, id }, emoji, reacted },
   });
-  const key = resourceKey({ host, id });
-  appAtomRegistry.update(reactionsAtom, (previous) => ({
-    ...previous,
-    [key]: withReply(previous[key], data),
-  }));
+  storeReactions([{ host, id, reactions: data }]);
 });
 
 bindStoreToActiveAccount(() => {
