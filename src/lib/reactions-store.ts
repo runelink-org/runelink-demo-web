@@ -86,9 +86,15 @@ function withUpdate(
       own[emoji] = { reacted, updated_at };
     }
   }
-  return current !== undefined && isLater(current.updated_at, updated_at)
-    ? { ...current, own }
-    : { counts, updated_at, own, own_replied_at: repliedAt };
+  if (current !== undefined && isLater(current.updated_at, updated_at)) {
+    return { ...current, own };
+  }
+  // Taking one back may have been missed, such as while disconnected
+  const used = new Set(counts.map(({ emoji }) => emoji));
+  for (const emoji of Object.keys(own)) {
+    if (!used.has(emoji)) own[emoji] = { reacted: false, updated_at };
+  }
+  return { counts, updated_at, own, own_replied_at: repliedAt };
 }
 
 /** Keeps the reactions of messages that a host replied with. */

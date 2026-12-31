@@ -135,6 +135,13 @@ it("a page corrects the account's own after missed updates", () => {
   assert.deepEqual(shown(), { counts: { "🎉": 1 }, own: [] });
 });
 
+it("an emoji that no one uses anymore isn't the account's own", () => {
+  reply(1, { "👍": 1 }, ["👍"]);
+  update(3, { "❤️": 1 }, [[bo, "❤️", true]]);
+  update(4, { "❤️": 1, "👍": 1 }, [[bo, "👍", true]]);
+  assert.deepEqual(shown().own, []);
+});
+
 it("updates that arrive out of order still change the account's own", () => {
   reply(1, { "👍": 1 }, []);
   update(3, { "👍": 2, "🎉": 1 }, [[bo, "🎉", true]]);
