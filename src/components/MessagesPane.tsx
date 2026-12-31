@@ -106,7 +106,7 @@ import { noteMessageSent } from "@/lib/typing-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import * as Effect from "effect/Effect";
 import { reportRunelinkFailure } from "@/lib/runelink-debug";
-import { sendWithFiles } from "@/lib/assets-store";
+import { imageSizesAtom, sendWithFiles } from "@/lib/assets-store";
 import { attachFiles, attachFilesToEdit, droppedFiles } from "@/lib/file-input";
 import { requestFailureMessage } from "@/lib/request-failure";
 import { runPromise } from "@/lib/runtime";
@@ -316,7 +316,8 @@ function jumpToMessage(id: MessageId): boolean {
     `#${CSS.escape(`message-${id}`)}`
   );
   if (!element) return false;
-  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  // Images taking their size on the way would stop a smooth scroll short
+  element.scrollIntoView({ block: "center", behavior: "instant" });
   element.focus({ preventScroll: true });
   highlightMessage(element);
   return true;
@@ -373,14 +374,19 @@ function firstRowPast(
   return low;
 }
 
-// The first message that ends below the top of the view, and how far its top is
-// from there. A post's starter stands in only without one, since editing can
-// resize the starter without saving its offset again.
+// The first message that starts in the view or reaches its bottom, and how far
+// its top is from the view's. One that's partly hidden above may have an image
+// shrink as it loads, which mustn't move those below. A post's starter stands
+// in only without one, since editing can resize the starter without saving its
+// offset again.
 function readScrollPosition(scroller: HTMLElement): MessageScrollPosition {
-  const { top } = scroller.getBoundingClientRect();
+  const { top, bottom } = scroller.getBoundingClientRect();
   const rows = messageRows(scroller);
   const row =
-    rows[firstRowPast(rows, (rect) => rect.bottom > top)] ??
+    rows[
+      firstRowPast(rows, (rect) => rect.top >= top || rect.bottom >= bottom)
+    ] ??
+    rows.at(-1) ??
     scroller.querySelector<HTMLElement>(
       "[data-post-starter] [data-message-id]"
     );
@@ -992,6 +998,8 @@ export function MessagesPane({
   );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomOnEditRef = useRef(false);
+  // While smoothly scrolling to the newest message
+  const isScrollingToNewestRef = useRef(false);
   const hasRestoredScrollRef = useRef(false);
   const previousTargetMessageIdRef = useRef(targetMessageId);
   const previousChannelKeyRef = useRef<ResourceKey<TextChannelId> | null>(null);
@@ -1086,6 +1094,7 @@ export function MessagesPane({
 
     previousChannelKeyRef.current = selectedChannelKey;
     hasRestoredScrollRef.current = false;
+    isScrollingToNewestRef.current = false;
     // Each time a channel opens, it decides where to open again
     hasOpenedRef.current = false;
     setIsFarFromNewest(false);
@@ -1379,6 +1388,30 @@ export function MessagesPane({
     textChannelRef,
   ]);
 
+  // Keeps the reader in place as images take their size. Read here so that the
+  // pane commits together with the resized images.
+  const imageSizes = useAtomValue(imageSizesAtom);
+  useLayoutEffect(() => {
+    const element = scrollContainerRef.current;
+    if (
+      selectedChannelKey === null ||
+      element === null ||
+      !(hasRestoredScrollRef.current || isFindingLinkedMessage) ||
+      // Moving the view would stop it
+      isScrollingToNewestRef.current
+    ) {
+      return;
+    }
+    // Without one, the view stays at the bottom by itself
+    const position = getState(messageScrollAtom)[selectedChannelKey];
+    if (position != null) restoreScrollPosition(element, position);
+  }, [
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as images take their size.
+    imageSizes,
+    isFindingLinkedMessage,
+    selectedChannelKey,
+  ]);
+
   // Loads that are already running are shared.
   function loadMessagesIfNeeded() {
     const element = scrollContainerRef.current;
@@ -1408,6 +1441,8 @@ export function MessagesPane({
     if (!element) return;
 
     setIsFarFromNewest(-element.scrollTop > element.clientHeight);
+    // Here too, as older browsers don't say when scrolling ends
+    if (isAtBottom(element)) isScrollingToNewestRef.current = false;
     // Scrolling before the reader's place is restored, such as while a
     // channel's first messages load, would replace it.
     if (isTrackingReader()) {
@@ -1426,12 +1461,27 @@ export function MessagesPane({
     if (textChannelRef === null) return;
     cancelJumpToMessage(textChannelRef);
     hasRestoredScrollRef.current = true;
-  }, [textChannelRef]);
+    isScrollingToNewestRef.current = false;
+    // Before an image that takes its size could move the view back
+    if (scrollContainerRef.current) {
+      recordScrollPosition(scrollContainerRef.current);
+    }
+  }, [recordScrollPosition, textChannelRef]);
 
   function handleJumpToNewest() {
     if (isAtPresent) {
       handleCancelLinkJump();
-      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      const element = scrollContainerRef.current;
+      if (element === null) return;
+      isScrollingToNewestRef.current = true;
+      element.addEventListener(
+        "scrollend",
+        () => {
+          isScrollingToNewestRef.current = false;
+        },
+        { once: true }
+      );
+      element.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     // Jumping past the divider ends it, though it never scrolls past

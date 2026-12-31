@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { Asset, AssetRef, Host } from "@runelink/sdk";
+import { resourceKey } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { Download, FileIcon } from "lucide-react";
 import { useState } from "react";
@@ -15,8 +16,10 @@ import {
   assetUrlsAtom,
   fetchAssetUrl,
   forgetAssetUrl,
+  imageSizesAtom,
   isImage,
   keepAssetUrl,
+  keepImageSize,
   loadAssetUrls,
   usableUrl,
 } from "@/lib/assets-store";
@@ -72,8 +75,8 @@ function FileAttachment({ host, asset }: { host: Host; asset: Asset }) {
   );
 }
 
-// Its height never depends on the image, so that messages don't move as
-// images load.
+// An only image takes the most height it could until its size is known. The
+// messages pane keeps the reader in place when that changes.
 function ImageAttachment({
   host,
   asset,
@@ -88,6 +91,10 @@ function ImageAttachment({
   const assetRef = { host, id: asset.id };
   // Undefined until it has loaded
   const url = useAtomValue(assetUrlsAtom, (urls) => usableUrl(urls, assetRef));
+  // Several are all shown at the same size
+  const size = useAtomValue(imageSizesAtom, (sizes) =>
+    isAlone ? sizes[resourceKey(assetRef)] : undefined
+  );
   // Since it last loaded. The first may be because its URL expired.
   const [failures, setFailures] = useState(0);
 
@@ -103,8 +110,12 @@ function ImageAttachment({
       decoding="async"
       referrerPolicy="no-referrer"
       className={className}
-      onLoad={() => {
+      onLoad={({ currentTarget }) => {
         setFailures(0);
+        keepImageSize(assetRef, {
+          width: currentTarget.naturalWidth,
+          height: currentTarget.naturalHeight,
+        });
         if (url !== undefined) keepAssetUrl(assetRef, url);
       }}
       onError={() => {
@@ -115,7 +126,21 @@ function ImageAttachment({
     />
   );
   return (
-    <div className={isAlone ? "h-64 w-full" : "size-40 rounded-xl bg-muted"}>
+    <div
+      className={cn(
+        // Two fit in a row, with the gap, on the narrowest screens
+        !isAlone &&
+          "aspect-square w-[calc(50%-0.25rem)] max-w-40 rounded-xl bg-muted",
+        isAlone && size === undefined && "h-64 w-full"
+      )}
+      style={
+        size && {
+          aspectRatio: size.width / size.height,
+          // At most as high as `h-64`
+          width: `min(100%, ${size.width}px, 16rem * ${size.width / size.height})`,
+        }
+      }
+    >
       <Dialog>
         {url === undefined ? null : (
           <DialogTrigger
