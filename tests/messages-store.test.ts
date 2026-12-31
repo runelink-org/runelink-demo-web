@@ -144,6 +144,8 @@ beforeEach(() => {
   storage.clear();
 });
 
+const noAssetUrls = { asset_urls: [], deferred_asset_urls: [] };
+
 function pageBefore({ request }: PendingRequest) {
   assert.ok(request.type === "messages_get_by_text_channel");
   return request.data.before;
@@ -161,6 +163,7 @@ function reply(
       messages: history,
       has_more_before: hasMore,
       has_more_after: false,
+      ...noAssetUrls,
     },
   });
 }
@@ -1101,6 +1104,7 @@ function replyPage(
       messages: history,
       has_more_before: more.before,
       has_more_after: more.after,
+      ...noAssetUrls,
     },
   });
 }
@@ -1422,7 +1426,7 @@ it.effect.each(["loads", "was deleted", "fails to load"])(
       yield* Effect.yieldNow;
       assert.deepEqual(requests[1].request, {
         type: "messages_get_by_id",
-        data: { message_ref: messageRef },
+        data: { message_ref: messageRef, allow_deferred_asset_urls: true },
       });
       if (outcome === "fails to load") {
         const error = new NotConnectedError();
@@ -1431,7 +1435,10 @@ it.effect.each(["loads", "was deleted", "fails to load"])(
         assert.equal(failure, error);
         return;
       }
-      requests[1].resolve({ type: "messages_get_by_id", data: sent });
+      requests[1].resolve({
+        type: "messages_get_by_id",
+        data: { ...sent, ...noAssetUrls },
+      });
       yield* Fiber.join(retry);
       assert.deepEqual(getMessageState().messagesByTextChannelKey[channelKey], [
         sent,

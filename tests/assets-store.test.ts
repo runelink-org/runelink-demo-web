@@ -1,4 +1,5 @@
 import type * as AssetsStoreModule from "../src/lib/assets-store.ts";
+import type * as AtomRegistryModule from "../src/lib/atom-registry.ts";
 import type * as RunelinkSessionModule from "../src/lib/runelink-session.ts";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, it, vi } from "@effect/vitest";
@@ -8,11 +9,13 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as fixtures from "./fixtures.ts";
 import { controlledSession } from "./session-fixture.ts";
 import type { PendingRequest } from "./session-fixture.ts";
 
 let assets: typeof AssetsStoreModule;
+let getState: typeof AtomRegistryModule.getState;
 let sessionTag: typeof RunelinkSessionModule.RunelinkSession;
 const requests: PendingRequest[] = [];
 const session = controlledSession(requests);
@@ -50,7 +53,8 @@ const message = (attachments: readonly AssetId[]) =>
 // What the host does with each uploaded file
 const receive = vi.fn<(url: string) => Promise<Response>>();
 
-const flush = Effect.promise(() => vi.advanceTimersByTimeAsync(0));
+// Lets the other fibers run
+const flush = TestClock.adjust(0);
 
 // Replies to every request until none are left, giving the nth created asset
 // the nth ID from 10, and returns their types.
@@ -95,13 +99,16 @@ const replyToAll = Effect.gen(function* () {
 
 beforeAll(() =>
   Effect.gen(function* () {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.stubGlobal("window", {
       location: { protocol: "http:" },
       localStorage: { getItem: () => null, setItem: () => undefined },
     });
     vi.stubGlobal("fetch", receive);
     assets = yield* Effect.promise(() => import("../src/lib/assets-store.ts"));
+    ({ getState } = yield* Effect.promise(
+      () => import("../src/lib/atom-registry.ts")
+    ));
     ({ RunelinkSession: sessionTag } = yield* Effect.promise(
       () => import("../src/lib/runelink-session.ts")
     ));
@@ -183,4 +190,89 @@ it.effect("a retry's uploads are deleted when it was sent before", () =>
     const deletes = yield* repliedDeletes;
     assert.equal(deletes, 2);
   })
+);
+
+const urlRequests = () =>
+  requests.filter(({ request }) => request.type === "assets_get_urls").length;
+
+const START = Date.parse("2026-12-31T00:00:00Z");
+const MINUTE = 60_000;
+
+const assetUrl = (n: number, url: string, expiresAt: number) => ({
+  asset_id: assetId(n),
+  url,
+  expires_at: new Date(expiresAt).toISOString(),
+});
+
+it.effect("images use the URLs that come with their messages", () =>
+  Effect.gen(function* () {
+    const { host } = channel;
+    const assetRef = { host, id: assetId(20) };
+    const shown = () =>
+      assets.usableUrl(getState(assets.assetUrlsAtom), assetRef);
+    const send = (url: string, expiresAt: number) => {
+      assets.storeAssetUrls(host, {
+        asset_urls: [assetUrl(20, url, expiresAt)],
+        deferred_asset_urls: [],
+      });
+    };
+    vi.setSystemTime(START);
+    send("https://a.example/first", START + MINUTE);
+    send("https://a.example/second", START + 5 * MINUTE);
+    assert.equal(shown(), "https://a.example/first");
+
+    // A clock that is ahead doesn't keep an image from being shown
+    const ahead = { host, id: assetId(23) };
+    assets.storeAssetUrls(host, {
+      asset_urls: [assetUrl(23, "https://a.example/ahead", START - MINUTE)],
+      deferred_asset_urls: [],
+    });
+    assert.equal(
+      assets.usableUrl(getState(assets.assetUrlsAtom), ahead),
+      "https://a.example/ahead"
+    );
+
+    // It expired before the image loaded, unlike the next one
+    vi.setSystemTime(START + MINUTE);
+    assert.equal(shown(), undefined);
+    send("https://a.example/third", START + 2 * MINUTE);
+    assets.keepAssetUrl(assetRef, "https://a.example/third");
+    vi.setSystemTime(START + 2 * MINUTE);
+    send("https://a.example/fourth", START + 3 * MINUTE);
+    assert.equal(shown(), "https://a.example/third");
+    yield* assets.loadAssetUrls(host, [assetRef.id]);
+    assert.equal(urlRequests(), 0);
+  }).pipe(Effect.provideService(sessionTag, session))
+);
+
+it.effect("promised URLs are only requested if they don't arrive", () =>
+  Effect.gen(function* () {
+    const { host } = channel;
+    vi.setSystemTime(START);
+    const promise = (n: number) => {
+      assets.storeAssetUrls(host, {
+        asset_urls: [],
+        deferred_asset_urls: [assetId(n)],
+      });
+      return Effect.forkChild(assets.loadAssetUrls(host, [assetId(n)]), {
+        startImmediately: true,
+      });
+    };
+    const arrives = yield* promise(21);
+    assets.storeAssetUrls(host, {
+      asset_urls: [assetUrl(21, "https://a.example/file", START + 5 * MINUTE)],
+      deferred_asset_urls: [],
+    });
+    yield* TestClock.adjust("5 seconds");
+    yield* Fiber.join(arrives);
+
+    // A promise that comes after its URL isn't waited for
+    yield* Effect.flatMap(promise(21), Fiber.join);
+    assert.equal(urlRequests(), 0);
+
+    yield* promise(22);
+    assert.equal(urlRequests(), 0);
+    yield* TestClock.adjust("5 seconds");
+    assert.equal(urlRequests(), 1);
+  }).pipe(Effect.provideService(sessionTag, session))
 );

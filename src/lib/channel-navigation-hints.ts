@@ -20,7 +20,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { accountStorageKey } from "@/lib/account-storage";
 import type { AppRoute } from "@/lib/app-route";
-import { request } from "@/lib/runelink-session";
+import { fetchMessagePage } from "@/lib/message-requests";
 
 // Hints are by account, then by server key. Ones that don't decode, such as
 // from earlier versions, are replaced.
@@ -145,11 +145,7 @@ export const startChannelNavigationPrefetch = Effect.fn(
   const textChannelKey = resourceKey(textChannelRef);
   // Reconnects can rerun startup while a channel is already cached or loading.
   if (textChannelKey in cachedMessages) return;
-  const page = yield* request({
-    type: "messages_get_by_text_channel",
-    data: { text_channel_ref: textChannelRef },
-  }).pipe(
-    Effect.map((reply) => reply.data),
+  const page = yield* fetchMessagePage(textChannelRef).pipe(
     // Any failure falls back to an ordinary fetch.
     Effect.catchCause(() => Effect.succeed(null)),
     Effect.forkDetach({ startImmediately: true })

@@ -3,6 +3,8 @@ import type {
   Asset,
   AssetId,
   AssetRef,
+  AssetUrl,
+  AssetUrls,
   Host,
   Message,
   ResourceKey,
@@ -18,7 +20,10 @@ import {
 } from "@/lib/atom-registry";
 import { omitRecordKey } from "@/lib/record";
 import { requestFailureMessage } from "@/lib/request-failure";
-import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import {
+  bindStoreToActiveAccount,
+  bindStoreToSocket,
+} from "@/lib/runelink-store-utils";
 import { request } from "@/lib/runelink-session";
 import type { RequestFailure } from "@/lib/runelink-session";
 
@@ -47,12 +52,75 @@ export class FileUploadError extends Schema.TaggedError<FileUploadError>()(
   }
 ) {}
 
-// The URLs that images were loaded from, by asset key, or null for assets that
-// were deleted. They stop working for new requests after a few minutes, but the
-// browser may still have the image.
-export const assetUrlsAtom = stateAtom<
-  Record<ResourceKey<AssetId>, string | null>
->({});
+interface StoredUrl {
+  url: string;
+  // When it stops working for new requests, in milliseconds since the epoch
+  expiresAt: number;
+}
+
+type AssetUrlsByKey = Record<ResourceKey<AssetId>, StoredUrl | null>;
+
+// URLs of attachments, by asset key, or null for assets that were deleted. They
+// stop working for new requests after a few minutes, but the browser still has
+// the images that it loaded from them.
+export const assetUrlsAtom = stateAtom<AssetUrlsByKey>({});
+
+// Assets whose URLs the host said it will send
+const promisedUrls = new Set<ResourceKey<AssetId>>();
+
+// How long to wait for promised URLs before requesting them
+const PROMISED_URL_WAIT = "5 seconds";
+
+// Requests with a URL that expires sooner may arrive too late
+const MIN_URL_LIFETIME_MS = 10_000;
+
+// How long every new URL is used for at least
+const MIN_NEW_URL_LIFETIME_MS = 60_000;
+
+/** The URL to show an image with, null if it was deleted, or undefined if a new
+ * one is needed. */
+export function usableUrl(
+  urls: AssetUrlsByKey,
+  assetRef: AssetRef
+): string | null | undefined {
+  const stored = urls[resourceKey(assetRef)];
+  if (stored == null) return stored;
+  return stored.expiresAt - Date.now() > MIN_URL_LIFETIME_MS
+    ? stored.url
+    : undefined;
+}
+
+function toStored({ url, expires_at }: AssetUrl): StoredUrl {
+  // Later if this device's clock is so far ahead that a new URL looks expired
+  const soonest = Date.now() + MIN_NEW_URL_LIFETIME_MS;
+  return { url, expiresAt: Math.max(Date.parse(expires_at), soonest) };
+}
+
+/** Keeps the URLs that a host sent with messages, or says it will send. */
+export function storeAssetUrls(
+  host: Host,
+  { asset_urls, deferred_asset_urls }: AssetUrls
+): void {
+  const known = getState(assetUrlsAtom);
+  for (const id of deferred_asset_urls) {
+    // It may have come before the promise
+    if (usableUrl(known, { host, id }) === undefined) {
+      promisedUrls.add(resourceKey({ host, id }));
+    }
+  }
+  if (asset_urls.length === 0) return;
+  setState(assetUrlsAtom, (previous) => {
+    const urls = { ...previous };
+    for (const url of asset_urls) {
+      const assetRef = { host, id: url.asset_id };
+      const key = resourceKey(assetRef);
+      promisedUrls.delete(key);
+      // Changing it would load the image again
+      if (usableUrl(urls, assetRef) == null) urls[key] = toStored(url);
+    }
+    return urls;
+  });
+}
 
 const deleteUpload = Effect.fn("Assets.deleteUpload")(function* (
   assetRef: AssetRef
@@ -161,7 +229,7 @@ const fetchAssetUrls = Effect.fn("Assets.fetchUrls")(function* (
     type: "assets_get_urls",
     data: { host, asset_ids: assetIds },
   });
-  return new Map(data.map(({ asset_id, url }) => [asset_id, url]));
+  return new Map(data.map((url) => [url.asset_id, toStored(url)]));
 });
 
 /** Gets a new URL to download an asset, or null if it was deleted. */
@@ -170,24 +238,33 @@ export const fetchAssetUrl = Effect.fn("Assets.fetchUrl")(function* ({
   id,
 }: AssetRef) {
   const urls = yield* fetchAssetUrls(host, [id]);
-  return urls.get(id) ?? null;
+  return urls.get(id)?.url ?? null;
 });
 
-/** Gets the URLs to show images with, for those that have none yet. */
+/** Gets the URLs to show images with, for those that have none that works. */
 export const loadAssetUrls = Effect.fn("Assets.loadUrls")(function* (
   host: Host,
   assetIds: readonly AssetId[]
 ) {
+  const keys = assetIds.map((id) => resourceKey({ host, id }));
+  if (keys.some((key) => promisedUrls.has(key))) {
+    // Callers start this again once URLs arrive, which ends the wait
+    yield* Effect.sleep(PROMISED_URL_WAIT);
+    for (const key of keys) promisedUrls.delete(key);
+  }
   const known = getState(assetUrlsAtom);
   const missing = assetIds.filter(
-    (id) => known[resourceKey({ host, id })] === undefined
+    (id) => usableUrl(known, { host, id }) === undefined
   );
   if (missing.length === 0) return;
   const urls = yield* fetchAssetUrls(host, missing);
   setState(assetUrlsAtom, (previous) => ({
     ...previous,
     ...Object.fromEntries(
-      missing.map((id) => [resourceKey({ host, id }), urls.get(id) ?? null])
+      missing
+        // Unless the host sent one in the meantime
+        .filter((id) => usableUrl(previous, { host, id }) === undefined)
+        .map((id) => [resourceKey({ host, id }), urls.get(id) ?? null])
     ),
   }));
 });
@@ -195,11 +272,28 @@ export const loadAssetUrls = Effect.fn("Assets.loadUrls")(function* (
 /** Forgets a URL that stopped working, so that a new one is fetched. */
 export function forgetAssetUrl(assetRef: AssetRef, url: string): void {
   const key = resourceKey(assetRef);
+  appAtomRegistry.update(assetUrlsAtom, (urls) => {
+    // Not a newer one
+    if (urls[key]?.url !== url) return urls;
+    return omitRecordKey(urls, key);
+  });
+}
+
+/** Keeps an image's URL from now on, since the browser has the image. */
+export function keepAssetUrl(assetRef: AssetRef, url: string): void {
+  const key = resourceKey(assetRef);
   appAtomRegistry.update(assetUrlsAtom, (urls) =>
     // Not a newer one
-    urls[key] === url ? omitRecordKey(urls, key) : urls
+    urls[key]?.url === url
+      ? { ...urls, [key]: { url, expiresAt: Infinity } }
+      : urls
   );
 }
+
+// Hosts only send them to the socket that they promised them to
+bindStoreToSocket(() => {
+  promisedUrls.clear();
+});
 
 bindStoreToActiveAccount(() => {
   appAtomRegistry.set(assetUrlsAtom, {});
