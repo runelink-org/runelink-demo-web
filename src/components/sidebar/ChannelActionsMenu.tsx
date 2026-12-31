@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { ServerChannel, ServerChannelKind } from "@runelink/sdk";
-import { FolderPlus, Hash, Settings, Trash2 } from "lucide-react";
+import { Copy, FolderPlus, Hash, Settings, Trash2 } from "lucide-react";
 import { IdIcon } from "@/components/icons/IdIcon";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import type { CopyOption } from "@/components/CopyOtherSubmenu";
@@ -23,6 +23,8 @@ type ChannelActionsMenuProps = {
   onEditChannel: (channel: ServerChannel) => void;
   // Passed for categories when the user can create channels
   onCreateChild?: (kind: ServerChannelKind) => void;
+  // Passed for a document where its text is loaded
+  documentText?: string;
   className?: string;
   forceVisible?: boolean;
 };
@@ -84,6 +86,7 @@ export function ChannelActionsMenu({
   onDeleteChannel,
   onEditChannel,
   onCreateChild,
+  documentText = "",
   className,
   forceVisible = false,
 }: ChannelActionsMenuProps) {
@@ -140,6 +143,17 @@ export function ChannelActionsMenu({
           {isCategory ? "Category" : "Channel"} Settings
         </span>
       </DropdownMenuItem>
+      {documentText === "" ? null : (
+        <DropdownMenuItem
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={() => {
+            void copyToClipboard(documentText, "Copied document text.");
+          }}
+        >
+          <Copy className="size-4" />
+          <span className="font-medium">Copy Text</span>
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem
         className="cursor-pointer gap-3 rounded-xl px-3 py-2"
         onClick={() => {
