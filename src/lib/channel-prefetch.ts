@@ -29,6 +29,7 @@ import {
 import { dmChannelsAtom, findDmMembership } from "@/lib/dm-channels-store";
 import { documentsAtom, openDocument } from "@/lib/documents-store";
 import { membershipsAtom } from "@/lib/memberships-store";
+import { isOpenTextChannel } from "@/lib/message-sound";
 import {
   fetchLatestMessages,
   loadOpenedMessages,
@@ -148,7 +149,14 @@ function useRowPrefetch(
 
 // Hovering loads the same as opening does, while a row on screen only loads
 // the latest messages.
-function loadMessages(textChannelRef: TextChannelRef, isHovered: boolean) {
+function loadMessages(
+  textChannelRef: TextChannelRef,
+  isHovered: boolean
+): RequestEffect<void> {
+  // Opening it loaded these, and the reader would see a page fail to load
+  if (isHovered && isOpenTextChannel(resourceKey(textChannelRef))) {
+    return Effect.void;
+  }
   return isHovered
     ? loadOpenedMessages(textChannelRef)
     : fetchLatestMessages(textChannelRef);
@@ -197,9 +205,13 @@ function loadChannel(
 function isInServer(serverRef: ServerRef): boolean {
   const account = authAtom.pipe(getState, getActiveAccount);
   if (account === null) return false;
-  const { membershipsByUserRefKey } = getState(membershipsAtom);
-  return (membershipsByUserRefKey[userRefKey(account)] ?? []).some(
-    ({ server }) => sameResource(server, serverRef)
+  const { membershipsByUserRefKey, areMembershipsCurrent } =
+    getState(membershipsAtom);
+  return (
+    areMembershipsCurrent &&
+    (membershipsByUserRefKey[userRefKey(account)] ?? []).some(({ server }) =>
+      sameResource(server, serverRef)
+    )
   );
 }
 
@@ -212,7 +224,6 @@ export function loadLinkedPage(route: AppRoute): RequestEffect<void> {
   if (route.screen === "dm") {
     const { memberships, areMembershipsStale } = getState(dmChannelsAtom);
     const membership = findDmMembership(memberships, route.dmChannelRef);
-    // Servers are only marked stale when their order may be, so only DMs wait
     return membership === undefined || areMembershipsStale
       ? Effect.void
       : loadMessages(textChannelRefOf(membership.dm_channel), true);
@@ -224,7 +235,7 @@ export function loadLinkedPage(route: AppRoute): RequestEffect<void> {
   const channel = getState(serversAtom).serverWithChannelsByKey[
     resourceKey(serverRef)
   ]?.channels.find(({ id }) => id === channelId);
-  // A server left while disconnected can still be loaded
+  // The channels of a server left while disconnected can still be loaded
   if (!isInServer(serverRef) || !channel || channel.kind === "category") {
     return Effect.void;
   }

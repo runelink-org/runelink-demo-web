@@ -93,11 +93,18 @@ export function setOpenTextChannel(
   openTextChannelKey = textChannelKey;
 }
 
+/** Whether a text channel's messages are showing. */
+export function isOpenTextChannel(
+  textChannelKey: ResourceKey<TextChannelId>
+): boolean {
+  return textChannelKey === openTextChannelKey;
+}
+
 // Whether the reader is at a text channel's newest messages, so they see new
 // ones arrive
 function isFollowing(textChannelKey: ResourceKey<TextChannelId>): boolean {
   return (
-    textChannelKey === openTextChannelKey &&
+    isOpenTextChannel(textChannelKey) &&
     getState(messageScrollAtom)[textChannelKey] == null &&
     document.hasFocus()
   );
