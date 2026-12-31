@@ -1812,6 +1812,7 @@ export function App() {
           canManage={canDeleteSelectedServer}
           onDeselectChannel={handleDeselectChannel}
           onEditChannel={handleOpenChannelSettings}
+          onDeleteChannel={handleDeleteChannel}
         />
       );
     }

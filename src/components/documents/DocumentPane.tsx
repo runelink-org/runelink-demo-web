@@ -1,27 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resourceKey } from "@runelink/sdk";
 import type { Document, ServerChannel } from "@runelink/sdk";
-import {
-  ArrowLeft,
-  Ellipsis,
-  FileText,
-  Pencil,
-  Settings,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowLeft, FileText, Pencil, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { LatestDocument } from "@/components/documents/LatestDocument";
 import { MembersButton } from "@/components/members/MembersPane";
 import { MessageText } from "@/components/messages/MessageText";
+import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
+import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import {
   documentsAtom,
@@ -30,7 +19,7 @@ import {
 } from "@/lib/documents-store";
 import type { DocumentServerChannel } from "@/lib/runelink-store-utils";
 import { requestFailureMessage } from "@/lib/request-failure";
-import type { RequestFailure } from "@/lib/runelink-session";
+import type { RequestEffect, RequestFailure } from "@/lib/runelink-session";
 import { runPromise } from "@/lib/runtime";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
@@ -49,11 +38,13 @@ export function DocumentPane({
   canManage,
   onDeselectChannel,
   onEditChannel,
+  onDeleteChannel,
 }: {
   channel: DocumentServerChannel;
   canManage: boolean;
   onDeselectChannel: () => void;
   onEditChannel: (channel: ServerChannel) => void;
+  onDeleteChannel: (channel: ServerChannel) => RequestEffect<void>;
 }) {
   const isMounted = useIsMounted();
   const document = useAtomValue(
@@ -66,6 +57,8 @@ export function DocumentPane({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isComparing, setIsComparing] = useState(false);
+  const [channelPendingDelete, setChannelPendingDelete] =
+    useState<ServerChannel | null>(null);
   const channelRef = { host: channel.host, id: channel.id };
   // The channel changes along with its document
   const loadError = useLoadWhileConnected(
@@ -263,32 +256,16 @@ export function DocumentPane({
             Edit
           </Button>
         ) : null}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-9 rounded-full"
-                aria-label={`Open ${channel.title} menu`}
-              />
-            }
-          >
-            <Ellipsis className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem
-              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-              onClick={() => {
-                onEditChannel(channel);
-              }}
-            >
-              <Settings className="size-4" />
-              <span className="font-medium">Channel Settings</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <ChannelActionsMenu
+          channel={channel}
+          documentText={document?.body}
+          canDeleteChannel={canManage}
+          // Like the button for the members beside it
+          className="size-9 rounded-full text-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted dark:hover:bg-muted/50"
+          forceVisible
+          onEditChannel={onEditChannel}
+          onDeleteChannel={setChannelPendingDelete}
+        />
       </>
     );
   }
@@ -337,6 +314,13 @@ export function DocumentPane({
       <UnsavedChangesDialog
         dirty={edited !== null && draft !== edited.body}
         noun="document"
+      />
+      <DeleteChannelDialog
+        channel={channelPendingDelete}
+        onOpenChange={(open) => {
+          if (!open) setChannelPendingDelete(null);
+        }}
+        onDeleteChannel={onDeleteChannel}
       />
     </section>
   );
