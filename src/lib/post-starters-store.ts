@@ -8,7 +8,7 @@ import type {
 import * as Effect from "effect/Effect";
 import { appAtomRegistry, stateAtom } from "@/lib/atom-registry";
 import { mergeMessages } from "@/lib/message-cache";
-import { request } from "@/lib/runelink-session";
+import { fetchMessage } from "@/lib/message-requests";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
 // The starter messages of posts, since a forum's own messages aren't loaded as
@@ -34,11 +34,8 @@ export function storePostStarter(message: Message): void {
 export const fetchPostStarter = Effect.fn("PostStarters.fetch")(function* (
   messageRef: MessageRef
 ) {
-  const reply = yield* request({
-    type: "messages_get_by_id",
-    data: { message_ref: messageRef },
-  });
-  storePostStarter(reply.data);
+  const message = yield* fetchMessage(messageRef);
+  storePostStarter(message);
 });
 
 bindStoreToActiveAccount(() => {

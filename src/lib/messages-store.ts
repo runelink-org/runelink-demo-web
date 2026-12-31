@@ -27,6 +27,7 @@ import {
   stateAtom,
 } from "@/lib/atom-registry";
 import { messageComposerAtom } from "@/lib/message-composer-store";
+import { fetchMessage, fetchMessagePage } from "@/lib/message-requests";
 import {
   messageScrollAtom,
   setScrollPosition,
@@ -336,10 +337,7 @@ function catchUp(
   }
   const load = Effect.fn("Messages.catchUp")(
     function* (_isCurrent: () => boolean, finish: () => boolean) {
-      const page = (yield* request({
-        type: "messages_get_by_text_channel",
-        data: { text_channel_ref: textChannelRef },
-      })).data;
+      const page = yield* fetchMessagePage(textChannelRef);
       if (!finish()) return;
       behind.delete(textChannelKey);
       storeMessages(textChannelKey, page.messages);
@@ -399,11 +397,7 @@ export function fetchLatestMessages(
         const prefetched = yield* prefetch;
         if (!isCurrent()) return;
         const page =
-          prefetched?.page ??
-          (yield* request({
-            type: "messages_get_by_text_channel",
-            data: { text_channel_ref: textChannelRef },
-          })).data;
+          prefetched?.page ?? (yield* fetchMessagePage(textChannelRef));
         if (!finish()) return;
 
         const messages = [...page.messages, ...(prefetched?.updates ?? [])];
@@ -477,10 +471,7 @@ function fetchPage(
             ? current
             : { ...current, [errorField]: null }
         );
-        const page = (yield* request({
-          type: "messages_get_by_text_channel",
-          data: { text_channel_ref: textChannelRef, ...pageCursor },
-        })).data;
+        const page = yield* fetchMessagePage(textChannelRef, pageCursor);
         if (!finish()) return;
         storeMessages(textChannelKey, page.messages);
         updateWindow(textChannelKey, (current) => ({
@@ -571,13 +562,7 @@ export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
     },
   }));
   const exit = yield* Effect.exit(
-    request({
-      type: "messages_get_by_text_channel",
-      data: {
-        text_channel_ref: textChannelRef,
-        ...(target === null ? {} : { around: target }),
-      },
-    })
+    fetchMessagePage(textChannelRef, target === null ? {} : { around: target })
   );
   // Removing the channel or resetting drops the jump too.
   if (getState(messagesAtom).jumpByTextChannelKey[textChannelKey] !== jump) {
@@ -591,7 +576,7 @@ export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
   if (exit._tag === "Failure") {
     return fail(jumpFailureMessage(exit.cause, target));
   }
-  const page = exit.value.data;
+  const page = exit.value;
   const merged = mergeMessages(
     getState(messagesAtom).messagesByTextChannelKey[textChannelKey] ?? [],
     page.messages
@@ -748,7 +733,7 @@ export const createMessage = Effect.fn("Messages.create")(function* (
   textChannelRef: TextChannelRef,
   newMessage: NewMessage
 ) {
-  const { data: message } = yield* request({
+  const message = yield* request({
     type: "messages_create",
     data: {
       text_channel_ref: textChannelRef,
@@ -757,11 +742,12 @@ export const createMessage = Effect.fn("Messages.create")(function* (
       mark_read: true,
     },
   }).pipe(
-    Effect.tap(({ data }) =>
+    Effect.map(({ data }) => data),
+    Effect.tap((sent) =>
       Effect.sync(() => {
         // The host moves the position too, which may come after the reply.
         applyReadPositions([
-          { text_channel_ref: textChannelRef, message: data, marks: [] },
+          { text_channel_ref: textChannelRef, message: sent, marks: [] },
         ]);
       })
     ),
@@ -770,10 +756,7 @@ export const createMessage = Effect.fn("Messages.create")(function* (
     // channel's dropped, so it loads here. If that fails, so does this, since
     // trying again is safe.
     Effect.catchTag("RunelinkDuplicateMessageError", ({ messageRef }) =>
-      request({
-        type: "messages_get_by_id",
-        data: { message_ref: messageRef },
-      })
+      fetchMessage(messageRef)
     )
   );
 

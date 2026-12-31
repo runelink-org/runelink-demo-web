@@ -15,6 +15,7 @@ import type {
   UserRef,
   WsUpdate,
 } from "@runelink/sdk";
+import { storeAssetUrls } from "@/lib/assets-store";
 import { getState, setState } from "@/lib/atom-registry";
 import { isDeletingAccount } from "@/lib/account-deletion";
 import { channelsAtom } from "@/lib/channel-state";
@@ -449,6 +450,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "channel_deleted": {
       removeChannelState(update.data.server_ref, update.data.channel_id);
+      break;
+    }
+    case "asset_urls_updated": {
+      storeAssetUrls(update.data.host, update.data);
       break;
     }
     case "message_upserted": {

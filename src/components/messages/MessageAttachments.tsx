@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { Asset, AssetRef, Host } from "@runelink/sdk";
-import { resourceKey } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { Download, FileIcon } from "lucide-react";
 import { useState } from "react";
@@ -17,7 +16,9 @@ import {
   fetchAssetUrl,
   forgetAssetUrl,
   isImage,
+  keepAssetUrl,
   loadAssetUrls,
+  usableUrl,
 } from "@/lib/assets-store";
 import { formatSize } from "@/lib/format-size";
 import { runOrToast } from "@/lib/toast-failure";
@@ -86,10 +87,7 @@ function ImageAttachment({
 }) {
   const assetRef = { host, id: asset.id };
   // Undefined until it has loaded
-  const url = useAtomValue(
-    assetUrlsAtom,
-    (urls) => urls[resourceKey(assetRef)]
-  );
+  const url = useAtomValue(assetUrlsAtom, (urls) => usableUrl(urls, assetRef));
   // Since it last loaded. The first may be because its URL expired.
   const [failures, setFailures] = useState(0);
 
@@ -107,6 +105,7 @@ function ImageAttachment({
       className={className}
       onLoad={() => {
         setFailures(0);
+        if (url !== undefined) keepAssetUrl(assetRef, url);
       }}
       onError={() => {
         if (url === undefined) return;
@@ -166,7 +165,7 @@ export function MessageAttachments({
   const files = attachments.filter((asset) => !isImage(asset));
   const missingUrls = useAtomValue(assetUrlsAtom, (urls) =>
     images
-      .filter(({ id }) => urls[resourceKey({ host, id })] === undefined)
+      .filter(({ id }) => usableUrl(urls, { host, id }) === undefined)
       .map(({ id }) => id)
       .join(",")
   );
