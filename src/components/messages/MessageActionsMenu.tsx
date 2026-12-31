@@ -5,6 +5,7 @@ import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -66,7 +67,10 @@ export function MessageActionsMenu({
           return action === null;
         }}
       >
-        <div className="flex justify-between pb-1">
+        <DropdownMenuGroup
+          aria-label="React"
+          className="flex justify-between pb-1"
+        >
           {QUICK_EMOJI.map((emoji) => (
             <DropdownMenuItem
               key={emoji}
@@ -82,7 +86,7 @@ export function MessageActionsMenu({
               {emoji}
             </DropdownMenuItem>
           ))}
-        </div>
+        </DropdownMenuGroup>
         {onEdit ? (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"

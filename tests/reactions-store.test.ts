@@ -127,6 +127,14 @@ it("older replies and updates can't bring back removed reactions", () => {
   assert.deepEqual(shown(), { counts: {}, own: [] });
 });
 
+it("a page corrects the account's own after missed updates", () => {
+  reply(1, { "👍": 1 }, ["👍"]);
+  // Missed that the account took it back at 2
+  update(4, { "🎉": 1 }, [[bo, "🎉", true]]);
+  reply(3, {}, []);
+  assert.deepEqual(shown(), { counts: { "🎉": 1 }, own: [] });
+});
+
 it("updates that arrive out of order still change the account's own", () => {
   reply(1, { "👍": 1 }, []);
   update(3, { "👍": 2, "🎉": 1 }, [[bo, "🎉", true]]);

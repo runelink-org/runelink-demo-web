@@ -35,7 +35,10 @@ export function MessageReactions({ message }: { message: ActiveMessage }) {
               );
             }}
           >
-            <span className="text-sm leading-none">{emoji}</span>
+            {/* Hosts could send longer text */}
+            <span className="max-w-24 truncate text-sm leading-normal">
+              {emoji}
+            </span>
             {count}
           </Button>
         );
