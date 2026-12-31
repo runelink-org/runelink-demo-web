@@ -1026,7 +1026,20 @@ export function MessagesPane({
   // Whether a post opened at its start and has all fit in the view since
   const isKeptAtStartRef = useRef(false);
   const messageContentRef = useRef<HTMLDivElement | null>(null);
-  const reactions = useAtomValue(reactionsAtom);
+  // Changes with the reactions to the messages here, a post's starter included
+  const reactionsVersion = useAtomValue(reactionsAtom, (state) => {
+    const ids = selectedMessages.map((message) => message.id);
+    if (conversation?.kind === "thread") {
+      const { starter_message_id: starterId } = conversation.thread;
+      if (starterId !== null) ids.push(starterId);
+    }
+    return textChannelHost === null
+      ? ""
+      : ids
+          .map((id) => state[resourceKey({ host: textChannelHost, id })])
+          .map((reactions) => reactions?.updated_at)
+          .join(",");
+  });
   const [isFarFromNewest, setIsFarFromNewest] = useState(false);
 
   const canCompose =
@@ -1448,8 +1461,8 @@ export function MessagesPane({
     selectedChannelKey,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as messages load, unload, or arrive.
     selectedMessages,
-    // They add and remove rows below messages
-    reactions,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Reactions add and remove rows below messages.
+    reactionsVersion,
     // The list mounts after the rest of the pane
     shownMessagesKey,
     textChannelRef,
