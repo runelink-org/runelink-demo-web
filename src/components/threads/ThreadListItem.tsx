@@ -4,6 +4,7 @@ import type { ServerThread } from "@runelink/sdk";
 import { SidebarRow } from "@/components/sidebar/SidebarRow";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
 import { getAppRoutePath } from "@/lib/app-route";
+import { useLinkPrefetch } from "@/lib/channel-prefetch";
 import { threadRoute } from "@/lib/conversation";
 import {
   readPositionsAtom,
@@ -29,17 +30,20 @@ export function ThreadListItem({
   onOpenSettings,
 }: ThreadListItemProps) {
   const contextMenu = useContextActionsMenu();
+  const route = threadRoute(thread);
+  const prefetchProps = useLinkPrefetch(route);
   const unreadCount = useAtomValue(readPositionsAtom, (state) =>
     selectUnreadCount(state, textChannelRefOf(thread))
   );
   return (
     <SidebarRow
+      {...prefetchProps}
       menuTarget={contextMenu}
       label={threadTitle(thread)}
       isSelected={isSelected}
       indentPx={indentPx}
       unreadCount={unreadCount}
-      href={getAppRoutePath(threadRoute(thread))}
+      href={getAppRoutePath(route)}
       onNavigate={() => {
         onSelect(thread);
       }}

@@ -4,7 +4,7 @@ import type { RequestEffect, RequestFailure } from "@/lib/runelink-session";
 import { bindStoreToSocket } from "@/lib/runelink-store-utils";
 
 // How long opening something uses what prefetching it loaded
-const RECENT_LOAD_MS = 5000;
+export const RECENT_LOAD_MS = 5000;
 
 const recentLoads = new Map<string, Deferred.Deferred<void, RequestFailure>>();
 
@@ -44,7 +44,10 @@ export function shareRecentLoad(
   );
 }
 
-// Loads after reconnecting are for what was missed meanwhile
-bindStoreToSocket(() => {
+/** Has everything load anew, as once something loaded is removed. */
+export function forgetRecentLoads(): void {
   recentLoads.clear();
-});
+}
+
+// Loads after reconnecting are for what was missed meanwhile
+bindStoreToSocket(forgetRecentLoads);

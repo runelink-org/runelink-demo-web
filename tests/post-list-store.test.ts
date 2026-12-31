@@ -466,6 +466,9 @@ it.effect(
       const list = () =>
         postList.postListOf(registry.get(postList.postListsAtom), channel);
       assert.equal(list().isLoaded, true);
+      yield* postList.loadPostList(channel, true);
+      yield* postList.refreshPostList(channel);
+      assert.equal(requests.length, 1);
     }).pipe(Effect.provideService(sessionTag, session))
 );
 

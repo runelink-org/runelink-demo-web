@@ -5,6 +5,7 @@ import { MessageSquareText } from "lucide-react";
 import { NavigationLink } from "@/components/NavigationLink";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
+import { useLinkPrefetch } from "@/lib/channel-prefetch";
 import type { TextServerChannel } from "@/lib/runelink-store-utils";
 import { formatTimestamp } from "@/lib/format-timestamp";
 import { hourCycleAtom } from "@/lib/hour-cycle";
@@ -36,10 +37,12 @@ export function ThreadStarterCard({
 }) {
   const hourCycle = useAtomValue(hourCycleAtom);
   const started = useStartedThread(channel, message);
+  const prefetchProps = useLinkPrefetch(started?.route ?? null);
   if (started === null) return null;
   const { thread, route } = started;
   return (
     <NavigationLink
+      {...prefetchProps}
       href={getAppRoutePath(route)}
       onNavigate={() => {
         onOpenRoute(route);
