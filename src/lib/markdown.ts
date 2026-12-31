@@ -36,9 +36,17 @@ export type ListItem = {
   number: number | undefined;
   /** What it starts with, such as `1. `. */
   mark: string;
-  /** What makes it a checklist's, such as `[x] `. Numbered items have none. */
-  checkbox: string | undefined;
+  /** What makes it a checklist's. Numbered items have none. */
+  checkbox: Checkbox | undefined;
   children: Block[];
+};
+
+export type Checkbox = {
+  /** Such as `[x] `. */
+  mark: string;
+  isChecked: boolean;
+  /** Where its `x` or space is in the body. */
+  offset: number;
 };
 
 export type Alignment = "left" | "center" | "right";
@@ -105,7 +113,14 @@ export function parseMarkdown(body: string): Block[] {
   const cached = cache.get(body);
   if (cached) return cached;
   const blocks: Block[] = MAYBE_MARKDOWN.test(body)
-    ? parseBlocks(body.split(/\r?\n/u), 0)
+    ? parseBlocks(
+        body.split(/\r?\n/u),
+        // Only checkboxes need these
+        mayHaveCheckbox(body)
+          ? Array.from(body.matchAll(/\r?\n|$/gu), ({ index }) => index)
+          : [],
+        0
+      )
     : [
         {
           type: "paragraph",
@@ -118,12 +133,24 @@ export function parseMarkdown(body: string): Block[] {
   return blocks;
 }
 
+/** Whether a body may have checkboxes, without parsing it. */
+export function mayHaveCheckbox(body: string): boolean {
+  return /\[[ Xx]\] /u.test(body);
+}
+
+/** Checks or unchecks the checkbox at an offset of a body, if there is one. */
+export function toggleCheckbox(body: string, offset: number): string {
+  if (!/^\[[ Xx]\]$/u.test(body.slice(offset - 1, offset + 2))) return body;
+  const state = body[offset] === " " ? "x" : " ";
+  return body.slice(0, offset) + state + body.slice(offset + 1);
+}
+
 /** The text of a message without its Markdown, hiding its spoilers. */
 export function markdownText(body: string): string {
   return parseMarkdown(body).map(blockText).join("\n");
 }
 
-function blockText(block: Block): string {
+export function blockText(block: Block): string {
   switch (block.type) {
     case "code": {
       return block.text;
@@ -164,7 +191,16 @@ export function inlineText(nodes: Inline[], spoilerText?: string): string {
     .join("");
 }
 
-function parseBlocks(lines: string[], depth: number): Block[] {
+/**
+ * `lineEnds` is where each line ends in the body. Lines in quotes and lists have
+ * their start cut off, so offsets are counted back from the end.
+ * It is empty for a body without checkboxes.
+ */
+function parseBlocks(
+  lines: string[],
+  lineEnds: number[],
+  depth: number
+): Block[] {
   const blocks: Block[] = [];
   let textStart = 0;
   let index = 0;
@@ -230,10 +266,8 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       let end = at + 1;
       while (/^>(?: |$)/u.test(lines[end] ?? "")) end++;
       const quoted = lines.slice(at, end).map((other) => other.slice(2));
-      return {
-        block: { type: "quote", children: parseBlocks(quoted, depth + 1) },
-        end,
-      };
+      const children = parseBlocks(quoted, lineEnds.slice(at, end), depth + 1);
+      return { block: { type: "quote", children }, end };
     }
     return LIST_ITEM.test(line) ? listAt(at) : tableAt(at);
   }
@@ -275,9 +309,10 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       const [mark, { length: indent } = "", , number] = marker;
       const { length: width } = mark;
       if (isOrdered !== (number !== undefined)) break;
-      const text = (lines[end] ?? "").slice(width);
-      const checkbox = isOrdered ? undefined : CHECKBOX.exec(text)?.[0];
-      const content = [text.slice(checkbox?.length ?? 0)];
+      const start = end;
+      const text = (lines[start] ?? "").slice(width);
+      const checkboxMark = isOrdered ? undefined : CHECKBOX.exec(text)?.[0];
+      const content = [text.slice(checkboxMark?.length ?? 0)];
       end++;
       // Its other lines are indented further, with blank ones between them
       for (let next = end; next < lines.length; next++) {
@@ -292,8 +327,15 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       items.push({
         number: number === undefined ? undefined : Number(number),
         mark,
-        checkbox,
-        children: parseBlocks(content, depth + 1),
+        checkbox:
+          checkboxMark === undefined
+            ? undefined
+            : {
+                mark: checkboxMark,
+                isChecked: !checkboxMark.startsWith("[ ]"),
+                offset: (lineEnds[start] ?? 0) - text.length + 1,
+              },
+        children: parseBlocks(content, lineEnds.slice(start, end), depth + 1),
       });
     }
     return { block: { type: "list", ordered: isOrdered, items }, end };

@@ -3,21 +3,17 @@ import type { ActiveMessage, ResourceKey, TextChannelId } from "@runelink/sdk";
 import type { KeyboardEvent, SubmitEvent } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
-import { sameUserRef } from "@/lib/account-storage";
-import { getState } from "@/lib/atom-registry";
 import { sendWithFiles } from "@/lib/assets-store";
-import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { attachFilesToEdit } from "@/lib/file-input";
 import { messageComposerAtom, updateEdit } from "@/lib/message-composer-store";
 import { requestFailureMessage } from "@/lib/request-failure";
-import { request } from "@/lib/runelink-session";
-import { handleRunelinkUpdate } from "@/lib/runelink-updates";
 import { runPromise } from "@/lib/runtime";
 import {
   readTextareaSelection,
   sameTextareaSelection,
 } from "@/lib/textarea-selection";
 import { isSubmitKey } from "@/lib/touch-input";
+import { updateMessage } from "@/lib/update-message";
 
 /** The open edit of a channel's message, for the input it's written in. */
 export function useMessageEditor({
@@ -69,8 +65,7 @@ export function useMessageEditor({
   }
 
   function save() {
-    const account = authAtom.pipe(getState, getActiveAccount);
-    if (!account || isSaving) return;
+    if (isSaving) return;
     if (!body.trim() && attachments.length === 0) {
       onDelete(message);
       return;
@@ -82,34 +77,20 @@ export function useMessageEditor({
     );
     void runPromise(
       sendWithFiles(textChannelRefOf(message), added, (assetIds) =>
-        request({
-          type: "messages_update",
-          data: {
-            message_ref: { host: message.host, id: message.id },
-            message_update: {
-              // Only spaces would be shown as a blank line
-              body: body.trim() === "" ? "" : body,
-              // Omitted if unchanged, since the message may list a file that
-              // was deleted with another message, which the host would refuse
-              attachments:
-                attachments === message.attachments
-                  ? undefined
-                  : [...keptIds, ...assetIds],
-              expected_updated_at: message.updated_at,
-            },
-          },
-        }).pipe(Effect.map((reply) => reply.data))
+        updateMessage(message, {
+          // Only spaces would be shown as a blank line
+          body: body.trim() === "" ? "" : body,
+          // Omitted if unchanged, since the message may list a file that was
+          // deleted with another message, which the host would refuse
+          attachments:
+            attachments === message.attachments
+              ? undefined
+              : [...keptIds, ...assetIds],
+          expected_updated_at: message.updated_at,
+        })
       ).pipe(
         Effect.match({
-          onSuccess: (updated) => {
-            if (
-              sameUserRef(account, authAtom.pipe(getState, getActiveAccount))
-            ) {
-              handleRunelinkUpdate({
-                type: "message_upserted",
-                data: updated,
-              });
-            }
+          onSuccess: () => {
             updateEdit(channelKey, session, null);
           },
           onFailure: (failure) => {

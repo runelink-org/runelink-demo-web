@@ -58,6 +58,7 @@ export const saveDocument = Effect.fn("Documents.save")(function* (
     )
   );
   storeDocument(channelRef, reply.data);
+  return reply.data;
 });
 
 /** Removes the documents of channels that are gone. */

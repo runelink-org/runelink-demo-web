@@ -6,6 +6,7 @@ import { useState } from "react";
 import { HeaderTitleButton } from "@/components/HeaderTitleButton";
 import { LatestDocument } from "@/components/documents/LatestDocument";
 import { MembersButton } from "@/components/members/MembersPane";
+import { EditableMessageText } from "@/components/messages/EditableMessageText";
 import { MessageText } from "@/components/messages/MessageText";
 import { ChannelActionsMenu } from "@/components/sidebar/ChannelActionsMenu";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
@@ -208,7 +209,14 @@ export function DocumentPane({
     return (
       // Indented to line up with the title in the header, past its icon
       <div className="text-[15px] leading-6 wrap-anywhere whitespace-pre-wrap text-foreground/90 sm:pl-7">
-        <MessageText body={document.body} />
+        {canManage ? (
+          <EditableMessageText
+            version={document}
+            onSave={(update) => saveDocument(channelRef, update)}
+          />
+        ) : (
+          <MessageText body={document.body} />
+        )}
       </div>
     );
   }

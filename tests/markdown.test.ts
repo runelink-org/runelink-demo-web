@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "@effect/vitest";
-import { markdownText, parseMarkdown } from "../src/lib/markdown.ts";
+import {
+  markdownText,
+  parseMarkdown,
+  toggleCheckbox,
+} from "../src/lib/markdown.ts";
 import type { Block, Inline } from "../src/lib/markdown.ts";
 
 /** Shows how inline content parsed, such as `strong(a emphasis(b))`. */
@@ -15,6 +19,15 @@ function inline(nodes: Inline[]): string {
       return `${node.type}(${target}${inline(node.children)})`;
     })
     .join("");
+}
+
+function checkboxOffsets(block: Block): number[] {
+  if (block.type === "quote") return block.children.flatMap(checkboxOffsets);
+  if (block.type !== "list") return [];
+  return block.items.flatMap(({ checkbox, children }) => [
+    ...(checkbox ? [checkbox.offset] : []),
+    ...children.flatMap(checkboxOffsets),
+  ]);
 }
 
 function show(block: Block): unknown {
@@ -44,7 +57,7 @@ function show(block: Block): unknown {
         block.ordered ? "ol" : "ul",
         ...block.items.map(({ number, checkbox, children }) => [
           ...(number === undefined ? [] : [number]),
-          ...(checkbox === undefined ? [] : [{ checkbox }]),
+          ...(checkbox === undefined ? [] : [{ checkbox: checkbox.mark }]),
           ...children.map(show),
         ]),
       ];
@@ -183,6 +196,20 @@ describe("parseMarkdown", () => {
       "1. [x] a": [["ol", [1, "[x] a"]]],
     });
     assertAsTyped(["[ ] a"]);
+  });
+
+  it("finds checkboxes to toggle", () => {
+    const body =
+      "a\n\n- [ ] [ ] b\r\n  c\r\n\r\n  - [x]  d\n\n> > * [X] e\n> > \n> > \t-  [ ] [x] f";
+    const offsets = parseMarkdown(body).flatMap(checkboxOffsets);
+    assert.equal(toggleCheckbox(body, 0), body);
+    let toggled = body;
+    for (const offset of offsets) toggled = toggleCheckbox(toggled, offset);
+    assert.equal(
+      toggled,
+      "a\n\n- [x] [ ] b\r\n  c\r\n\r\n  - [ ]  d\n\n> > * [ ] e\n> > \n> > \t-  [x] [x] f"
+    );
+    assert.deepEqual(parseMarkdown(toggled).flatMap(checkboxOffsets), offsets);
   });
 
   it("parses tables", () => {
