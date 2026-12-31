@@ -61,7 +61,7 @@ interface StoredUrl {
 type AssetUrlsByKey = Record<ResourceKey<AssetId>, StoredUrl | null>;
 
 // URLs of attachments, by asset key, or null for assets that were deleted. They
-// stop working for new requests after a few minutes, but the browser still has
+// stop working for new requests after a day, but the browser still has
 // the images that it loaded from them.
 export const assetUrlsAtom = stateAtom<AssetUrlsByKey>({});
 
@@ -234,21 +234,23 @@ export const sendWithFiles = Effect.fn("Assets.sendWithFiles")(function* <
 
 const fetchAssetUrls = Effect.fn("Assets.fetchUrls")(function* (
   host: Host,
-  assetIds: readonly AssetId[]
+  assetIds: readonly AssetId[],
+  { download }: { download: boolean }
 ) {
   const { data } = yield* request({
     type: "assets_get_urls",
-    data: { host, asset_ids: assetIds },
+    data: { host, asset_ids: assetIds, download },
   });
   return new Map(data.map((url) => [url.asset_id, toStored(url)]));
 });
 
-/** Gets a new URL to download an asset, or null if it was deleted. */
-export const fetchAssetUrl = Effect.fn("Assets.fetchUrl")(function* ({
-  host,
-  id,
-}: AssetRef) {
-  const urls = yield* fetchAssetUrls(host, [id]);
+/** Gets a new URL to open or download an asset with, or null if it was
+ * deleted. */
+export const fetchAssetUrl = Effect.fn("Assets.fetchUrl")(function* (
+  { host, id }: AssetRef,
+  options: { download: boolean }
+) {
+  const urls = yield* fetchAssetUrls(host, [id], options);
   return urls.get(id)?.url ?? null;
 });
 
@@ -268,7 +270,7 @@ export const loadAssetUrls = Effect.fn("Assets.loadUrls")(function* (
     (id) => usableUrl(known, { host, id }) === undefined
   );
   if (missing.length === 0) return;
-  const urls = yield* fetchAssetUrls(host, missing);
+  const urls = yield* fetchAssetUrls(host, missing, { download: false });
   setState(assetUrlsAtom, (previous) => ({
     ...previous,
     ...Object.fromEntries(
