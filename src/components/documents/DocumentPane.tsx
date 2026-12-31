@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
   documentsAtom,
-  fetchDocument,
+  openDocument,
   saveDocument,
 } from "@/lib/documents-store";
 import type { DocumentServerChannel } from "@/lib/runelink-store-utils";
@@ -63,7 +63,7 @@ export function DocumentPane({
   const channelRef = { host: channel.host, id: channel.id };
   // The channel changes along with its document
   const loadError = useLoadWhileConnected(
-    () => fetchDocument(channelRef),
+    () => openDocument(channelRef, channel.updated_at),
     channel.updated_at
   );
 

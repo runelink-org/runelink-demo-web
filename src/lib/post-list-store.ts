@@ -17,6 +17,7 @@ import { appAtomRegistry, getState, stateAtom } from "@/lib/atom-registry";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import type { PostListQuery } from "@/lib/post-list-query";
+import { RECENT_LOAD_MS } from "@/lib/recent-loads";
 import {
   hasReadPosition,
   isReadAt,
@@ -60,6 +61,8 @@ type PostList = {
   query: PostListQuery;
   // Whether the first page for the query loaded
   isLoaded: boolean;
+  // When it did
+  loadedAt: number;
   // Where the page after those loaded starts, unless they reach the end
   next: ServerThreadPageCursor | null;
   // The count of activity in unloaded threads that the pages are current with,
@@ -90,6 +93,7 @@ function initialList(query: PostListQuery): PostList {
   return {
     query,
     isLoaded: false,
+    loadedAt: 0,
     next: null,
     activity: null,
     isLoading: false,
@@ -332,14 +336,22 @@ function updateList(
   }));
 }
 
+/** Whether a channel's list has the query. */
+export function isPostQuery(
+  channel: ChannelOfList,
+  query: PostListQuery
+): boolean {
+  const current = postListOf(getState(postListsAtom), channel).query;
+  return JSON.stringify(query) === JSON.stringify(current);
+}
+
 /** Sorts and filters a channel's list anew, unless it has the query. */
 export function setPostQuery(
   channel: ChannelOfList,
   query: PostListQuery
 ): void {
-  const current = postListOf(getState(postListsAtom), channel).query;
   // As on coming back to the list from a post, which keeps its place
-  if (JSON.stringify(query) === JSON.stringify(current)) return;
+  if (isPostQuery(channel, query)) return;
   startLoad(listKey(channel));
   scrollByKey.delete(listKey(channel));
   updateList(channel, () => initialList(query));
@@ -491,6 +503,7 @@ export const loadPostPage = Effect.fn("PostList.loadPage")(function* (
   updateList(channel, (current) => ({
     ...current,
     isLoaded: true,
+    loadedAt: page === "first" ? Date.now() : current.loadedAt,
     next,
     // The page may predate a message that moved a post into its range
     activity:
@@ -543,7 +556,11 @@ export const loadPostList = Effect.fn("PostList.load")(function* (
   if (reload && list !== undefined) {
     updateList(channel, (current) => ({
       ...current,
-      activity: null,
+      // Follows activity already if it was just prefetched
+      activity:
+        Date.now() - current.loadedAt < RECENT_LOAD_MS
+          ? current.activity
+          : null,
       openedReadPositions: null,
     }));
   }

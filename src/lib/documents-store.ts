@@ -8,9 +8,11 @@ import type {
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { appAtomRegistry, setState, stateAtom } from "@/lib/atom-registry";
+import { forgetRecentLoads, shareRecentLoad } from "@/lib/recent-loads";
 import { omitRecordKeys } from "@/lib/record";
 import { newestResource } from "@/lib/resource-version";
 import { request } from "@/lib/runelink-session";
+import type { RequestEffect } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
 
 // The documents opened or prefetched so far, which show at once when opened.
@@ -44,6 +46,20 @@ export const fetchDocument = Effect.fn("Documents.fetch")(function* (
   storeDocument(channelRef, reply.data);
 });
 
+/**
+ * Fetches a document on opening it, or ahead of that. `version` is when its
+ * channel last changed, which it does along with the document.
+ */
+export function openDocument(
+  channelRef: ServerChannelRef,
+  version: string | undefined
+): RequestEffect<void> {
+  return shareRecentLoad(
+    `document/${resourceKey(channelRef)}/${version}`,
+    fetchDocument(channelRef)
+  );
+}
+
 /** Saves a document's text. On a conflict, it fails after fetching the latest. */
 export const saveDocument = Effect.fn("Documents.save")(function* (
   channelRef: ServerChannelRef,
@@ -65,6 +81,7 @@ export const saveDocument = Effect.fn("Documents.save")(function* (
 export function removeDocuments(
   channelKeys: readonly ResourceKey<ServerChannelId>[]
 ): void {
+  forgetRecentLoads();
   appAtomRegistry.update(documentsAtom, (documents) =>
     omitRecordKeys(documents, channelKeys)
   );

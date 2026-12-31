@@ -6,6 +6,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { getAppRoutePath, parseAppLink } from "@/lib/app-route";
+import { useLinkPrefetch } from "@/lib/channel-prefetch";
 import { copyToClipboard } from "@/lib/clipboard";
 import { blockText, inlineText, parseMarkdown } from "@/lib/markdown";
 import type {
@@ -416,11 +417,13 @@ function MessageLink({
     useContextActionsMenu();
   const openLink = useContext(OpenLinkContext);
   const route = parseAppLink(href);
+  const prefetchProps = useLinkPrefetch(route);
   return (
     <>
       {route !== null && openLink !== null ? (
         <NavigationLink
           {...targetProps}
+          {...prefetchProps}
           // Keeps new tabs in the app this one is running from too
           href={getAppRoutePath(route)}
           onNavigate={() => {

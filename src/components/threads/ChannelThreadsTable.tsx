@@ -42,6 +42,7 @@ import { sameUserRef } from "@/lib/account-storage";
 import { getAppRoutePath } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
 import { authAtom, getActiveAccount } from "@/lib/auth-store";
+import { useLinkPrefetch } from "@/lib/channel-prefetch";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatThreadCliPath } from "@/lib/cli-path";
 import { formatTimestamp } from "@/lib/format-timestamp";
@@ -127,6 +128,7 @@ function ChannelThreadsTableRow({
   const hourCycle = useAtomValue(hourCycleAtom);
   const contextMenu = useContextActionsMenu();
   const route = threadRoute(thread);
+  const prefetchProps = useLinkPrefetch(route);
   return (
     <TableRow
       {...contextMenu.targetProps}
@@ -142,6 +144,7 @@ function ChannelThreadsTableRow({
       </TableCell>
       <TableCell className="max-w-80">
         <NavigationLink
+          {...prefetchProps}
           href={getAppRoutePath(route)}
           onNavigate={() => {
             onOpenRoute(route);

@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { resourceKey, textChannelRefOf } from "@runelink/sdk";
 import type {
   DmChannel,
+  ServerChannel,
+  ServerRef,
   ServerThread,
   TextChannelRef,
   UserRef,
@@ -24,13 +26,17 @@ import {
   hintedChannel,
   startChannelNavigationPrefetch,
 } from "@/lib/channel-navigation-hints";
-import { documentsAtom, fetchDocument } from "@/lib/documents-store";
+import { dmChannelsAtom, findDmMembership } from "@/lib/dm-channels-store";
+import { documentsAtom, openDocument } from "@/lib/documents-store";
+import { membershipsAtom } from "@/lib/memberships-store";
 import {
   fetchLatestMessages,
   loadOpenedMessages,
   messagesAtom,
 } from "@/lib/messages-store";
+import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import {
+  isPostQuery,
   loadPostList,
   postListsAtom,
   setPostQuery,
@@ -38,7 +44,11 @@ import {
 import { fetchPostStarter } from "@/lib/post-starters-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { connectionAtom } from "@/lib/runelink-session";
+import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
+import { serversAtom } from "@/lib/servers-store";
+import { isThreadOf, threadsAtom } from "@/lib/thread-state";
+import { isPost } from "@/lib/threads-store";
 
 const PREFETCH_DELAY_MS = 150;
 
@@ -58,6 +68,43 @@ function runInBackground(load: RequestEffect<void>): void {
   void runPromise(load.pipe(Effect.ignore));
 }
 
+// Loads what a link opens once it's hovered or focused, returning its props
+function useHoverPrefetch(
+  load: () => RequestEffect<void>,
+  // Cancels a waiting prefetch when it changes
+  connectedAccountKey: string | null = null
+) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancel = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Cancel a hover's prefetch for the previous account.
+  useEffect(() => cancel, [cancel, connectedAccountKey]);
+
+  function prefetch() {
+    cancel();
+    runInBackground(load());
+  }
+
+  return {
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType !== "mouse") return;
+      cancel();
+      timer.current = setTimeout(prefetch, PREFETCH_DELAY_MS);
+    },
+    onPointerLeave: cancel,
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (event.currentTarget.matches(":focus-visible")) prefetch();
+    },
+    onBlur: cancel,
+  };
+}
+
 // Loads what a row opens ahead of opening it, so that it opens with its content
 // ready. Rows are keyed by what they open.
 function useRowPrefetch(
@@ -72,14 +119,7 @@ function useRowPrefetch(
       : null
   );
   const [isOnScreen, setIsOnScreen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const cancel = useCallback(() => {
-    if (timer.current !== null) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
-  }, []);
+  const hoverProps = useHoverPrefetch(() => load(true), connectedAccountKey);
 
   const ref = useCallback((element: HTMLElement | null) => {
     if (!element) return undefined;
@@ -103,28 +143,7 @@ function useRowPrefetch(
     };
   }, [connectedAccountKey, isOnScreen, onScreenDelayMs]);
 
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Cancel a hover's prefetch for the previous account.
-  useEffect(() => cancel, [cancel, connectedAccountKey]);
-
-  function prefetch() {
-    cancel();
-    runInBackground(load(true));
-  }
-
-  // Props for the row's link
-  return {
-    ref,
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType !== "mouse") return;
-      cancel();
-      timer.current = setTimeout(prefetch, PREFETCH_DELAY_MS);
-    },
-    onPointerLeave: cancel,
-    onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (event.currentTarget.matches(":focus-visible")) prefetch();
-    },
-    onBlur: cancel,
-  };
+  return { ref, ...hoverProps };
 }
 
 // Hovering loads the same as opening does, while a row on screen only loads
@@ -135,9 +154,25 @@ function loadMessages(textChannelRef: TextChannelRef, isHovered: boolean) {
     : fetchLatestMessages(textChannelRef);
 }
 
+function loadThread(
+  thread: ServerThread,
+  isHovered: boolean
+): RequestEffect<void> {
+  const { host, starter_message_id: starterId } = thread;
+  const load = loadMessages(textChannelRefOf(thread), isHovered);
+  if (!isHovered || starterId === null || !isPost(thread)) return load;
+  const loadStarter = fetchPostStarter({ host, id: starterId });
+  // The replies go on loading if the starter fails to
+  return Effect.all([load, Effect.ignore(loadStarter)], {
+    concurrency: "unbounded",
+    discard: true,
+  });
+}
+
 // Opening a forum or document brings what is loaded of it up to date
 function loadChannel(
-  channel: HintedChannel,
+  // An earlier visit's hint doesn't have its version
+  channel: HintedChannel & { updated_at?: string },
   isHovered: boolean
 ): RequestEffect<void> {
   const channelRef = { host: channel.host, id: channel.id };
@@ -154,9 +189,67 @@ function loadChannel(
     case "document": {
       return key in getState(documentsAtom)
         ? Effect.void
-        : fetchDocument(channelRef);
+        : openDocument(channelRef, channel.updated_at);
     }
   }
+}
+
+function isInServer(serverRef: ServerRef): boolean {
+  const account = authAtom.pipe(getState, getActiveAccount);
+  if (account === null) return false;
+  const { membershipsByUserRefKey } = getState(membershipsAtom);
+  return (membershipsByUserRefKey[userRefKey(account)] ?? []).some(
+    ({ server }) => sameResource(server, serverRef)
+  );
+}
+
+/**
+ * Loads what a link opens. Anyone can link to anything, so this only loads what
+ * the client knows that the user can open. Asking about anything else could tell
+ * a host that the user is reading the link.
+ */
+export function loadLinkedPage(route: AppRoute): RequestEffect<void> {
+  if (route.screen === "dm") {
+    const { memberships, areMembershipsStale } = getState(dmChannelsAtom);
+    const membership = findDmMembership(memberships, route.dmChannelRef);
+    // Servers are only marked stale when their order may be, so only DMs wait
+    return membership === undefined || areMembershipsStale
+      ? Effect.void
+      : loadMessages(textChannelRefOf(membership.dm_channel), true);
+  }
+  if (route.screen !== "channel" && route.screen !== "thread") {
+    return Effect.void;
+  }
+  const { serverRef, channelId } = route;
+  const channel = getState(serversAtom).serverWithChannelsByKey[
+    resourceKey(serverRef)
+  ]?.channels.find(({ id }) => id === channelId);
+  // A server left while disconnected can still be loaded
+  if (!isInServer(serverRef) || !channel || channel.kind === "category") {
+    return Effect.void;
+  }
+  if (route.screen === "thread") {
+    const key = resourceKey({ host: serverRef.host, id: route.threadId });
+    const thread = getState(threadsAtom).threadByKey[key];
+    return thread !== undefined && isThreadOf(thread, serverRef, channelId)
+      ? loadThread(thread, true)
+      : Effect.void;
+  }
+  // A list keeps its sort and filters until it's opened with others
+  return channel.kind === "forum" &&
+    !isPostQuery(channel, route.postListQuery ?? DEFAULT_POST_LIST_QUERY)
+    ? Effect.void
+    : loadChannel(channel, true);
+}
+
+/**
+ * Prefetches what a link in the app opens once it's hovered or focused,
+ * returning props for the link.
+ */
+export function useLinkPrefetch(route: AppRoute | null) {
+  return useHoverPrefetch(() =>
+    route === null ? Effect.void : loadLinkedPage(route)
+  );
 }
 
 /** Prefetches a DM channel's messages, returning props for its row's link. */
@@ -168,25 +261,18 @@ export function useMessagePrefetch(dmChannel: DmChannel) {
 
 /** Prefetches a post's messages, returning props for its card's link. */
 export function usePostPrefetch(thread: ServerThread) {
-  const { host, starter_message_id: starterId } = thread;
-  return useRowPrefetch((isHovered) => {
-    const load = loadMessages(textChannelRefOf(thread), isHovered);
-    if (!isHovered || starterId === null) return load;
-    const loadStarter = fetchPostStarter({ host, id: starterId });
-    // The replies go on loading if the starter fails to
-    return Effect.all([load, Effect.ignore(loadStarter)], {
-      concurrency: "unbounded",
-      discard: true,
-    });
+  return useRowPrefetch(
+    (isHovered) => loadThread(thread, isHovered),
     // So that posts scrolled past in a long forum don't load
-  }, PREFETCH_DELAY_MS);
+    PREFETCH_DELAY_MS
+  );
 }
 
 /**
  * Prefetches a server channel's latest messages, first posts, or document,
  * returning props for its row's link.
  */
-export function useChannelPrefetch(channel: HintedChannel) {
+export function useChannelPrefetch(channel: ServerChannel & HintedChannel) {
   return useRowPrefetch((isHovered) => loadChannel(channel, isHovered));
 }
 
