@@ -102,6 +102,7 @@ function message(host: Host, body = "hello"): ActiveMessage {
     thread_id: null,
     body,
     attachments: [],
+    reactions: null,
     deleted_at: null,
     edited_at: null,
     displayed_created_at: null,

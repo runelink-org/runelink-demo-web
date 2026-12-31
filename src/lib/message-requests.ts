@@ -1,9 +1,11 @@
 import type { MessageId, MessageRef, TextChannelRef } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { storeAssetUrls } from "@/lib/assets-store";
+import { storeReactions } from "@/lib/reactions-store";
 import { request } from "@/lib/runelink-session";
 
-/** Gets a page of messages, and keeps the URLs of their attachments. */
+/** Gets a page of messages, and keeps their reactions and the URLs of their
+ * attachments. */
 export const fetchMessagePage = Effect.fn("Messages.fetchPage")(function* (
   textChannelRef: TextChannelRef,
   cursor: {
@@ -22,10 +24,11 @@ export const fetchMessagePage = Effect.fn("Messages.fetchPage")(function* (
     },
   });
   storeAssetUrls(textChannelRef.host, page);
+  storeReactions(page.messages);
   return page;
 });
 
-/** Gets a message, and keeps the URLs of its attachments. */
+/** Gets a message, and keeps its reactions and the URLs of its attachments. */
 export const fetchMessage = Effect.fn("Messages.fetchOne")(function* (
   messageRef: MessageRef
 ) {
@@ -35,5 +38,6 @@ export const fetchMessage = Effect.fn("Messages.fetchOne")(function* (
   });
   const { asset_urls, deferred_asset_urls, ...message } = data;
   storeAssetUrls(messageRef.host, { asset_urls, deferred_asset_urls });
+  storeReactions([message]);
   return message;
 });

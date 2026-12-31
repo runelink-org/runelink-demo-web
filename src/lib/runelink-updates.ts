@@ -69,6 +69,7 @@ import {
   userRefKey,
   ownedTextChannelRefOf,
 } from "@/lib/runelink-store-utils";
+import { applyReactionsUpdate } from "@/lib/reactions-store";
 import {
   applyReadPositions,
   markReadPositionsForReload,
@@ -458,6 +459,10 @@ export function handleRunelinkUpdate(update: WsUpdate): void {
     }
     case "message_upserted": {
       handleMessageUpsert(update.data);
+      break;
+    }
+    case "reactions_updated": {
+      applyReactionsUpdate(update.data);
       break;
     }
     case "profile_upserted": {

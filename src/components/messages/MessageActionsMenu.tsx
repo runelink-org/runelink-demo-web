@@ -9,7 +9,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatMessageCliPath } from "@/lib/cli-path";
+import { setReaction } from "@/lib/reactions-store";
+import { runOrToast } from "@/lib/toast-failure";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
+
+const QUICK_EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 
 type MessageActionsMenuProps = {
   contextMenu: ReturnType<typeof useContextActionsMenu>;
@@ -62,6 +66,23 @@ export function MessageActionsMenu({
           return action === null;
         }}
       >
+        <div className="flex justify-between pb-1">
+          {QUICK_EMOJI.map((emoji) => (
+            <DropdownMenuItem
+              key={emoji}
+              className="size-8 cursor-pointer justify-center rounded-xl p-0 text-lg"
+              aria-label={`React with ${emoji}`}
+              onClick={() => {
+                runOrToast(
+                  "Couldn't add reaction",
+                  setReaction(message, emoji, true)
+                );
+              }}
+            >
+              {emoji}
+            </DropdownMenuItem>
+          ))}
+        </div>
         {onEdit ? (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"
