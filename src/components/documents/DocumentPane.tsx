@@ -248,20 +248,21 @@ export function DocumentPane({
         </>
       );
     }
-    if (!canManage) return null;
     return (
       <>
-        <Button
-          type="button"
-          size="sm"
-          disabled={document === null}
-          onClick={() => {
-            if (document !== null) startEditing(document);
-          }}
-        >
-          <Pencil className="size-4" />
-          Edit
-        </Button>
+        {canManage ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={document === null}
+            onClick={() => {
+              if (document !== null) startEditing(document);
+            }}
+          >
+            <Pencil className="size-4" />
+            Edit
+          </Button>
+        ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

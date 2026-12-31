@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { ServerChannel, ServerChannelKind } from "@runelink/sdk";
-import { FolderPlus, Hash, Pencil, Trash2 } from "lucide-react";
+import { FolderPlus, Hash, Settings, Trash2 } from "lucide-react";
 import { IdIcon } from "@/components/icons/IdIcon";
 import { CopyOtherSubmenu } from "@/components/CopyOtherSubmenu";
 import type { CopyOption } from "@/components/CopyOtherSubmenu";
@@ -129,19 +129,17 @@ export function ChannelActionsMenu({
           <DropdownMenuSeparator />
         </>
       ) : null}
-      {canDeleteChannel ? (
-        <DropdownMenuItem
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          onClick={() => {
-            editOnCloseRef.current = true;
-          }}
-        >
-          <Pencil className="size-4" />
-          <span className="font-medium">
-            Edit {isCategory ? "Category" : "Channel"}
-          </span>
-        </DropdownMenuItem>
-      ) : null}
+      <DropdownMenuItem
+        className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+        onClick={() => {
+          editOnCloseRef.current = true;
+        }}
+      >
+        <Settings className="size-4" />
+        <span className="font-medium">
+          {isCategory ? "Category" : "Channel"} Settings
+        </span>
+      </DropdownMenuItem>
       <DropdownMenuItem
         className="cursor-pointer gap-3 rounded-xl px-3 py-2"
         onClick={() => {

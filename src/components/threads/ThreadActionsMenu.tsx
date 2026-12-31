@@ -91,17 +91,15 @@ export function ThreadActionsMenu({
         return false;
       }}
     >
-      {canManage ? (
-        <DropdownMenuItem
-          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-          onClick={() => {
-            settingsOnCloseRef.current = true;
-          }}
-        >
-          <Settings className="size-4" />
-          <span className="font-medium">{noun} Settings</span>
-        </DropdownMenuItem>
-      ) : null}
+      <DropdownMenuItem
+        className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+        onClick={() => {
+          settingsOnCloseRef.current = true;
+        }}
+      >
+        <Settings className="size-4" />
+        <span className="font-medium">{noun} Settings</span>
+      </DropdownMenuItem>
       {canManage ? (
         <DropdownMenuItem
           className="cursor-pointer gap-3 rounded-xl px-3 py-2"

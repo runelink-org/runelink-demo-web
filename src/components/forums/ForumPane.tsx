@@ -279,17 +279,15 @@ export function ForumPane({
                   <CheckCheck className="size-4" />
                   <span className="font-medium">Mark All as Read</span>
                 </DropdownMenuItem>
-                {canManage ? (
-                  <DropdownMenuItem
-                    className="cursor-pointer gap-3 rounded-xl px-3 py-2"
-                    onClick={() => {
-                      onEditChannel(channel);
-                    }}
-                  >
-                    <Settings className="size-4" />
-                    <span className="font-medium">Channel Settings</span>
-                  </DropdownMenuItem>
-                ) : null}
+                <DropdownMenuItem
+                  className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+                  onClick={() => {
+                    onEditChannel(channel);
+                  }}
+                >
+                  <Settings className="size-4" />
+                  <span className="font-medium">Channel Settings</span>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <MembersButton />
