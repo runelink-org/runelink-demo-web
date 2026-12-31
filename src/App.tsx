@@ -914,7 +914,7 @@ export function App() {
         canModerateMembers: isOpenDmAdmin,
       };
     }
-    if (placeServerRef === null || route.screen === "account-settings") {
+    if (placeServerRef === null || isAccountSettingsOpen) {
       return null;
     }
     return {
@@ -924,10 +924,10 @@ export function App() {
     };
   }, [
     canModeratePlace,
+    isAccountSettingsOpen,
     isOpenDmAdmin,
     openDmChannel,
     placeServerRef,
-    route.screen,
   ]);
   const isChannelSettingsOpen =
     route.screen === "channel-settings" || route.screen === "thread-settings";
