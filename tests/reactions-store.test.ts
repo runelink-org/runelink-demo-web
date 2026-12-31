@@ -127,6 +127,12 @@ it("older replies and updates can't bring back removed reactions", () => {
   assert.deepEqual(shown(), { counts: {}, own: [] });
 });
 
+it("a later reply of the same time drops a deleted account's reactions", () => {
+  reply(1, { "👍": 1 }, []);
+  reply(1, {}, []);
+  assert.deepEqual(shown(), { counts: {}, own: [] });
+});
+
 it("a page corrects the account's own after missed updates", () => {
   reply(1, { "👍": 1 }, ["👍"]);
   // Missed that the account took it back at 2
