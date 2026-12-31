@@ -5,9 +5,10 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -37,9 +38,10 @@ export function MembersButton() {
 type MembersPaneToggleProps = {
   isOpen: boolean;
   onToggle: () => void;
+  ref: Ref<HTMLButtonElement>;
 };
 
-function MembersPaneToggle({ isOpen, onToggle }: MembersPaneToggleProps) {
+function MembersPaneToggle({ isOpen, onToggle, ref }: MembersPaneToggleProps) {
   const label = isOpen ? "Hide members" : "Show members";
 
   return (
@@ -47,6 +49,7 @@ function MembersPaneToggle({ isOpen, onToggle }: MembersPaneToggleProps) {
       <TooltipTrigger
         render={
           <Button
+            ref={ref}
             type="button"
             variant="ghost"
             size="icon"
@@ -102,6 +105,9 @@ export function MembersPaneLayout({
   const [isOpen, setIsOpen] = useState(loadStoredMembersPaneOpen);
   const [width, setWidth] = useState(loadStoredMembersPaneWidth);
   const hasPane = Boolean(members);
+  // Set by toggling until the other toggle, which replaces the pressed one,
+  // mounts and takes over focus. One mounting with another page doesn't.
+  const isFocusMovingRef = useRef(false);
 
   useEffect(() => {
     trySetItem(MEMBERS_PANE_WIDTH_KEY, String(width));
@@ -111,12 +117,23 @@ export function MembersPaneLayout({
     const nextIsOpen = !isOpen;
     setIsOpen(nextIsOpen);
     trySetItem(MEMBERS_PANE_OPEN_KEY, String(nextIsOpen));
+    isFocusMovingRef.current = true;
   }, [isOpen]);
+
+  const toggleRef = useCallback((toggle: HTMLButtonElement | null) => {
+    if (toggle === null || !isFocusMovingRef.current) return;
+    isFocusMovingRef.current = false;
+    toggle.focus();
+  }, []);
 
   const membersButton = useMemo(() => {
     if (hasPane) {
       return isOpen ? null : (
-        <MembersPaneToggle isOpen={false} onToggle={handleToggle} />
+        <MembersPaneToggle
+          ref={toggleRef}
+          isOpen={false}
+          onToggle={handleToggle}
+        />
       );
     }
     return onOpenMembers === undefined ? null : (
@@ -131,7 +148,7 @@ export function MembersPaneLayout({
         <Users className="size-4" />
       </Button>
     );
-  }, [handleToggle, hasPane, isOpen, onOpenMembers]);
+  }, [handleToggle, hasPane, isOpen, onOpenMembers, toggleRef]);
 
   function handleResizeStart(event: React.PointerEvent<HTMLButtonElement>) {
     event.preventDefault();
@@ -149,10 +166,12 @@ export function MembersPaneLayout({
     function handlePointerUp() {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
     }
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
   }
 
   return (
@@ -164,7 +183,7 @@ export function MembersPaneLayout({
         <>
           <button
             type="button"
-            className="group relative flex w-3 shrink-0 cursor-col-resize items-stretch justify-center bg-sidebar/40 transition hover:bg-sidebar-accent/60"
+            className="group relative flex w-3 shrink-0 cursor-col-resize touch-none items-stretch justify-center bg-sidebar/40 transition hover:bg-sidebar-accent/60"
             aria-label="Resize members pane"
             onPointerDown={handleResizeStart}
           >
@@ -185,7 +204,11 @@ export function MembersPaneLayout({
               >
                 Members
               </p>
-              <MembersPaneToggle isOpen onToggle={handleToggle} />
+              <MembersPaneToggle
+                ref={toggleRef}
+                isOpen
+                onToggle={handleToggle}
+              />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 py-4">
               {members}
