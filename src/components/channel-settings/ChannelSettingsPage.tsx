@@ -1,8 +1,10 @@
+import { serverRefOf } from "@runelink/sdk";
 import type { ServerChannel } from "@runelink/sdk";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { DangerZone, DangerZoneAction } from "@/components/DangerZone";
+import { MembersLink } from "@/components/members/MembersLink";
 import { DeleteChannelDialog } from "@/components/sidebar/DeleteChannelDialog";
 import { Button } from "@/components/ui/button";
 import { UnsavedChangesDialog } from "@/components/UnsavedChangesDialog";
@@ -227,6 +229,13 @@ function ChannelSettingsForm({
       }}
     >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+        {channel.kind === "category" ? null : (
+          <MembersLink
+            serverRef={serverRefOf(channel)}
+            channelId={channel.id}
+            onOpenRoute={onOpenRoute}
+          />
+        )}
         <section>
           <h2 className="text-base font-semibold text-foreground">Overview</h2>
           <form
