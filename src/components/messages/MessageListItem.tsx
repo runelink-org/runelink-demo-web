@@ -8,6 +8,7 @@ import type { ActiveMessage, MessageId } from "@runelink/sdk";
 import { MessageActionsMenu } from "./MessageActionsMenu";
 import { MessageAttachments } from "./MessageAttachments";
 import { EditableMessageText } from "./EditableMessageText";
+import { MessageReactions } from "./MessageReactions";
 import { MessageText } from "./MessageText";
 import { PlaceUserActionsMenu } from "@/components/profiles/PlaceUserActionsMenu";
 import { useProfileActions } from "@/lib/profile-actions-context";
@@ -346,6 +347,7 @@ function MessageListItemContent({
                 )}
               </>
             )}
+            <MessageReactions message={message} />
             {channel ? (
               <ThreadStarterCard
                 channel={channel}

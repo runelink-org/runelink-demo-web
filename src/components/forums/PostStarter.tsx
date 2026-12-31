@@ -27,6 +27,7 @@ function previewedStarter(thread: ServerThread): ActiveMessage | null {
     body: preview.body,
     // Previews leave them out
     attachments: [],
+    reactions: null,
     reply_to: null,
     reply_preview: null,
     thread_id: thread.id,
