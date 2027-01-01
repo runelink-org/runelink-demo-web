@@ -6,7 +6,12 @@ import { request } from "@/lib/runelink-session";
 /** Gets a page of messages, and keeps the URLs of their attachments. */
 export const fetchMessagePage = Effect.fn("Messages.fetchPage")(function* (
   textChannelRef: TextChannelRef,
-  cursor: { before?: MessageId; after?: MessageId; around?: MessageId } = {}
+  cursor: {
+    before?: MessageId;
+    after?: MessageId;
+    around?: MessageId;
+    around_time?: string;
+  } = {}
 ) {
   const { data: page } = yield* request({
     type: "messages_get_by_text_channel",

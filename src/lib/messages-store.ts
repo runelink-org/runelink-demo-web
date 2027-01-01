@@ -61,10 +61,13 @@ export type MessageWindow = {
   newerError: string | null;
 };
 
-// A move of a text channel's window that is loading: to a message, or to
-// the newest messages for a null target. Its identity tells it apart from a
-// later move.
-export type MessageWindowJump = { target: MessageId | null };
+// Where to move a text channel's window: a message, a time, or the newest
+// messages for null
+type MessageJumpTarget = MessageId | { time: string } | null;
+
+// A move of a text channel's window that is loading. Its identity tells it
+// apart from a later move.
+export type MessageWindowJump = { target: MessageJumpTarget };
 
 // The messages around where the reader is, which unloading keeps. Null ends
 // keep everything loaded on that side.
@@ -525,7 +528,7 @@ export function fetchNewerMessages(
 // channel is a bad request.
 function jumpFailureMessage(
   cause: Cause.Cause<RequestFailure>,
-  target: MessageId | null
+  target: MessageJumpTarget
 ): string {
   const error = cause.pipe(Cause.findErrorOption, Option.getOrUndefined);
   if (
@@ -540,15 +543,22 @@ function jumpFailureMessage(
     : requestFailureMessage(error);
 }
 
+function jumpCursor(target: MessageJumpTarget) {
+  if (target === null) return {};
+  return typeof target === "string"
+    ? { around: target }
+    : { around_time: target.time };
+}
+
 /**
- * Moves a loaded text channel's window to a message and the messages around
- * it, or to the newest messages for a null target, and unloads the rest. The
+ * Moves a loaded text channel's window to a message or time and the messages
+ * around it, or to the newest messages for a null target, and unloads the rest. The
  * window stays as it was until the page lands, and a later jump supersedes
  * this one. Gives why it failed, if it did.
  */
 export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
   textChannelRef: TextChannelRef,
-  target: MessageId | null
+  target: MessageJumpTarget
 ) {
   const textChannelKey = resourceKey(textChannelRef);
   if (!(textChannelKey in getState(messagesAtom).windowByTextChannelKey)) {
@@ -562,7 +572,7 @@ export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
     },
   }));
   const exit = yield* Effect.exit(
-    fetchMessagePage(textChannelRef, target === null ? {} : { around: target })
+    fetchMessagePage(textChannelRef, jumpCursor(target))
   );
   // Removing the channel or resetting drops the jump too.
   if (getState(messagesAtom).jumpByTextChannelKey[textChannelKey] !== jump) {
@@ -586,7 +596,7 @@ export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
   const targetMessage = page.messages.some((message) => message.id === target)
     ? merged.find((message) => message.id === target)
     : undefined;
-  if (target !== null && targetMessage === undefined) {
+  if (typeof target === "string" && targetMessage === undefined) {
     return fail("The linked message could not be found.");
   }
   if (targetMessage !== undefined && targetMessage.deleted_at !== null) {
