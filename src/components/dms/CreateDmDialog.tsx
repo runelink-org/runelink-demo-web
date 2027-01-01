@@ -44,6 +44,7 @@ export function CreateDmDialog({ onClose, onCreateDm }: CreateDmDialogProps) {
       onClose={onClose}
       title="New Message"
       label="Users"
+      isIdentifier
       placeholder="user@runelink.chat"
       submitLabel="Start"
       pendingLabel="Starting..."

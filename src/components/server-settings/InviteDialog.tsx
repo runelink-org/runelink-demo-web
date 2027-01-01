@@ -198,6 +198,9 @@ export function InviteDialog({
               <Label htmlFor="invite-user">User</Label>
               <Input
                 id="invite-user"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={user}
                 onChange={(event) => {
                   setUser(event.target.value);

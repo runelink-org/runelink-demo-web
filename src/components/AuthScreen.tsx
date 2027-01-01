@@ -230,6 +230,9 @@ export function AuthScreen({
                     <Input
                       id="auth-host"
                       autoComplete="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       placeholder={DEFAULT_HOST}
                       value={host}
                       onChange={(event) => {
@@ -248,6 +251,9 @@ export function AuthScreen({
                     id="auth-name"
                     autoFocus={!shouldFocusPassword}
                     autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="enter your username"
                     maxLength={MAX_USERNAME_LENGTH}
                     value={name}

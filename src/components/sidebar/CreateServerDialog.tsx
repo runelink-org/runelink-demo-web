@@ -132,6 +132,9 @@ function CreateServerDialogForm({
         <Label htmlFor="server-host">Host</Label>
         <Input
           id="server-host"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={host}
           onChange={(event) => {
             setHost(event.target.value);

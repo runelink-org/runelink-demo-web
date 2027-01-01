@@ -19,6 +19,7 @@ export function CreateLinkedAccountDialog({
       onClose={onClose}
       title="Create Linked Account"
       label="Username"
+      isIdentifier
       submitLabel="Create"
       pendingLabel="Creating..."
       onSubmit={(name) =>

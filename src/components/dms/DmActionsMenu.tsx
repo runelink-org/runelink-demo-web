@@ -199,6 +199,7 @@ export function DmActionsMenu({
           onClose={closeDialog}
           title="Add Member"
           label="User"
+          isIdentifier
           placeholder="user@runelink.chat"
           submitLabel="Add Member"
           pendingLabel="Adding..."
