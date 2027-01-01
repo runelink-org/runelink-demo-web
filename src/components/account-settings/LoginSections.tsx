@@ -6,6 +6,7 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
+import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { CreateApiTokenDialog } from "@/components/account-settings/CreateApiTokenDialog";
@@ -18,6 +19,12 @@ import { UserLabel } from "@/components/members/UserLabel";
 import { TextInputDialog } from "@/components/TextInputDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { appDomain } from "@/lib/app-authorization";
 import { accountStorageKey } from "@/lib/account-storage";
 import { authAtom, selectAccount } from "@/lib/auth-store";
@@ -32,6 +39,7 @@ import {
   loadLogins,
   loginsAtom,
   logOut,
+  renameApiToken,
 } from "@/lib/logins-store";
 import { logInLinkedAccount } from "@/lib/runelink-session";
 import { userRefKey } from "@/lib/runelink-store-utils";
@@ -48,6 +56,7 @@ type LoginDialog =
   | { kind: "create-password" }
   | { kind: "create-linked-account" }
   | { kind: "create-token" }
+  | { kind: "rename-token"; login: Login }
   | { kind: "delete-login"; login: Login }
   | { kind: "log-out" };
 
@@ -200,13 +209,15 @@ export function LoginSections({ account }: { account: UserRef }) {
             title={login.name ?? "Unnamed token"}
             detail={loginDetail(login, hourCycle)}
           >
-            <OutlineButton
-              onClick={() => {
+            <ApiTokenMenu
+              name={login.name ?? "Unnamed token"}
+              onRename={() => {
+                setDialog({ kind: "rename-token", login });
+              }}
+              onRevoke={() => {
                 setDialog({ kind: "delete-login", login });
               }}
-            >
-              Revoke
-            </OutlineButton>
+            />
           </SettingsRow>
         ))}
       </SettingsList>
@@ -282,6 +293,20 @@ export function LoginSections({ account }: { account: UserRef }) {
         <CreateApiTokenDialog
           onClose={closeDialog}
           onCreated={setCreatedToken}
+        />
+      ) : null}
+      {dialog?.kind === "rename-token" ? (
+        <TextInputDialog
+          onClose={closeDialog}
+          title="Rename Token"
+          label="Name"
+          isIdentifier
+          initialValue={dialog.login.name ?? ""}
+          submitLabel="Save"
+          pendingLabel="Saving..."
+          onSubmit={(name) =>
+            renameApiToken(dialog.login.id, name).pipe(Effect.as(null))
+          }
         />
       ) : null}
       {dialog?.kind === "delete-login" ? (
@@ -402,6 +427,51 @@ function DeleteLoginDialog({
       onOpenChange={onClose}
       onConfirm={() => deleteLogin(login)}
     />
+  );
+}
+
+function ApiTokenMenu({
+  name,
+  onRename,
+  onRevoke,
+}: {
+  name: string;
+  onRename: () => void;
+  onRevoke: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground"
+            aria-label={`Open ${name} menu`}
+          />
+        }
+      >
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuItem
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={onRename}
+        >
+          <Pencil className="size-4" />
+          <span className="font-medium">Rename</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          variant="destructive"
+          className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+          onClick={onRevoke}
+        >
+          <Trash2 className="size-4" />
+          <span className="font-medium">Revoke</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

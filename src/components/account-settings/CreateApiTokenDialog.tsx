@@ -38,6 +38,7 @@ export function CreateApiTokenDialog({
       onClose={onClose}
       title="Create Token"
       label="Name"
+      isIdentifier
       submitLabel="Create"
       pendingLabel="Creating..."
       onSubmit={(name) =>
