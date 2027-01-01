@@ -1,6 +1,7 @@
 import type {
   AppAuthorizationRequest,
   Login,
+  LoginId,
   LoginSession,
   LoginSessionId,
   NewApiToken,
@@ -130,6 +131,24 @@ export const createApiToken = Effect.fn("Logins.createApiToken")(function* (
     logins: [...logins.filter(({ id }) => id !== data.login.id), data.login],
   }));
   return data;
+});
+
+export const renameApiToken = Effect.fn("Logins.renameApiToken")(function* (
+  loginId: LoginId,
+  name: string
+) {
+  const { data } = yield* request({
+    type: "logins_update_api_token",
+    data: { login_id: loginId, api_token_update: { name } },
+  }).pipe(
+    // Another client already revoked it
+    Effect.tapErrorTag("RunelinkNotFoundError", () =>
+      Effect.ignore(loadLogins())
+    )
+  );
+  changeLoaded(({ logins }) => ({
+    logins: logins.map((login) => (login.id === data.id ? data : login)),
+  }));
 });
 
 /** Whether deleting a login logs out this client. */
