@@ -564,7 +564,7 @@ function SettingsRow({
             <Badge variant="secondary">{badge}</Badge>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">{detail}</p>
+        <p className="text-xs wrap-anywhere text-muted-foreground">{detail}</p>
       </div>
       {children}
     </li>
