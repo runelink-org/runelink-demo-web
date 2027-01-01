@@ -1,4 +1,3 @@
-import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
@@ -1020,8 +1019,11 @@ export function MessagesPane({
   const previousChannelKeyRef = useRef<ResourceKey<TextChannelId> | null>(null);
   // Whether the channel decided where to open, once each time it opens
   const hasOpenedRef = useRef(false);
-  // Whether the reader had a place in the channel before it opened
+  // Whether the reader had a place in the channel before it opened, since the
+  // view can save one before the read positions load
   const hadPlaceRef = useRef(false);
+  // Whether a post opened at its start and has all fit in the view since
+  const isKeptAtStartRef = useRef(false);
   const messageContentRef = useRef<HTMLDivElement | null>(null);
   const [isFarFromNewest, setIsFarFromNewest] = useState(false);
 
@@ -1035,10 +1037,12 @@ export function MessagesPane({
       : null;
   const isPostStartShown = openPost !== null && messageWindow?.before == null;
   const activeMessages = useMemo(
-    () => selectedMessages.filter((message) => message.deleted_at === null),
+    () =>
+      selectedMessages.filter(
+        (message): message is ActiveMessage => message.deleted_at === null
+      ),
     [selectedMessages]
   );
-  const hasMessages = activeMessages.length > 0;
   const isJumpingToPresent = messageJump?.target === null;
   const hasTarget = targetMessageId != null && targetMessageId !== "";
   // The window moves to it
@@ -1124,6 +1128,7 @@ export function MessagesPane({
     isScrollingToNewestRef.current = false;
     // Each time a channel opens, it decides where to open again
     hasOpenedRef.current = false;
+    isKeptAtStartRef.current = false;
     hadPlaceRef.current =
       selectedChannelKey !== null &&
       getState(messageScrollAtom)[selectedChannelKey] !== undefined;
@@ -1195,19 +1200,22 @@ export function MessagesPane({
       setNewMessages(null);
       // Only members have positions in a post, so to others its replies are as
       // new as its starter
-      const isNewToReader = summary === undefined && !hadPlaceRef.current;
       if (
         openPost === null ||
         hasTarget ||
         saved != null ||
-        (hasMessages && !isNewToReader)
+        (activeMessages.length > 0 &&
+          (summary !== undefined || hadPlaceRef.current))
       ) {
         return;
       }
       setScrollPosition(selectedChannelKey, "start");
+      isKeptAtStartRef.current = true;
       hasRestoredScrollRef.current = false;
       if (messageWindow.before !== null) {
-        void runPromise(moveWindow(textChannelRef, { time: EARLIEST_TIME }));
+        void runPromise(
+          moveWindow(textChannelRef, { around_time: EARLIEST_TIME })
+        );
       }
       return;
     }
@@ -1239,13 +1247,12 @@ export function MessagesPane({
     if (!isFirstUnreadLoaded) {
       void runPromise(
         moveWindow(textChannelRef, {
-          time: readMessage?.created_at ?? EARLIEST_TIME,
+          around_time: readMessage?.created_at ?? EARLIEST_TIME,
         })
       );
     }
   }, [
     activeMessages,
-    hasMessages,
     hasTarget,
     isFirstUnreadRequested,
     isMessagesLoading,
@@ -1298,9 +1305,7 @@ export function MessagesPane({
   // Marks the newest messages read while the reader follows them
   const markFollowedRead = useCallback(() => {
     const element = scrollContainerRef.current;
-    const newest = Option.getOrUndefined(
-      Arr.findLast(selectedMessages, (message) => message.deleted_at === null)
-    );
+    const newest = activeMessages.at(-1);
     if (
       textChannelRef === null ||
       element === null ||
@@ -1313,7 +1318,7 @@ export function MessagesPane({
       return;
     }
     void runPromise(markRead(textChannelRef, newest));
-  }, [isAtBottom, isAtPresent, selectedMessages, textChannelRef]);
+  }, [activeMessages, isAtBottom, isAtPresent, textChannelRef]);
 
   useEffect(() => {
     markFollowedRead();
@@ -1338,26 +1343,23 @@ export function MessagesPane({
 
   // Notes where the reader is: to keep it as messages load or unload, and to
   // restore it on coming back. At the bottom of the newest messages, it's
-  // null, and the reader follows new ones. A post without replies has none to
-  // follow, even if it all fits, so its starter loading keeps it at its start.
+  // null, and the reader follows new ones.
   const recordScrollPosition = useCallback(
     (element: HTMLDivElement) => {
       if (selectedChannelKey === null) return;
       const isAtNewest = isAtBottom(element) && isAtPresent;
-      if (
-        isPostStartShown &&
-        distanceFromStart(element) < 1 &&
-        !(isAtNewest && hasMessages)
-      ) {
-        setScrollPosition(selectedChannelKey, "start");
+      const isAtStart = isPostStartShown && distanceFromStart(element) < 1;
+      isKeptAtStartRef.current &&= isAtNewest && isAtStart;
+      if (isAtNewest) {
+        setScrollPosition(selectedChannelKey, null);
       } else {
         setScrollPosition(
           selectedChannelKey,
-          isAtNewest ? null : readScrollPosition(element)
+          isAtStart ? "start" : readScrollPosition(element)
         );
       }
     },
-    [hasMessages, isAtBottom, isAtPresent, isPostStartShown, selectedChannelKey]
+    [isAtBottom, isAtPresent, isPostStartShown, selectedChannelKey]
   );
 
   // Runs after every render because the scroll container can mount without any
@@ -1454,9 +1456,8 @@ export function MessagesPane({
     textChannelRef,
   ]);
 
-  // Keeps the reader in place as images take their size, a post's starter
-  // loads, or the new messages divider shows. Read here so that the pane
-  // commits together with them.
+  // Keeps the reader in place as images take their size and a post's starter
+  // loads. Read here so that the pane commits together with them.
   const imageSizes = useAtomValue(imageSizesAtom);
   const postStarter = useAtomValue(postStartersAtom, (starters) =>
     openPost === null || openPost.starter_message_id === null
@@ -1476,14 +1477,16 @@ export function MessagesPane({
     ) {
       return;
     }
-    // Without one, the view stays at the bottom by itself
-    const position = getState(messageScrollAtom)[selectedChannelKey];
-    if (position != null) restoreScrollPosition(element, position);
+    // Without one, the view stays at the bottom by itself, but a post that no
+    // longer fits stays at its start
+    const position =
+      getState(messageScrollAtom)[selectedChannelKey] ??
+      (isKeptAtStartRef.current ? "start" : null);
+    if (position !== null) restoreScrollPosition(element, position);
   }, [
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as images take their size, a post's starter loads, or the divider shows.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as images take their size and a post's starter loads.
     imageSizes,
     isFindingLinkedMessage,
-    newMessagesAfter,
     postStarter,
     selectedChannelKey,
   ]);
@@ -1652,11 +1655,12 @@ export function MessagesPane({
             ) {
               const { jumpByTextChannelKey, windowByTextChannelKey } =
                 getState(messagesAtom);
+              setScrollPosition(selectedChannelKey, null);
+              isKeptAtStartRef.current = false;
               if (
                 windowByTextChannelKey[selectedChannelKey]?.after == null &&
                 jumpByTextChannelKey[selectedChannelKey] === undefined
               ) {
-                setScrollPosition(selectedChannelKey, null);
                 scrollToBottom();
               } else {
                 jumpTo(textChannelRef, null);
@@ -1703,13 +1707,9 @@ export function MessagesPane({
       !editingMessage &&
       isAtPresent
     ) {
-      const latest = Arr.reverse(selectedMessages).find(
-        (message) => message.deleted_at === null
-      );
+      const latest = activeMessages.at(-1);
       if (
-        latest &&
-        latest.deleted_at === null &&
-        latest.author &&
+        latest?.author &&
         activeAccount &&
         sameUserRef(activeAccount, latest.author)
       ) {

@@ -63,7 +63,7 @@ export type MessageWindow = {
 
 // Where to move a text channel's window: a message, a time, or the newest
 // messages for null
-type MessageJumpTarget = MessageId | { time: string } | null;
+type MessageJumpTarget = MessageId | { around_time: string } | null;
 
 // A move of a text channel's window that is loading. Its identity tells it
 // apart from a later move.
@@ -532,7 +532,7 @@ function jumpFailureMessage(
 ): string {
   const error = cause.pipe(Cause.findErrorOption, Option.getOrUndefined);
   if (
-    target !== null &&
+    typeof target === "string" &&
     (error?._tag === "RunelinkBadRequestError" ||
       error?._tag === "RunelinkNotFoundError")
   ) {
@@ -543,18 +543,11 @@ function jumpFailureMessage(
     : requestFailureMessage(error);
 }
 
-function jumpCursor(target: MessageJumpTarget) {
-  if (target === null) return {};
-  return typeof target === "string"
-    ? { around: target }
-    : { around_time: target.time };
-}
-
 /**
  * Moves a loaded text channel's window to a message or time and the messages
- * around it, or to the newest messages for a null target, and unloads the rest. The
- * window stays as it was until the page lands, and a later jump supersedes
- * this one. Gives why it failed, if it did.
+ * around it, or to the newest messages for a null target, and unloads the
+ * rest. The window stays as it was until the page lands, and a later jump
+ * supersedes this one. Gives why it failed, if it did.
  */
 export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
   textChannelRef: TextChannelRef,
@@ -572,7 +565,10 @@ export const jumpToMessage = Effect.fn("Messages.jumpTo")(function* (
     },
   }));
   const exit = yield* Effect.exit(
-    fetchMessagePage(textChannelRef, jumpCursor(target))
+    fetchMessagePage(
+      textChannelRef,
+      typeof target === "string" ? { around: target } : (target ?? {})
+    )
   );
   // Removing the channel or resetting drops the jump too.
   if (getState(messagesAtom).jumpByTextChannelKey[textChannelKey] !== jump) {
