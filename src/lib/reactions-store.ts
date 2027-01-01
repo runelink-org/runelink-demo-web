@@ -8,6 +8,7 @@ import type {
   ReactionCount,
   ReactionsUpdate,
   ResourceKey,
+  UserRef,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
 import { sameUserRef } from "@/lib/account-storage";
@@ -16,6 +17,7 @@ import { authAtom, getActiveAccount } from "@/lib/auth-store";
 import { compareTimestamps } from "@/lib/resource-version";
 import { request } from "@/lib/runelink-session";
 import { bindStoreToActiveAccount } from "@/lib/runelink-store-utils";
+import { cacheUsers } from "@/lib/users-store";
 
 // By emoji
 type OwnReactions = Partial<
@@ -38,6 +40,10 @@ type ReactionsByKey = Readonly<Record<ResourceKey<MessageId>, KnownReactions>>;
 // Reactions to messages, by message key. An update can arrive before the page
 // that has its message does.
 export const reactionsAtom = stateAtom<ReactionsByKey>({});
+
+export function reactionLabel(emoji: string, count: number): string {
+  return `${emoji}, ${count} ${count === 1 ? "reaction" : "reactions"}`;
+}
 
 function isLater(left: string, right: string): boolean {
   return compareTimestamps(left, right) > 0;
@@ -143,6 +149,20 @@ export const setReaction = Effect.fn("Reactions.set")(function* (
     data: { message_ref: { host, id }, emoji, reacted },
   });
   storeReactions([{ host, id, reactions: data }]);
+});
+
+/** Gets a page of the users who reacted to a message with an emoji. */
+export const fetchReactionUsers = Effect.fn("Reactions.fetchUsers")(function* (
+  { host, id }: MessageRef,
+  emoji: string,
+  after: UserRef | null
+) {
+  const { data } = yield* request({
+    type: "reactions_get_users",
+    data: { message_ref: { host, id }, emoji, after },
+  });
+  cacheUsers(data.users);
+  return data;
 });
 
 bindStoreToActiveAccount(() => {

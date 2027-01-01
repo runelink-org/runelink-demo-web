@@ -1,14 +1,10 @@
 import { resourceKey } from "@runelink/sdk";
 import type { TextChannelRef, UserRef } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
+import { UserNames } from "@/components/members/UserNames";
 import { sameUserRef } from "@/lib/account-storage";
-import { userRefKey } from "@/lib/runelink-store-utils";
 import { cn } from "@/lib/utils";
 import { typingAtom } from "@/lib/typing-store";
-import { PlaceContext, serverRefOfPlace } from "@/lib/place-context";
-import { shownUserName } from "@/lib/profiles-store";
-import { useNameSources } from "@/lib/use-user-name";
-import { useContext } from "react";
 
 type TypingIndicatorProps = {
   textChannelRef: TextChannelRef;
@@ -66,33 +62,15 @@ function TypingDots() {
   );
 }
 
-const listFormat = new Intl.ListFormat("en");
-
 function TypingText({ userRefs }: { userRefs: readonly UserRef[] }) {
-  const sources = useNameSources();
-  const serverRef = serverRefOfPlace(useContext(PlaceContext));
   if (userRefs.length > 3) return "Several people are typing…";
-  const verb = userRefs.length === 1 ? "is" : "are";
-  // The list's names, in the order its parts name them
-  const named = userRefs.values();
-  const parts = listFormat.formatToParts(
-    userRefs.map((userRef) => shownUserName(sources, serverRef, userRef))
-  );
   return (
     <>
-      {parts.map((part) => {
-        if (part.type === "literal") return part.value;
-        const userRef = named.next().value;
-        return (
-          <bdi
-            key={userRef === undefined ? part.value : userRefKey(userRef)}
-            className="font-semibold text-foreground"
-          >
-            {part.value}
-          </bdi>
-        );
-      })}{" "}
-      {verb} typing…
+      <UserNames
+        userRefs={userRefs}
+        nameClassName="font-semibold text-foreground"
+      />{" "}
+      {userRefs.length === 1 ? "is" : "are"} typing…
     </>
   );
 }
