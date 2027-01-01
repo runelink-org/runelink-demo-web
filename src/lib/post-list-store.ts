@@ -57,7 +57,7 @@ import type { NameSources } from "@/lib/profiles-store";
 // How many posts a page lists
 const POST_PAGE_LIMIT = 30;
 
-type PostList = {
+export type PostList = {
   query: PostListQuery;
   // Whether the first page for the query loaded
   isLoaded: boolean;
@@ -251,24 +251,31 @@ export function listedPosts(
   if (!list.isLoaded) return [];
   const { query, next } = list;
   const serverRef = serverRefOf(channel);
-  const positionOf = (thread: ServerThread) =>
-    positionInList(readPositions, channel, query, thread);
-  const listed = Object.values(threads.threadByKey).filter(
-    (thread) =>
-      isThreadOf(thread, serverRef, channel.id) &&
-      matchesQuery(
-        query,
-        sources,
-        thread,
-        hasReadPosition(readPositions, textChannelRefOf(thread))
-      ) &&
-      (next === null || compareInList(query, positionOf(thread), next) <= 0)
-  );
+  const listed = Object.values(threads.threadByKey)
+    .filter(
+      (thread) =>
+        isThreadOf(thread, serverRef, channel.id) &&
+        matchesQuery(
+          query,
+          sources,
+          thread,
+          hasReadPosition(readPositions, textChannelRefOf(thread))
+        )
+    )
+    // Once for each, as sorting compares them many times
+    .map((thread) => ({
+      thread,
+      position: positionInList(readPositions, channel, query, thread),
+    }))
+    .filter(
+      ({ position }) =>
+        next === null || compareInList(query, position, next) <= 0
+    );
   return Arr.sortWith(
     listed,
-    positionOf,
+    ({ position }) => position,
     Order.make((a, b) => Order.Number(compareInList(query, a, b), 0))
-  );
+  ).map(({ thread }) => thread);
 }
 
 /**
@@ -312,9 +319,9 @@ const loadTokenByKey = new Map<ResourceKey<ServerChannelId>, number>();
 const refreshingTokens = new Set<number>();
 // Lists loaded before the connection dropped, until they load again
 const missedKeys = new Set<string>();
-// Where the reader was in a list, by channel key: the sort position of the
-// topmost post in view and how far its top was below the top of the view, or
-// none at the top. Unlike the post, the position keeps its place as posts
+// Where the reader was in a list, by channel key: the sort position of a post
+// near the top of the view and how far its top was below the top of the view,
+// or none at the top. Unlike the post, the position keeps its place as posts
 // move, close or are deleted.
 const scrollByKey = new Map<
   ResourceKey<ServerChannelId>,

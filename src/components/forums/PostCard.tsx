@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { threadTitle } from "@runelink/sdk";
 import type { ServerThread } from "@runelink/sdk";
 import { CircleDot, CircleSlash, MessageSquare } from "lucide-react";
+import { memo } from "react";
 import { HighlightedText } from "@/components/HighlightedText";
 import { NavigationLink } from "@/components/NavigationLink";
 import { ThreadActionsMenu } from "@/components/threads/ThreadActionsMenu";
@@ -45,8 +46,13 @@ export function PostStatus({
   );
 }
 
-/** A post in its forum's list, with its menu as a context menu. */
-export function PostCard({
+/**
+ * A post in its forum's list, with its menu as a context menu. Memoized, as the
+ * list renders again while it scrolls.
+ */
+export const PostCard = memo(PostCardContent);
+
+function PostCardContent({
   thread,
   query,
   isGrayedOut,
@@ -86,7 +92,6 @@ export function PostCard({
       <NavigationLink
         {...contextMenu.targetProps}
         {...prefetchProps}
-        data-post-id={thread.id}
         href={getAppRoutePath(route)}
         onNavigate={() => {
           onOpenRoute(route);
