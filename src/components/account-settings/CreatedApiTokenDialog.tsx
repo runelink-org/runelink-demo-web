@@ -28,7 +28,9 @@ export function CreatedApiTokenDialog({
     <AlertDialog open>
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>{created.login.name}</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">
+            {created.login.name}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             Copy this token now. It won&apos;t be shown again.
           </AlertDialogDescription>
