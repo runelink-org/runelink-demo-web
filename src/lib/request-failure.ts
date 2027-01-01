@@ -14,16 +14,22 @@ export function requestFailureMessage(
     case "FileUploadError": {
       return `Couldn't upload ${error.fileName}. ${error.reason}`;
     }
-    case "RunelinkAuthError": {
+    case "RunelinkUnauthenticatedError": {
+      return "You're not logged in. Log in and try again.";
+    }
+    case "RunelinkForbiddenError": {
       return "You don't have permission to do this.";
     }
+    // Hosts don't say which, so that private servers stay private
     case "RunelinkNotFoundError": {
-      return "It no longer exists.";
+      return "It doesn't exist, or you don't have access to it.";
     }
     // The host's message explains these
     case "RunelinkBadRequestError":
     case "RunelinkConflictError":
-    case "RunelinkDuplicateMessageError": {
+    case "RunelinkDuplicateMessageError":
+    case "RunelinkPeerUnreachableError":
+    case "RunelinkUnavailableError": {
       return error.hostMessage;
     }
     case "RunelinkInternalError": {

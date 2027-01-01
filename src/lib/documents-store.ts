@@ -37,10 +37,12 @@ export const fetchDocument = Effect.fn("Documents.fetch")(function* (
     type: "channels_get_document",
     data: { channel_ref: channelRef },
   }).pipe(
-    Effect.tapErrorTag(["RunelinkAuthError", "RunelinkNotFoundError"], () =>
-      Effect.sync(() => {
-        removeDocuments([resourceKey(channelRef)]);
-      })
+    Effect.tapErrorTag(
+      ["RunelinkForbiddenError", "RunelinkNotFoundError"],
+      () =>
+        Effect.sync(() => {
+          removeDocuments([resourceKey(channelRef)]);
+        })
     )
   );
   storeDocument(channelRef, reply.data);

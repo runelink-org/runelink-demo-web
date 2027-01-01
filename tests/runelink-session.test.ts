@@ -110,6 +110,18 @@ class FakeSocket extends EventTarget {
       this.dispatchEvent(Object.assign(new Event("message"), { data }));
     });
   }
+  fail(entry: Sent, code: string) {
+    const { request_id } = entry.request;
+    entry.answered = true;
+    this.receive({
+      type: "error",
+      data: {
+        request_id,
+        event_id: request_id,
+        error: { code, message: "Refused", details: null },
+      },
+    });
+  }
   receive(message: object) {
     const data = JSON.stringify(message);
     queueMicrotask(() => {
@@ -707,6 +719,40 @@ const newTokens = {
   scope: "openid",
 };
 
+const isLoggedIn = () =>
+  "test@localhost" in registry.get(authStore.authAtom).authCache.accounts;
+
+it.effect.each([
+  {
+    title: "an expired login logs the account out",
+    code: "unauthenticated",
+    staysLoggedIn: false,
+  },
+  {
+    title: "a login that is forbidden for now is kept",
+    code: "forbidden",
+    staysLoggedIn: true,
+  },
+])(
+  "$title",
+  ({ code, staysLoggedIn }) =>
+    withSession(() =>
+      Effect.gen(function* () {
+        for (const type of ["auth_token_access", "auth_token_refresh"]) {
+          const sent = yield* waitForRequest(type);
+          sent.socket.fail(sent, code);
+        }
+        yield* waitFor(
+          () =>
+            registry.get(session$.connectionAtom).status ===
+            (staysLoggedIn ? "reconnecting" : "disconnected")
+        );
+        assert.equal(isLoggedIn(), staysLoggedIn);
+      })
+    ),
+  options
+);
+
 // Starts logging in to `other` as its manager, until the client refreshes its
 // saved session
 const startLinkedLogin = Effect.fn("SessionTest.startLinkedLogin")(function* (
@@ -735,14 +781,7 @@ it.effect(
       Effect.gen(function* () {
         const { login, refresh } = yield* startLinkedLogin(session);
         assert.notEqual(refresh.socket, sockets[0]);
-        refresh.socket.receive({
-          type: "error",
-          data: {
-            request_id: refresh.request.request_id,
-            event_id: refresh.request.request_id,
-            error: { code: "auth_error", message: "Revoked", details: null },
-          },
-        });
+        refresh.socket.fail(refresh, "unauthenticated");
 
         // From the manager, who stays logged in meanwhile
         const request = yield* waitFor(() =>
@@ -818,9 +857,6 @@ const logOut = (
       Effect.provideService(session$.RunelinkSession, session),
       Effect.forkScoped({ startImmediately: true })
     );
-
-const isLoggedIn = () =>
-  "test@localhost" in registry.get(authStore.authAtom).authCache.accounts;
 
 it.effect(
   "logging out ends the session on the host",

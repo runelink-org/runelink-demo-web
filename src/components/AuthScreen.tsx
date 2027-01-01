@@ -47,13 +47,13 @@ function normalizeUsernameDraft(input: string): string {
 // Why a login or signup failed, for the auth screen
 function authFailureMessage(error: AuthFailure, mode: AuthMode): string {
   switch (error._tag) {
-    case "RunelinkAuthError": {
+    case "RunelinkUnauthenticatedError": {
       return mode === "login"
         ? "The username or password is incorrect."
         : requestFailureMessage(error);
     }
     case "RunelinkNotFoundError": {
-      return "No account with this username exists on this host.";
+      return "No account with this username exists on this host, or it has no password.";
     }
     case "RunelinkConflictError": {
       // Taken, or recently deleted and not yet reusable
@@ -74,8 +74,11 @@ function authFailureMessage(error: AuthFailure, mode: AuthMode): string {
     case "RunelinkConnectionError": {
       return "The connection to the host was lost. Try again.";
     }
+    case "RunelinkForbiddenError":
     case "RunelinkBadRequestError":
     case "RunelinkDuplicateMessageError":
+    case "RunelinkPeerUnreachableError":
+    case "RunelinkUnavailableError":
     case "RunelinkInternalError":
     case "RunelinkDisconnectedError":
     case "RunelinkUnsupportedCapabilityError":

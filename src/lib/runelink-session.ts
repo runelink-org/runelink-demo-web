@@ -753,7 +753,7 @@ function* make(
     // restarts, internal errors) is transient, so the stored refresh token is
     // kept and tried again on a fresh socket.
     if (
-      error?._tag !== "RunelinkAuthError" &&
+      error?._tag !== "RunelinkUnauthenticatedError" &&
       error?._tag !== "RunelinkNotFoundError"
     ) {
       yield* scheduleAuthRetry(errorMessage);
@@ -1010,7 +1010,8 @@ function* make(
       if (auth !== null) {
         const refreshed = yield* refreshSavedSession(userRef.host, auth).pipe(
           Effect.catchTags({
-            RunelinkAuthError: () => Effect.succeed("rejected" as const),
+            RunelinkUnauthenticatedError: () =>
+              Effect.succeed("rejected" as const),
             RunelinkNotFoundError: () => Effect.succeed("rejected" as const),
           }),
           // The sync after switching accounts retries other failures.
