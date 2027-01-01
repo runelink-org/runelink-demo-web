@@ -128,6 +128,7 @@ import { ThreadStarterCard } from "@/components/threads/ThreadStarterCard";
 import { getAppRoutePath, getContentRoute } from "@/lib/app-route";
 import { OpenLinkContext } from "@/lib/open-link-context";
 import type { AppRoute } from "@/lib/app-route";
+import { postStartersAtom } from "@/lib/post-starters-store";
 import { isThreadOf, threadsAtom, threadsOfChannel } from "@/lib/thread-state";
 import { ThreadStarterMessage } from "@/components/threads/ThreadStarterMessage";
 import { DeleteThreadsDialog } from "@/components/threads/DeleteThreadsDialog";
@@ -172,6 +173,8 @@ const KEEP_SCREENS = LOAD_AHEAD_SCREENS + 1;
 // How far below the top of the view a channel opens with its first unread
 // message, leaving room for the divider and a little of what was read
 const FIRST_UNREAD_OFFSET = 72;
+// How much of that the divider and the space around it take up
+const DIVIDER_HEIGHT = 40;
 
 // Shared, as each message's timestamps are formatted on every render of the
 // list, and creating a format is slow
@@ -396,17 +399,26 @@ function readScrollPosition(scroller: HTMLElement): MessageScrollPosition {
   return { messageId, offset: row.getBoundingClientRect().top - top };
 }
 
-// Scrolls a message back to where it was, if it's shown
+// How far the view is below the top of the list
+function distanceFromStart(scroller: HTMLElement): number {
+  return scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
+}
+
+// Scrolls a message back to where it was, if it's shown, or to the start
 function restoreScrollPosition(
   scroller: HTMLElement,
   position: NonNullable<MessageScrollPosition>
 ): boolean {
+  if (position === "start") {
+    scroller.scrollTop -= distanceFromStart(scroller);
+    return true;
+  }
   const row = scroller.querySelector(
     `[data-message-id="${CSS.escape(position.messageId)}"]`
   );
   if (!row) return false;
   const distance =
-    row.getBoundingClientRect().top -
+    row.getBoundingClientRect()[position.edge ?? "top"] -
     scroller.getBoundingClientRect().top -
     position.offset;
   // Setting it even to where it is would stop a smooth scroll.
@@ -1012,6 +1024,14 @@ export function MessagesPane({
     conversation !== null && (sidebarError == null || sidebarError === "");
   // The window reaches the newest message
   const isAtPresent = messageWindow?.after == null;
+  const openPost =
+    conversation?.kind === "thread" && conversation.channel.kind === "forum"
+      ? conversation.thread
+      : null;
+  const isPostStartShown = openPost !== null && messageWindow?.before == null;
+  const hasMessages = selectedMessages.some(
+    (message) => message.deleted_at === null
+  );
   const isJumpingToPresent = messageJump?.target === null;
   const hasTarget = targetMessageId != null && targetMessageId !== "";
   // The window moves to it
@@ -1134,8 +1154,9 @@ export function MessagesPane({
   // Opening a channel with unread messages opens at the first of them, below
   // a divider, unless it opens at a linked message. The channel is marked
   // read right away. A request to show the first unread message opens it
-  // again. This runs before the restore effect below, which does the
-  // scrolling.
+  // again. A post opens at its start, unless there are replies and the reader
+  // has a place among them. This runs before the restore effect below, which
+  // does the scrolling.
   useLayoutEffect(() => {
     if (isFirstUnreadRequested) hasOpenedRef.current = false;
     if (
@@ -1161,6 +1182,21 @@ export function MessagesPane({
     }
     if (summary === undefined || summary.unread_count === 0) {
       setNewMessages(null);
+      const saved = getState(messageScrollAtom)[selectedChannelKey];
+      // Null too once the view opened at the newest messages, before the
+      // positions loaded
+      const isFirstOpen =
+        saved === undefined || (saved === null && hasRestoredScrollRef.current);
+      // Only members have positions in a post, so to others its replies are as
+      // new as its starter
+      if (
+        isPostStartShown &&
+        !hasTarget &&
+        (hasMessages ? summary === undefined && isFirstOpen : saved == null)
+      ) {
+        setScrollPosition(selectedChannelKey, "start");
+        hasRestoredScrollRef.current = false;
+      }
       return;
     }
     // None if nothing has been read
@@ -1194,19 +1230,21 @@ export function MessagesPane({
     }
     // A channel that was never read opens at its newest messages
     if (readMessage === null) return;
-    // The first unread message isn't loaded yet, so the view keeps to the
-    // read message, half as far down so the divider below it shows too, as
-    // the messages around it load
+    // The first unread message isn't loaded yet, so the view keeps to the end
+    // of the read message, which it follows, as the messages around it load
     setScrollPosition(selectedChannelKey, {
       messageId: readMessage.id,
-      offset: FIRST_UNREAD_OFFSET / 2,
+      offset: FIRST_UNREAD_OFFSET - DIVIDER_HEIGHT,
+      edge: "bottom",
     });
     hasRestoredScrollRef.current = false;
     void runPromise(moveWindowToMessage(textChannelRef, readMessage.id));
   }, [
+    hasMessages,
     hasTarget,
     isFirstUnreadRequested,
     isMessagesLoading,
+    isPostStartShown,
     isReadPositionsLoaded,
     messageWindow,
     selectedChannelKey,
@@ -1296,16 +1334,26 @@ export function MessagesPane({
 
   // Notes where the reader is: to keep it as messages load or unload, and to
   // restore it on coming back. At the bottom of the newest messages, it's
-  // null, and the reader follows new ones.
+  // null, and the reader follows new ones. A post without replies has none to
+  // follow, even if it all fits, so its starter loading keeps it at its start.
   const recordScrollPosition = useCallback(
     (element: HTMLDivElement) => {
       if (selectedChannelKey === null) return;
-      setScrollPosition(
-        selectedChannelKey,
-        isAtBottom(element) && isAtPresent ? null : readScrollPosition(element)
-      );
+      const isAtNewest = isAtBottom(element) && isAtPresent;
+      if (
+        isPostStartShown &&
+        distanceFromStart(element) < 1 &&
+        !(isAtNewest && hasMessages)
+      ) {
+        setScrollPosition(selectedChannelKey, "start");
+      } else {
+        setScrollPosition(
+          selectedChannelKey,
+          isAtNewest ? null : readScrollPosition(element)
+        );
+      }
     },
-    [isAtBottom, isAtPresent, selectedChannelKey]
+    [hasMessages, isAtBottom, isAtPresent, isPostStartShown, selectedChannelKey]
   );
 
   // Runs after every render because the scroll container can mount without any
@@ -1388,9 +1436,16 @@ export function MessagesPane({
     textChannelRef,
   ]);
 
-  // Keeps the reader in place as images take their size. Read here so that the
-  // pane commits together with the resized images.
+  // Keeps the reader in place as images take their size and a post's starter
+  // loads. Read here so that the pane commits together with them.
   const imageSizes = useAtomValue(imageSizesAtom);
+  const postStarter = useAtomValue(postStartersAtom, (starters) =>
+    openPost === null || openPost.starter_message_id === null
+      ? undefined
+      : starters[
+          resourceKey({ host: openPost.host, id: openPost.starter_message_id })
+        ]
+  );
   useLayoutEffect(() => {
     const element = scrollContainerRef.current;
     if (
@@ -1406,9 +1461,10 @@ export function MessagesPane({
     const position = getState(messageScrollAtom)[selectedChannelKey];
     if (position != null) restoreScrollPosition(element, position);
   }, [
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as images take their size.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs as images take their size and a post's starter loads.
     imageSizes,
     isFindingLinkedMessage,
+    postStarter,
     selectedChannelKey,
   ]);
 
@@ -1420,8 +1476,7 @@ export function MessagesPane({
     if (
       messageWindow?.before != null &&
       messageWindow.olderError === null &&
-      element.scrollHeight - element.clientHeight + element.scrollTop <
-        screensAhead
+      distanceFromStart(element) < screensAhead
     ) {
       loadOlderMessages();
     }
@@ -1569,14 +1624,22 @@ export function MessagesPane({
         Effect.match({
           onSuccess: () => {
             noteMessageSent(textChannelRef);
-            // Sent messages show at the newest, unless the reader has moved
-            // to another channel since
+            // Sent messages show at the newest, unless they started a thread or
+            // the reader has moved to another channel since
             if (
               previousChannelKeyRef.current === selectedChannelKey &&
-              getState(messagesAtom).windowByTextChannelKey[selectedChannelKey]
-                ?.after != null
+              !isStartingThread
             ) {
-              jumpTo(textChannelRef, null);
+              if (
+                getState(messagesAtom).windowByTextChannelKey[
+                  selectedChannelKey
+                ]?.after == null
+              ) {
+                setScrollPosition(selectedChannelKey, null);
+                scrollToBottom();
+              } else {
+                jumpTo(textChannelRef, null);
+              }
             }
             updateChannel(selectedChannelKey, (state) =>
               state.sending === sending
