@@ -121,6 +121,7 @@ export function ServerBansSection({ serverRef }: { serverRef: ServerRef }) {
           }}
           title="Ban User or Host"
           label="User or Host"
+          isIdentifier
           placeholder="user@example.com or example.com"
           submitLabel="Ban"
           pendingLabel="Banning..."

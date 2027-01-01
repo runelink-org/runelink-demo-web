@@ -23,6 +23,9 @@ type TextInputDialogProps = {
   label: string;
   // Hides the value, which password managers can offer to save
   isNewPassword?: boolean;
+  // Keeps mobile keyboards from capitalizing or correcting the value, such as
+  // a username
+  isIdentifier?: boolean;
   initialValue?: string;
   placeholder?: string;
   submitLabel: string;
@@ -42,6 +45,7 @@ export function TextInputDialog({
   title,
   label,
   isNewPassword = false,
+  isIdentifier = false,
   initialValue = "",
   placeholder,
   submitLabel,
@@ -102,6 +106,11 @@ export function TextInputDialog({
               {...(isNewPassword && {
                 type: "password",
                 autoComplete: "new-password",
+              })}
+              {...(isIdentifier && {
+                autoCapitalize: "none",
+                autoCorrect: "off",
+                spellCheck: false,
               })}
               value={value}
               onChange={(event) => {

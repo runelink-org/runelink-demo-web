@@ -272,6 +272,9 @@ export function PostListControls({
               </label>
               <SearchInput
                 id={authorId}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={authorInput}
                 onChange={(event) => {
                   setAuthorInput(event.target.value);
