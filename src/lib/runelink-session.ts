@@ -27,12 +27,12 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import type * as Socket from "effect/socket/Socket";
-import type * as Atom from "effect/reactivity/Atom";
 import {
   appAtomRegistry,
   getState,
   setState,
   stateAtom,
+  waitForAtom,
 } from "@/lib/atom-registry";
 import { checkAccountDeleted } from "@/lib/account-deletion";
 import {
@@ -209,27 +209,6 @@ function getConnectedAccount(): UserRef | null {
 
 function connectionMatches(userRef: UserRef | null): boolean {
   return sameUserRef(getConnectedAccount(), userRef);
-}
-
-// Waits until `select` returns an effect for the atom's state, then runs it
-function waitForAtom<S, A, E>(
-  atom: Atom.Atom<S>,
-  select: (state: S) => Effect.Effect<A, E> | undefined
-): Effect.Effect<A, E> {
-  return Effect.callback<A, E>((resume) => {
-    const initial = select(getState(atom));
-    if (initial) {
-      resume(initial);
-      return undefined;
-    }
-    const unsubscribe = appAtomRegistry.subscribe(atom, (state) => {
-      const result = select(state);
-      if (!result) return;
-      unsubscribe();
-      resume(result);
-    });
-    return Effect.sync(unsubscribe);
-  });
 }
 
 // Fails once the active account changes or loses its stored session, such

@@ -113,6 +113,10 @@ import { debugRunelink, reportRunelinkFailure } from "@/lib/runelink-debug";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
 import { NewPostPage } from "@/components/forums/NewPostPage";
 import { DocumentPane } from "@/components/documents/DocumentPane";
+import { CallBar } from "@/components/voice/CallControls";
+import { VoicePane } from "@/components/voice/VoicePane";
+import { activeCallAtom } from "@/lib/active-call";
+import { useLoadCalls } from "@/lib/use-load-calls";
 import { ForumPane } from "@/components/forums/ForumPane";
 import { useReadPost } from "@/lib/use-read-post";
 import { runFork, runPromise, startApp } from "@/lib/runtime";
@@ -563,6 +567,7 @@ export function App() {
   const activeMemberships = activeAccount
     ? membershipsByUserRefKey[userRefKey(activeAccount)]
     : undefined;
+  useLoadCalls(activeMemberships);
   const areMembershipsLoaded = activeMemberships !== undefined;
 
   const hydratedServers = useMemo(
@@ -763,6 +768,14 @@ export function App() {
   const selectedForum = openChannel?.kind === "forum" ? openChannel : undefined;
   const selectedDocument =
     openChannel?.kind === "document" ? openChannel : undefined;
+  const selectedVoice = openChannel?.kind === "voice" ? openChannel : undefined;
+  const isActiveCallOpen = useAtomValue(
+    activeCallAtom,
+    (call) =>
+      call !== null &&
+      selectedVoice !== undefined &&
+      sameResource(call.channel, selectedVoice)
+  );
   const selectedParentChannel = selectedChannel ?? selectedForum;
   const threadRouteOpen =
     (route.screen === "thread" || route.screen === "thread-settings") &&
@@ -964,7 +977,8 @@ export function App() {
   const isConversationOpen =
     conversation !== null ||
     forumScreen !== null ||
-    selectedDocument !== undefined;
+    selectedDocument !== undefined ||
+    selectedVoice !== undefined;
   // Wide layouts show members beside the channel instead of on their own page
   const isMembersPageOpen =
     (route.screen === "channel-members" || route.screen === "dm-members") &&
@@ -1068,8 +1082,9 @@ export function App() {
       return;
     }
 
-    if (selectedDocument) {
-      document.title = `${selectedDocument.title} | ${selectedServer.server.title}`;
+    const titledChannel = selectedDocument ?? selectedVoice;
+    if (titledChannel) {
+      document.title = `${titledChannel.title} | ${selectedServer.server.title}`;
       return;
     }
 
@@ -1093,6 +1108,7 @@ export function App() {
     selectedForum,
     selectedDocument,
     selectedServer,
+    selectedVoice,
     selectedThread,
     serverSettingsServer,
   ]);
@@ -1816,6 +1832,18 @@ export function App() {
         />
       );
     }
+    if (selectedVoice) {
+      return (
+        <VoicePane
+          key={`${activeAccountKey}:${resourceKey(selectedVoice)}`}
+          channel={selectedVoice}
+          canManage={canDeleteSelectedServer}
+          onDeselectChannel={handleDeselectChannel}
+          onEditChannel={handleOpenChannelSettings}
+          onDeleteChannel={handleDeleteChannel}
+        />
+      );
+    }
     return (
       <MessagesPane
         conversation={conversation}
@@ -1885,6 +1913,8 @@ export function App() {
         };
   }
 
+  const isSidebarPanelHidden = shouldShowAuthScreen || route.screen === "join";
+
   function sidebarLayoutClass() {
     if (shouldShowAuthScreen) return "flex w-auto";
     if (
@@ -1898,6 +1928,17 @@ export function App() {
     if (route.screen === "join") return "hidden sm:flex";
     if (isConversationOpen) return "hidden sm:flex";
     return "flex w-full sm:w-auto";
+  }
+
+  // Wherever neither the sidebar nor the call's channel lets the user mute and
+  // leave
+  function callBarLayoutClass() {
+    const sidebarClass = sidebarLayoutClass();
+    if (isSidebarPanelHidden || sidebarClass === "hidden") return "flex";
+    const isInChannel = isActiveCallOpen && !isMembersPageOpen;
+    return sidebarClass === "hidden sm:flex" && !isInChannel
+      ? "sm:hidden"
+      : "hidden";
   }
 
   if (route.screen === "authorize") {
@@ -1916,92 +1957,100 @@ export function App() {
           navigate({ screen: "account-settings" }, "push");
         }}
       >
-        <div className="flex h-(--app-height) overflow-hidden bg-background">
-          <div className={["min-w-0 shrink-0", sidebarLayoutClass()].join(" ")}>
-            <Sidebar
-              servers={hydratedServers}
-              selectedServerKey={selectedServerKey}
-              selectedChannelId={selectedChannelId}
-              selectedThreadId={
-                isThreadOpen ? (selectedThread?.id ?? null) : null
-              }
-              selectedChannelIdByServerKey={selectedChannelIdByServerKey}
-              isLoading={isServersLoading}
-              error={serversError ?? selectedServerError}
-              isSelectedServerHydrating={isSelectedServerHydrating}
-              activeHost={activeAccount?.host ?? null}
-              accountRailOnly={shouldShowAuthScreen}
-              isPanelHidden={shouldShowAuthScreen || route.screen === "join"}
-              isDmsSelected={isDmView}
-              dmsPanel={
-                <DmSidebarPanel
-                  memberships={dmMemberships}
-                  error={dmsError}
-                  onRetry={
-                    dmMembershipsError === null
-                      ? undefined
-                      : () => {
-                          void runPromise(
-                            loadDmMemberships.pipe(Effect.ignore)
-                          );
-                        }
-                  }
-                  selectedDmChannelRef={openDmChannelRef}
-                  onSelectDm={handleSelectDm}
-                  onOpenDmSettings={handleOpenDmSettings}
-                  onCreateDm={handleCreateDm}
-                />
-              }
-              dmsHref={getAppRoutePath(dmsRoute)}
-              onSelectDms={() => {
-                navigate(dmsRoute, "push");
-              }}
-              onSelectDm={handleSelectDm}
-              onManageAccounts={() => {
-                handleOpenAuth(false);
-              }}
-              onSelectAccount={() => {
-                handleOpenAuth(true);
-              }}
-              onOpenAccountSettings={() => {
-                navigate({ screen: "account-settings" }, "push");
-              }}
-              onSelectServer={handleSelectServer}
-              onSelectChannel={handleSelectChannel}
-              onCreateServer={handleCreateServer}
-              onSearchServers={handleSearchServers}
-              onJoinServer={handleJoinServer}
-              onOpenServerSettings={handleOpenServerSettings}
-              onLeaveServer={handleLeaveServer}
-              onMoveServer={moveServer}
-              canManageChannels={canDeleteSelectedServer}
-              canManageServer={canManageServer}
-              onCreateChannel={handleCreateChannel}
-              onDeleteChannel={handleDeleteChannel}
-              onEditChannel={handleOpenChannelSettings}
-              onMoveChannel={handleMoveChannel}
-              onSelectThread={handleSelectThread}
-              onOpenThreadSettings={handleOpenThreadSettings}
-            />
-          </div>
+        <div className="flex h-(--app-height) flex-col overflow-hidden bg-background">
+          <div className="flex min-h-0 flex-1">
+            <div
+              className={["min-w-0 shrink-0", sidebarLayoutClass()].join(" ")}
+            >
+              <Sidebar
+                servers={hydratedServers}
+                selectedServerKey={selectedServerKey}
+                selectedChannelId={selectedChannelId}
+                selectedThreadId={
+                  isThreadOpen ? (selectedThread?.id ?? null) : null
+                }
+                selectedChannelIdByServerKey={selectedChannelIdByServerKey}
+                isLoading={isServersLoading}
+                error={serversError ?? selectedServerError}
+                isSelectedServerHydrating={isSelectedServerHydrating}
+                activeHost={activeAccount?.host ?? null}
+                accountRailOnly={shouldShowAuthScreen}
+                isPanelHidden={isSidebarPanelHidden}
+                isDmsSelected={isDmView}
+                dmsPanel={
+                  <DmSidebarPanel
+                    memberships={dmMemberships}
+                    error={dmsError}
+                    onRetry={
+                      dmMembershipsError === null
+                        ? undefined
+                        : () => {
+                            void runPromise(
+                              loadDmMemberships.pipe(Effect.ignore)
+                            );
+                          }
+                    }
+                    selectedDmChannelRef={openDmChannelRef}
+                    onSelectDm={handleSelectDm}
+                    onOpenDmSettings={handleOpenDmSettings}
+                    onCreateDm={handleCreateDm}
+                  />
+                }
+                dmsHref={getAppRoutePath(dmsRoute)}
+                onSelectDms={() => {
+                  navigate(dmsRoute, "push");
+                }}
+                onSelectDm={handleSelectDm}
+                onManageAccounts={() => {
+                  handleOpenAuth(false);
+                }}
+                onSelectAccount={() => {
+                  handleOpenAuth(true);
+                }}
+                onOpenAccountSettings={() => {
+                  navigate({ screen: "account-settings" }, "push");
+                }}
+                onSelectServer={handleSelectServer}
+                onSelectChannel={handleSelectChannel}
+                onCreateServer={handleCreateServer}
+                onSearchServers={handleSearchServers}
+                onJoinServer={handleJoinServer}
+                onOpenServerSettings={handleOpenServerSettings}
+                onLeaveServer={handleLeaveServer}
+                onMoveServer={moveServer}
+                canManageChannels={canDeleteSelectedServer}
+                canManageServer={canManageServer}
+                onCreateChannel={handleCreateChannel}
+                onDeleteChannel={handleDeleteChannel}
+                onEditChannel={handleOpenChannelSettings}
+                onMoveChannel={handleMoveChannel}
+                onSelectThread={handleSelectThread}
+                onOpenThreadSettings={handleOpenThreadSettings}
+              />
+            </div>
 
-          <main
-            className={[
-              "min-h-0 min-w-0 overflow-hidden",
-              shouldShowAuthScreen ||
-              route.screen === "join" ||
-              isConversationOpen ||
-              isAccountSettingsOpen ||
-              isServerSettingsOpen ||
-              isChannelSettingsOpen
-                ? "flex flex-1"
-                : "hidden flex-1 sm:flex",
-            ].join(" ")}
-          >
-            <OpenLinkContext value={handleOpenRoute}>
-              <PlaceContext value={place}>{renderMainContent()}</PlaceContext>
-            </OpenLinkContext>
-          </main>
+            <main
+              className={[
+                "min-h-0 min-w-0 overflow-hidden",
+                shouldShowAuthScreen ||
+                route.screen === "join" ||
+                isConversationOpen ||
+                isAccountSettingsOpen ||
+                isServerSettingsOpen ||
+                isChannelSettingsOpen
+                  ? "flex flex-1"
+                  : "hidden flex-1 sm:flex",
+              ].join(" ")}
+            >
+              <OpenLinkContext value={handleOpenRoute}>
+                <PlaceContext value={place}>{renderMainContent()}</PlaceContext>
+              </OpenLinkContext>
+            </main>
+          </div>
+          <CallBar
+            onSelectChannel={handleSelectChannel}
+            className={`bg-sidebar ${callBarLayoutClass()}`}
+          />
         </div>
       </ProfileProvider>
     </OpenDmContext>

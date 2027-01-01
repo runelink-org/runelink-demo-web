@@ -36,6 +36,8 @@ import { RailLink } from "@/components/sidebar/RailLink";
 import { ServerRailButton } from "@/components/sidebar/ServerRailButton";
 import { UnreadDmRailLinks } from "@/components/sidebar/UnreadDmRailLinks";
 import { Separator } from "@/components/ui/separator";
+import { CallBar } from "@/components/voice/CallControls";
+import { callsAtom } from "@/lib/calls-store";
 import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useListDrag } from "@/lib/use-list-drag";
 import type { Point } from "@/lib/use-list-drag";
@@ -239,6 +241,7 @@ export function Sidebar({
   const shownServerKey = selectedServer
     ? resourceKey(selectedServer.server)
     : null;
+  const callHosts = useAtomValue(callsAtom, (state) => state.availableHosts);
   const createChannelServer = createChannelRequest
     ? servers.find(({ server }) =>
         sameResource(server, createChannelRequest.server)
@@ -620,6 +623,7 @@ export function Sidebar({
               />
             </>
           )}
+          <CallBar onSelectChannel={onSelectChannel} />
         </div>
       )}
 
@@ -640,6 +644,10 @@ export function Sidebar({
       <CreateChannelDialog
         request={createChannelRequest}
         channels={createChannelServer?.channels ?? []}
+        hasCalls={
+          createChannelServer !== undefined &&
+          callHosts.includes(createChannelServer.server.host)
+        }
         onOpenChange={(open) => {
           if (!open) {
             setCreateChannelRequest(null);

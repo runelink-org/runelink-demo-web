@@ -15,6 +15,7 @@ import { CategoryListItem } from "@/components/sidebar/CategoryListItem";
 import { ChannelListItem } from "@/components/sidebar/ChannelListItem";
 import { DragLabel } from "@/components/sidebar/DragLabel";
 import { ThreadListItem } from "@/components/threads/ThreadListItem";
+import { VoiceParticipants } from "@/components/voice/VoiceParticipants";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -404,6 +405,12 @@ export function ChannelSection({
                     onSelectThread={onSelectThread}
                     onOpenThreadSettings={onOpenThreadSettings}
                   />
+                ) : null}
+                {channel.kind === "voice" ? (
+                  // Lined up with the channel's title
+                  <div style={{ paddingLeft: indentPx + THREAD_INDENT_PX }}>
+                    <VoiceParticipants channel={channel} isCompact />
+                  </div>
                 ) : null}
               </Fragment>
             );

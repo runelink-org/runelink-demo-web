@@ -191,6 +191,10 @@ function loadChannel(
         ? Effect.void
         : openDocument(channelRef, channel.updated_at);
     }
+    // Calls are loaded for all channels
+    case "voice": {
+      return Effect.void;
+    }
   }
 }
 
