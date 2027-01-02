@@ -286,6 +286,91 @@ it.effect(
   options
 );
 
+// Returns to the app after 10 seconds in the background
+const resume = () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(0);
+  Object.assign(document, { visibilityState: "hidden" });
+  document.dispatchEvent(new Event("visibilitychange"));
+  now.mockReturnValue(10_000);
+  Object.assign(document, { visibilityState: "visible" });
+  document.dispatchEvent(new Event("visibilitychange"));
+  now.mockRestore();
+};
+
+it.effect(
+  "returning to the app keeps a connection whose host responds",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* authenticate();
+        resume();
+        const request = yield* Effect.forkScoped(
+          session.request({ type: "login_sessions_get_all" }),
+          { startImmediately: true }
+        );
+        const ping = yield* waitForRequest("ping");
+        assert.equal(sentIndex("login_sessions_get_all"), -1);
+        ping.socket.reply(ping, { type: "pong" });
+
+        const sent = yield* waitForRequest("login_sessions_get_all");
+        sent.socket.reply(sent, { type: "login_sessions_get_all", data: [] });
+        yield* Fiber.join(request);
+        assert.equal(sockets.length, 1);
+        assert.equal(registry.get(session$.connectionAtom).status, "connected");
+      })
+    ),
+  options
+);
+
+it.effect(
+  "returning to the app replaces a connection whose host doesn't respond",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* authenticate();
+        resume();
+        const request = yield* Effect.forkScoped(
+          session.request({ type: "login_sessions_get_all" }),
+          { startImmediately: true }
+        );
+        yield* waitForRequest("ping");
+        yield* TestClock.adjust("3 seconds");
+        yield* authenticate();
+        assert.equal(sockets.length, 2);
+        assert.equal(sockets[0].readyState, 3);
+
+        const sent = yield* waitForRequest("login_sessions_get_all");
+        sent.socket.reply(sent, { type: "login_sessions_get_all", data: [] });
+        yield* Fiber.join(request);
+      })
+    ),
+  options
+);
+
+it.effect(
+  "a request waiting for a check fails if the account is switched",
+  () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* authenticate();
+        resume();
+        const request = yield* Effect.forkScoped(
+          session.request({ type: "login_sessions_get_all" }),
+          { startImmediately: true }
+        );
+        yield* waitForRequest("ping");
+        authStore.selectAccount(other);
+
+        assert.equal(
+          (yield* request.pipe(Fiber.join, Effect.flip))._tag,
+          "SessionChangedError"
+        );
+        assert.equal(sentIndex("login_sessions_get_all"), -1);
+      })
+    ),
+  options
+);
+
 it.effect(
   "a waiting request fails if the account is switched",
   () =>
