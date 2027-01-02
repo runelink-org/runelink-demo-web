@@ -166,7 +166,7 @@ export function MessageComposerForm({
             }}
             aria-label={editor ? "Edit message" : undefined}
             placeholder={editor ? "Edit message" : placeholder}
-            className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
+            className="min-h-12 resize-none border-0 bg-transparent px-0 py-0.5 text-ellipsis shadow-none placeholder:truncate focus-visible:ring-0 dark:bg-transparent"
             // With touch input, it grows with its text instead of being resized,
             // and leaves room for the button above an open keyboard
             style={
