@@ -17,14 +17,18 @@ import { OpenDmContext } from "@/lib/open-dm-context";
 import { useProfileActions } from "@/lib/profile-actions-context";
 import type { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useUserName } from "@/lib/use-user-name";
+import { cn } from "@/lib/utils";
 
 export type UserActionsMenuProps = {
   contextMenu?: ReturnType<typeof useContextActionsMenu>;
   contextOnly?: boolean;
+  triggerClassName?: string;
   userRef: UserRef;
   canMessage: boolean;
   // Where it already shows
   hidesProfile?: boolean;
+  // Items before those for any user
+  firstItems?: ReactNode;
   // Items for where the user is, after those for any user
   children?: ReactNode;
 };
@@ -33,9 +37,11 @@ export type UserActionsMenuProps = {
 export function UserActionsMenu({
   contextMenu,
   contextOnly = false,
+  triggerClassName,
   userRef,
   canMessage,
   hidesProfile = false,
+  firstItems,
   children,
 }: UserActionsMenuProps) {
   const activeAccount = useAtomValue(authAtom, getActiveAccount);
@@ -52,7 +58,10 @@ export function UserActionsMenu({
           render={
             <button
               type="button"
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className={cn(
+                "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 transition hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                triggerClassName
+              )}
               aria-label={`Open ${name} menu`}
             />
           }
@@ -66,6 +75,7 @@ export function UserActionsMenu({
         sideOffset={contextMenu?.anchor ? 0 : 8}
         className="w-60"
       >
+        {firstItems}
         {hidesProfile ? null : (
           <DropdownMenuItem
             className="cursor-pointer gap-3 rounded-xl px-3 py-2"

@@ -6,7 +6,7 @@ import type {
   UserRef,
 } from "@runelink/sdk";
 import * as Effect from "effect/Effect";
-import { Ellipsis, Pencil, Trash2 } from "lucide-react";
+import { Ellipsis, LogIn, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { CreateApiTokenDialog } from "@/components/account-settings/CreateApiTokenDialog";
@@ -50,6 +50,7 @@ import { useContextActionsMenu } from "@/lib/use-context-actions-menu";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useLoadWhileConnected } from "@/lib/use-load-while-connected";
 import { useReturnCount } from "@/lib/use-return-count";
+import { useUserName } from "@/lib/use-user-name";
 import { fetchUserByRef } from "@/lib/users-store";
 
 type LoginDialog =
@@ -177,16 +178,14 @@ export function LoginSections({ account }: { account: UserRef }) {
         empty={linkedAccounts.length === 0 ? "No linked accounts." : null}
       >
         {linkedAccounts.map((user) => (
-          <AccountRow key={userRefKey(user)} userRef={user}>
-            <OutlineButton
-              disabled={isLoggingIn}
-              onClick={() => {
-                logIn(user);
-              }}
-            >
-              Log in
-            </OutlineButton>
-          </AccountRow>
+          <AccountRow
+            key={userRefKey(user)}
+            userRef={user}
+            isLoggingIn={isLoggingIn}
+            onLogIn={() => {
+              logIn(user);
+            }}
+          />
         ))}
       </SettingsList>
 
@@ -347,8 +346,8 @@ export function LoginSections({ account }: { account: UserRef }) {
 }
 
 /**
- * An account that manages the active one, with a button to go back to it if it
- * is logged in here. If its session is over, the app then asks for its password.
+ * An account that manages the active one, which can be gone back to if it is
+ * logged in here. If its session is over, the app then asks for its password.
  */
 function ManagerRow({ manager }: { manager: UserRef }) {
   useLoadWhileConnected(() => Effect.asVoid(fetchUserByRef(manager)));
@@ -357,19 +356,18 @@ function ManagerRow({ manager }: { manager: UserRef }) {
     ({ authCache }) => accountStorageKey(manager) in authCache.accounts
   );
   return (
-    <AccountRow userRef={manager}>
-      {isLoggedIn ? (
-        <OutlineButton
-          onClick={() => {
-            confirmLeaving(() => {
-              selectAccount(manager);
-            });
-          }}
-        >
-          Log in
-        </OutlineButton>
-      ) : null}
-    </AccountRow>
+    <AccountRow
+      userRef={manager}
+      onLogIn={
+        isLoggedIn
+          ? () => {
+              confirmLeaving(() => {
+                selectAccount(manager);
+              });
+            }
+          : undefined
+      }
+    />
   );
 }
 
@@ -516,26 +514,55 @@ function SettingsList({
 
 function AccountRow({
   userRef,
-  children,
+  isLoggingIn = false,
+  onLogIn,
 }: {
   userRef: UserRef;
-  // The row's button, if any
-  children: ReactNode;
+  isLoggingIn?: boolean;
+  // Logs in from the name or the menu, if it's possible here
+  onLogIn?: () => void;
 }) {
   const contextMenu = useContextActionsMenu();
+  const name = useUserName(userRef);
   return (
     <li
       {...contextMenu.targetProps}
       className="flex items-center gap-3 px-4 py-3"
     >
       <UserAvatar userRef={userRef} />
-      <UserLabel userRef={userRef} />
-      {children}
+      <div className="flex min-w-0 flex-1">
+        {onLogIn === undefined ? (
+          <UserLabel userRef={userRef} />
+        ) : (
+          <button
+            type="button"
+            className="min-w-0 cursor-pointer rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            aria-label={`Log in as ${name}`}
+            disabled={isLoggingIn}
+            onClick={onLogIn}
+          >
+            <UserLabel userRef={userRef} />
+          </button>
+        )}
+      </div>
       <UserActionsMenu
         contextMenu={contextMenu}
-        contextOnly
+        // Like the menus of API tokens
+        triggerClassName="text-muted-foreground hover:bg-muted"
         userRef={userRef}
         canMessage
+        firstItems={
+          onLogIn === undefined ? null : (
+            <DropdownMenuItem
+              className="cursor-pointer gap-3 rounded-xl px-3 py-2"
+              disabled={isLoggingIn}
+              onClick={onLogIn}
+            >
+              <LogIn className="size-4" />
+              <span className="font-medium">Log In</span>
+            </DropdownMenuItem>
+          )
+        }
       />
     </li>
   );
