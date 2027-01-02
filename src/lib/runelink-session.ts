@@ -19,7 +19,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type * as Fiber from "effect/Fiber";
+import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -193,8 +193,10 @@ export const cancelPendingAuthentication = Effect.flatMap(
 const SESSION_NAME = "Web client";
 const AUTH_REQUEST_TIMEOUT_MS = 10_000;
 // After this long in the background (e.g. sleep), the socket may look open
-// while no longer delivering messages, so it is replaced on return.
-const RESUME_RECONNECT_AFTER_MS = 60_000;
+// while no longer delivering messages, so it is checked on return. Hosts close
+// sockets that were silent this long, such as a suspended phone's.
+const RESUME_CHECK_AFTER_MS = 10_000;
+const RESUME_CHECK_TIMEOUT_MS = 3000;
 const AUTH_RETRY_INITIAL_DELAY_MS = 1000;
 const AUTH_RETRY_MAX_DELAY_MS = 30_000;
 const REQUEST_RECONNECT_TIMEOUT_MS = 30_000;
@@ -426,6 +428,8 @@ function* make(
   let authRetryAttempt = 0;
   let authRetry: Fiber.Fiber<void> | undefined;
   let hiddenAt: number | null = null;
+  // The latest check on returning to the app. Requests wait for it.
+  let resumeCheck: Fiber.Fiber<void> | undefined;
 
   const isCurrent = (connection: Connection) =>
     current?.connection === connection;
@@ -886,6 +890,8 @@ function* make(
     const { activeAccount: account, activeAuth } = getAuthSnapshot();
     if (!account || !activeAuth) return yield* new NotConnectedError();
 
+    // A request sent on a dead socket would fail once the check replaces it
+    if (resumeCheck) yield* Fiber.await(resumeCheck);
     const connection =
       connectionMatches(account) && current
         ? current.connection
@@ -1062,6 +1068,18 @@ function* make(
     yield* triggerSync;
   });
 
+  // Replacing a connection loads everything again
+  const reconnectUnlessResponding = Effect.gen(function* () {
+    if (current && currentAuthenticated) {
+      const { connection } = current;
+      const isResponding = yield* connection
+        .request({ type: "ping" }, { connect: false })
+        .pipe(Effect.timeout(RESUME_CHECK_TIMEOUT_MS), Effect.isSuccess);
+      if (isResponding || !isCurrent(connection)) return;
+    }
+    yield* reconnectActiveSession;
+  });
+
   yield* followStoredAuth;
 
   let lastActiveSessionKey = getActiveSessionKey();
@@ -1075,10 +1093,10 @@ function* make(
     }
     if (
       hiddenAt !== null &&
-      (Date.now() - hiddenAt >= RESUME_RECONNECT_AFTER_MS ||
+      (Date.now() - hiddenAt >= RESUME_CHECK_AFTER_MS ||
         getState(connectionAtom).incompatibleHost !== null)
     ) {
-      run(reconnectActiveSession);
+      resumeCheck = run(reconnectUnlessResponding);
     }
     hiddenAt = null;
   }
