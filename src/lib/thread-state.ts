@@ -11,6 +11,7 @@ import type {
 } from "@runelink/sdk";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
+import * as Atom from "effect/reactivity/Atom";
 import { stateAtom } from "@/lib/atom-registry";
 import { compareTimestamps } from "@/lib/resource-version";
 
@@ -48,6 +49,29 @@ export function findThreadOfStarter(
     (thread) => thread.host === host && thread.starter_message_id === messageId
   );
 }
+
+/**
+ * The threads by the messages they were started from, for each message of a
+ * list to look up rather than search for whenever any thread changes.
+ */
+export const threadByStarterKeyAtom = Atom.make(
+  (get) =>
+    new Map(
+      Object.values(get(threadsAtom).threadByKey).flatMap((thread) =>
+        thread.starter_message_id === null
+          ? []
+          : [
+              [
+                resourceKey({
+                  host: thread.host,
+                  id: thread.starter_message_id,
+                }),
+                thread,
+              ] as const,
+            ]
+      )
+    )
+);
 
 /** Whether a thread is in a server, and beneath a channel, if given. */
 export function isThreadOf(

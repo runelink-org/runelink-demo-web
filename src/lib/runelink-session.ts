@@ -212,7 +212,7 @@ function connectionMatches(userRef: UserRef | null): boolean {
 }
 
 // Waits until `select` returns an effect for the atom's state, then runs it
-function waitForAtom<S, A, E>(
+export function waitForAtom<S, A, E>(
   atom: Atom.Atom<S>,
   select: (state: S) => Effect.Effect<A, E> | undefined
 ): Effect.Effect<A, E> {

@@ -5,7 +5,12 @@ import {
 import { prefetchOpeningChannel } from "@/lib/channel-prefetch";
 import { ChannelSettingsPage } from "@/components/channel-settings/ChannelSettingsPage";
 import { ThreadSettingsPage } from "@/components/threads/ThreadSettingsPage";
-import { serverRefOf, resourceKey, threadTitle } from "@runelink/sdk";
+import {
+  serverRefOf,
+  resourceKey,
+  textChannelRefOf,
+  threadTitle,
+} from "@runelink/sdk";
 import type {
   DmChannel,
   Host,
@@ -29,6 +34,7 @@ import type {
 } from "@runelink/sdk";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
@@ -56,6 +62,7 @@ import {
 import {
   getAppRoutePath,
   getContentRoute,
+  isServerRoute,
   isDmRoute,
   isSamePage,
   threadOriginRoute,
@@ -76,6 +83,7 @@ import {
 } from "@/lib/dm-channels-store";
 import { dmChannelDisplay, dmGroupTitle } from "@/lib/dm-display";
 import { fetchLogins } from "@/lib/logins-store";
+import { messagesAtom } from "@/lib/messages-store";
 import { navigationAtom } from "@/lib/navigation-store";
 import {
   loadReadPositions,
@@ -99,6 +107,7 @@ import {
   connectionAtom,
   NotConnectedError,
   SessionChangedError,
+  waitForAtom,
 } from "@/lib/runelink-session";
 import type { RequestEffect } from "@/lib/runelink-session";
 import {
@@ -117,17 +126,12 @@ import { ForumPane } from "@/components/forums/ForumPane";
 import { useReadPost } from "@/lib/use-read-post";
 import { runFork, runPromise, startApp } from "@/lib/runtime";
 import { startTypingSender } from "@/lib/typing-sender";
-import {
-  createServer,
-  fetchServers,
-  fetchServerWithChannels,
-  serversAtom,
-} from "@/lib/servers-store";
+import { createServer, fetchServers, serversAtom } from "@/lib/servers-store";
 import { removeChannelState } from "@/lib/runelink-updates";
 import { useAppNavigation } from "@/lib/use-app-navigation";
 import { useOpenThread } from "@/lib/use-open-thread";
 import { isThreadOf } from "@/lib/thread-state";
-import { createThread, loadServerThreads } from "@/lib/threads-store";
+import { createThread, loadServerWithThreads } from "@/lib/threads-store";
 import { sameUserRef } from "@/lib/account-storage";
 import { useIsWideLayout } from "@/lib/use-wide-layout";
 import { fetchUserByRef, usersAtom, userName } from "@/lib/users-store";
@@ -140,8 +144,34 @@ function getTargetHost(serverHost: Host, activeHost: Host): Host | null {
   return serverHost === activeHost ? null : serverHost;
 }
 
+// How long the other servers wait for the open one and its messages to load
+const OPENING_SERVER_HEAD_START = "3 seconds";
+
 // The servers being loaded, which the effect that loads missing ones skips
 const pendingServerDetails = new Set<ResourceKey<ServerId>>();
+
+const untilServerSelected = (serverRef: ServerRef) =>
+  waitForAtom(navigationAtom, ({ selectedServerRef }) =>
+    sameResource(selectedServerRef, serverRef) ? Effect.void : undefined
+  );
+
+// Waits for the messages of the text channel that a route opens, if its server
+// has loaded, or for them to fail to load
+const untilMessagesLoaded = (route: AppRoute) =>
+  Effect.suspend(() => {
+    if (route.screen !== "channel") return Effect.void;
+    const channel = getState(serversAtom).serverWithChannelsByKey[
+      resourceKey(route.serverRef)
+    ]?.channels.find(({ id }) => id === route.channelId);
+    if (channel?.kind !== "text") return Effect.void;
+    const key = resourceKey(textChannelRefOf(channel));
+    return waitForAtom(messagesAtom, (state) =>
+      key in state.windowByTextChannelKey ||
+      (state.errorByTextChannelKey[key] ?? null) !== null
+        ? Effect.void
+        : undefined
+    );
+  });
 
 // Loads a server's channels and threads. A failure, such as on an unreachable
 // peer host, is recorded for the channel list rather than returned.
@@ -154,14 +184,7 @@ function loadServerDetails(
 ) {
   const key = resourceKey(serverRef);
   return Effect.sync(() => pendingServerDetails.add(key)).pipe(
-    Effect.andThen(fetchServerWithChannels(serverRef, beforeApplying)),
-    Effect.andThen(() =>
-      loadServerThreads(serverRef, beforeApplying).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Failed to load threads", error)
-        )
-      )
-    ),
+    Effect.andThen(loadServerWithThreads(serverRef, beforeApplying)),
     Effect.catch((error) =>
       Effect.logWarning("Failed to load server", error).pipe(
         Effect.andThen(
@@ -210,6 +233,7 @@ export function App() {
     getCurrentRoute,
     backOrReplace,
     leaveGoneThread,
+    offerToJoin,
     reconcileServers,
   } = useAppNavigation();
   const previousRouteRef = useRef(route);
@@ -394,14 +418,16 @@ export function App() {
 
     const account = activeAccount;
     const currentRoute = getCurrentRoute();
-    prefetchOpeningChannel(
-      account,
+    const openingRoute =
       currentRoute.screen === "auth"
         ? (authReturnRouteRef.current ?? currentRoute)
-        : currentRoute
-    );
+        : currentRoute;
+    prefetchOpeningChannel(account, openingRoute);
     const accountKey = `${account.name}@${account.host}`;
     let isCancelled = false;
+    const isOpening = (server: Server) =>
+      isServerRoute(openingRoute) &&
+      sameResource(server, openingRoute.serverRef);
 
     const loadSidebar = Effect.gen(function* () {
       const memberships = yield* fetchMembershipsByUser(account);
@@ -417,16 +443,54 @@ export function App() {
       // shown from its membership until it loads, so it doesn't keep the
       // others from being used. The servers are reconciled with the route
       // from the memberships once the load finishes.
+      const servers = memberships.map(({ server }) => server);
+      // Keeps the effect that loads missing servers from loading them sooner
+      for (const server of servers) {
+        pendingServerDetails.add(resourceKey(server));
+      }
+      // The open server and its messages load first, so that showing them
+      // doesn't wait behind the others, unless its host is slow to respond or
+      // another server is opened
+      const openingLoad = yield* Effect.forkChild(
+        Effect.forEach(
+          servers.filter(isOpening),
+          (server) =>
+            loadServerDetails(server, setServerErrorByKey, awaitReplyBatch),
+          { discard: true }
+        ),
+        { startImmediately: true }
+      );
+      const openingTurn = yield* Effect.forkChild(
+        Fiber.await(openingLoad).pipe(
+          Effect.andThen(untilMessagesLoaded(openingRoute)),
+          // Sending many requests would keep the page from showing them yet
+          Effect.andThen(Effect.sleep("100 millis")),
+          Effect.timeoutOption(OPENING_SERVER_HEAD_START)
+        ),
+        { startImmediately: true }
+      );
       yield* Effect.forEach(
-        memberships,
-        (membership) =>
-          loadServerDetails(
-            membership.server,
-            setServerErrorByKey,
-            awaitReplyBatch
+        servers.filter((server) => !isOpening(server)),
+        (server) =>
+          Effect.raceFirst(
+            Fiber.await(openingTurn),
+            untilServerSelected(server)
+          ).pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                isCancelled
+                  ? Effect.void
+                  : loadServerDetails(
+                      server,
+                      setServerErrorByKey,
+                      awaitReplyBatch
+                    )
+              )
+            )
           ),
         { concurrency: "unbounded", discard: true }
       );
+      yield* Fiber.join(openingLoad);
     });
 
     function startSidebarLoad() {
@@ -707,6 +771,17 @@ export function App() {
     selectedServerKey,
   ]);
 
+  // Without waiting for the servers that the user is in to load
+  const isRouteOutsideServers =
+    isServerRoute(route) &&
+    connectionStatus === "connected" &&
+    areMembershipsLoaded &&
+    !areMembershipsStale &&
+    !(resourceKey(route.serverRef) in hydratedServerByKey);
+  useEffect(() => {
+    if (isRouteOutsideServers) offerToJoin(hydratedServers);
+  }, [hydratedServers, isRouteOutsideServers, offerToJoin]);
+
   const selectedChannelId =
     selectedServerKey == null
       ? null
@@ -733,11 +808,13 @@ export function App() {
     : false;
   const canModerateSelectedMessages = canDeleteSelectedServer;
   // The servers stay loading until their load for the active account
-  // finishes, which can't start while the host is unreachable
+  // finishes, which can't start while the host is unreachable. Those that have
+  // loaded already show, as do all of them while they load again, such as after
+  // reconnecting.
   const hasLoadedServers = resolvedSidebarAccountKey === activeAccountKey;
   function getServersError() {
     if (hasLoadedServers) return sidebarError;
-    if (connectionStatus === "connected") return null;
+    if (connectionStatus === "connected" || areMembershipsLoaded) return null;
     return connectionError;
   }
 
@@ -1781,7 +1858,6 @@ export function App() {
       // which the route's query isn't for
       sameResource(route.serverRef, serverRefOf(selectedForum)) &&
       route.channelId === selectedForum.id &&
-      !isServersLoading &&
       serversError === null
     ) {
       return (
@@ -1803,7 +1879,6 @@ export function App() {
         />
       );
     }
-    // Also while the servers reload, as after reconnecting, to keep a draft
     if (selectedDocument) {
       return (
         <DocumentPane
@@ -1820,7 +1895,16 @@ export function App() {
       <MessagesPane
         conversation={conversation}
         targetMessageId={getTargetMessageId()}
-        isSidebarLoading={isDmView ? false : isServersLoading}
+        isSidebarLoading={
+          !isDmView &&
+          isServersLoading &&
+          conversation === null &&
+          // Until another server or channel may be selected instead
+          (selectedServer === null ||
+            (selectedServerError === null &&
+              !isThreadOpen &&
+              (isSelectedServerHydrating || selectedChannelId !== null)))
+        }
         sidebarError={isDmView ? null : serversError}
         emptyState={getEmptyState()}
         activeAccount={activeAccount}
@@ -1926,7 +2010,7 @@ export function App() {
                 isThreadOpen ? (selectedThread?.id ?? null) : null
               }
               selectedChannelIdByServerKey={selectedChannelIdByServerKey}
-              isLoading={isServersLoading}
+              isLoading={isServersLoading && !areMembershipsLoaded}
               error={serversError ?? selectedServerError}
               isSelectedServerHydrating={isSelectedServerHydrating}
               activeHost={activeAccount?.host ?? null}

@@ -224,6 +224,16 @@ export function Sidebar({
         selectUnreadCount(state, textChannelRefOf(dm_channel)) > 0
     )
   );
+  // The unread DMs, which show above the servers and would move them
+  const areUnreadDmsLoading = useAtomValue(
+    readPositionsAtom,
+    (state) =>
+      !state.isLoaded && Object.keys(state.summaryByTextChannelKey).length === 0
+  );
+  const areDmsLoading = useAtomValue(
+    dmChannelsAtom,
+    (state) => state.memberships === null && state.membershipsError === null
+  );
   const effectiveSelectedServerKey =
     pendingSelection?.serverKey ?? selectedServerKey;
   // A pending selection of no channel is kept, rather than showing the
@@ -378,13 +388,12 @@ export function Sidebar({
 
   function renderServerRail() {
     if (accountRailOnly) return null;
-    if (isLoading) {
-      return (
-        <div className="flex size-12 items-center justify-center rounded-2xl border border-sidebar-border bg-sidebar-accent text-sidebar-foreground/70">
-          <LoaderCircle className="size-4 animate-spin" />
-        </div>
-      );
-    }
+    const spinner = (
+      <div className="flex size-12 items-center justify-center rounded-2xl border border-sidebar-border bg-sidebar-accent text-sidebar-foreground/70">
+        <LoaderCircle className="size-4 animate-spin" />
+      </div>
+    );
+    if (isLoading) return spinner;
     if (servers.length === 0) {
       return (
         <div className="flex size-12 items-center justify-center rounded-2xl border border-dashed border-sidebar-border bg-sidebar-accent/60 text-sidebar-foreground/50">
@@ -392,7 +401,8 @@ export function Sidebar({
         </div>
       );
     }
-    return servers.map(({ server }, index) => {
+    const isAwaitingDms = areDmsLoading || areUnreadDmsLoading;
+    const rows = servers.map(({ server }, index) => {
       const serverKey = resourceKey(server);
       const isSelected = serverKey === effectiveSelectedServerKey;
 
@@ -444,6 +454,13 @@ export function Sidebar({
         </div>
       );
     });
+    // Rendered while hidden, so that the messages don't wait for it later
+    return (
+      <>
+        {isAwaitingDms ? spinner : null}
+        <div className={isAwaitingDms ? "hidden" : "contents"}>{rows}</div>
+      </>
+    );
   }
 
   return (
