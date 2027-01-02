@@ -1236,11 +1236,6 @@ export function MessagesPane({
         readMessage,
         messageWindow.before === null
       ) !== undefined;
-    // A channel that was never read opens at its newest messages, but a post
-    // at its first reply
-    if (!isFirstUnreadLoaded && readMessage === null && openPost === null) {
-      return;
-    }
     setScrollPosition(selectedChannelKey, { after: readMessage });
     hasRestoredScrollRef.current = false;
     // By time, as the read message may have been deleted
