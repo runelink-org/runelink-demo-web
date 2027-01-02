@@ -179,8 +179,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@runelink/sdk':
-        specifier: ^0.7.12
-        version: 0.7.12(effect@4.1.5)
+        specifier: ^0.7.13
+        version: 0.7.13(effect@4.1.5)
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
@@ -805,8 +805,8 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@runelink/sdk@0.7.12':
-    resolution: {integrity: sha512-eLcO+SmbH4sOMiLzFnRGQXG6MchOaH0mkcdJOm1sJgur6NPBScYTP2feA2qWFqqdsK0X4MwXEcK42bbTnITC6Q==}
+  '@runelink/sdk@0.7.13':
+    resolution: {integrity: sha512-rONN+n4SuNOhJXuhLyN2fG2SJqx6fIqaP57zEeoS0/n9KE43gXtLCef91qaIsRx+OzYT4C6mirQQPrjuVTXivg==}
     peerDependencies:
       effect: ^4.1.5
 
@@ -2835,7 +2835,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@runelink/sdk@0.7.12(effect@4.1.5)':
+  '@runelink/sdk@0.7.13(effect@4.1.5)':
     dependencies:
       effect: 4.1.5
 
