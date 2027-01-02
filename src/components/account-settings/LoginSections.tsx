@@ -530,21 +530,16 @@ function AccountRow({
       className="flex items-center gap-3 px-4 py-3"
     >
       <UserAvatar userRef={userRef} />
-      <div className="flex min-w-0 flex-1">
-        {onLogIn === undefined ? (
-          <UserLabel userRef={userRef} />
-        ) : (
-          <button
-            type="button"
-            className="min-w-0 cursor-pointer rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            aria-label={`Log in as ${name}`}
-            disabled={isLoggingIn}
-            onClick={onLogIn}
-          >
-            <UserLabel userRef={userRef} />
-          </button>
-        )}
-      </div>
+      <UserLabel
+        userRef={userRef}
+        nameButton={
+          onLogIn && {
+            "aria-label": `Log in as ${name}`,
+            disabled: isLoggingIn,
+            onClick: onLogIn,
+          }
+        }
+      />
       <UserActionsMenu
         contextMenu={contextMenu}
         // Like the menus of API tokens
