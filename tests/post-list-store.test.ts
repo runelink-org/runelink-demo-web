@@ -290,7 +290,10 @@ it("finds posts by the name that shows on them, and by username", () => {
 
 it("moving between posts keeps their order from when one was opened", () => {
   // Opened, and so read, post 3 still comes before post 1
-  const { previous, next } = postList.adjacentPosts(
+  const {
+    previous: [previous],
+    next: [next],
+  } = postList.adjacentPosts(
     threads,
     readPositions([2, 3, 4, 5]),
     names,
@@ -320,8 +323,8 @@ it("posts after the loaded pages have no known neighbors", () => {
       list,
       posts[n - 1]
     );
-  assert.equal(around(4).previous?.title, "Post 5");
-  assert.deepEqual(around(2), { previous: undefined, next: undefined });
+  assert.equal(around(4).previous[0]?.title, "Post 5");
+  assert.deepEqual(around(2), { previous: [], next: [] });
 });
 
 it.effect(

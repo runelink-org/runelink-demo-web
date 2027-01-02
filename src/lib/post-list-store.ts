@@ -278,10 +278,17 @@ export function listedPosts(
   ).map(({ thread }) => thread);
 }
 
+export type AdjacentPosts = {
+  previous: readonly ServerThread[];
+  next: readonly ServerThread[];
+};
+
+export const NO_ADJACENT_POSTS: AdjacentPosts = { previous: [], next: [] };
+
 /**
- * The posts before and after one in a forum's list, which needn't be in it,
- * as when filters leave it out. Neither is known for one after the loaded
- * pages.
+ * The posts before and after one in a forum's list, each nearest first. It
+ * needn't be in the list, as when filters leave it out. None are known for one
+ * after the loaded pages.
  */
 export function adjacentPosts(
   threads: ThreadsState,
@@ -290,7 +297,7 @@ export function adjacentPosts(
   channel: ChannelOfList,
   list: PostList,
   thread: ServerThread
-): { previous: ServerThread | undefined; next: ServerThread | undefined } {
+): AdjacentPosts {
   const { query } = list;
   const positions = list.openedReadPositions ?? readPositions;
   const posts = listedPosts(threads, positions, sources, channel, list);
@@ -301,14 +308,14 @@ export function adjacentPosts(
     threads.threadByKey[resourceKey(thread)] ?? thread
   );
   if (list.next !== null && compareInList(query, position, list.next) > 0) {
-    return { previous: undefined, next: undefined };
+    return NO_ADJACENT_POSTS;
   }
-  const others = posts.filter((post) => post.id !== thread.id);
-  const index = others.findIndex(
-    (post) => compareInList(query, positionOf(post), position) > 0
-  );
-  const after = index === -1 ? others.length : index;
-  return { previous: others[after - 1], next: others[after] };
+  const order = (post: ServerThread) =>
+    compareInList(query, positionOf(post), position);
+  return {
+    previous: Arr.reverse(posts.filter((post) => order(post) < 0)),
+    next: posts.filter((post) => order(post) > 0),
+  };
 }
 
 // Each first page started for a channel gets a new token, so that a page for
@@ -531,14 +538,14 @@ export const findNextPost = Effect.fn("PostList.findNext")(function* (
 ) {
   for (;;) {
     const list = postListOf(getState(postListsAtom), channel);
-    const { next } = adjacentPosts(
+    const next = adjacentPosts(
       getState(threadsAtom),
       getState(readPositionsAtom),
       getNameSources(),
       channel,
       list,
       thread
-    );
+    ).next.at(0);
     if (next !== undefined || list.next === null) return next;
     const failure = yield* loadPostPage(channel, "next");
     if (failure !== null) return yield* failure;
