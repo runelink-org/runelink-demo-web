@@ -39,19 +39,25 @@ import { DEFAULT_POST_LIST_QUERY } from "@/lib/post-list-query";
 import {
   isPostQuery,
   loadPostList,
+  loadPostPage,
   postListsAtom,
   setPostQuery,
 } from "@/lib/post-list-store";
-import { fetchPostStarter } from "@/lib/post-starters-store";
+import type { AdjacentPosts, PostList } from "@/lib/post-list-store";
+import { fetchPostStarter, postStartersAtom } from "@/lib/post-starters-store";
 import type { RequestEffect } from "@/lib/runelink-session";
 import { connectionAtom } from "@/lib/runelink-session";
 import { sameResource, userRefKey } from "@/lib/runelink-store-utils";
+import type { ForumServerChannel } from "@/lib/runelink-store-utils";
 import { runPromise } from "@/lib/runtime";
 import { serversAtom } from "@/lib/servers-store";
 import { isThreadOf, threadsAtom } from "@/lib/thread-state";
 import { isPost } from "@/lib/threads-store";
 
 const PREFETCH_DELAY_MS = 150;
+// A forum's next page loads once fewer posts than this follow the open one, so
+// that the posts on it have time to load too
+const NEXT_PAGE_DISTANCE = 5;
 
 function isConnectedToActiveAccount(): boolean {
   const account = authAtom.pipe(getState, getActiveAccount);
@@ -63,10 +69,19 @@ function isConnectedToActiveAccount(): boolean {
   );
 }
 
-function runInBackground(load: RequestEffect<void>): void {
+function runInBackground(load: RequestEffect<unknown>): void {
   if (!isConnectedToActiveAccount()) return;
   // Opening the row retries a failed background load.
   void runPromise(load.pipe(Effect.ignore));
+}
+
+// Changes with the account too, which can change without disconnecting
+function useConnectedAccountKey(): string | null {
+  return useAtomValue(connectionAtom, (connection) =>
+    connection.status === "connected" && connection.connectedAccount !== null
+      ? accountStorageKey(connection.connectedAccount)
+      : null
+  );
 }
 
 // Loads what a link opens once it's hovered or focused, returning its props
@@ -113,12 +128,7 @@ function useRowPrefetch(
   // How long the row stays on screen first
   onScreenDelayMs = 0
 ) {
-  // Changes with the account too, which can change without disconnecting
-  const connectedAccountKey = useAtomValue(connectionAtom, (connection) =>
-    connection.status === "connected" && connection.connectedAccount !== null
-      ? accountStorageKey(connection.connectedAccount)
-      : null
-  );
+  const connectedAccountKey = useConnectedAccountKey();
   const [isOnScreen, setIsOnScreen] = useState(false);
   const hoverProps = useHoverPrefetch(() => load(true), connectedAccountKey);
 
@@ -147,8 +157,8 @@ function useRowPrefetch(
   return { ref, ...hoverProps };
 }
 
-// Hovering loads the same as opening does, while a row on screen only loads
-// the latest messages.
+// Hovering, or opening a post next to it, loads the same as opening does, while
+// a row on screen only loads the latest messages.
 function loadMessages(
   textChannelRef: TextChannelRef,
   isHovered: boolean
@@ -169,7 +179,10 @@ function loadThread(
   const { host, starter_message_id: starterId } = thread;
   const load = loadMessages(textChannelRefOf(thread), isHovered);
   if (!isHovered || starterId === null || !isPost(thread)) return load;
-  const loadStarter = fetchPostStarter({ host, id: starterId });
+  const starterRef = { host, id: starterId };
+  // Opening it brings a loaded one up to date
+  if (resourceKey(starterRef) in getState(postStartersAtom)) return load;
+  const loadStarter = fetchPostStarter(starterRef);
   // The replies go on loading if the starter fails to
   return Effect.all([load, Effect.ignore(loadStarter)], {
     concurrency: "unbounded",
@@ -277,6 +290,40 @@ export function usePostPrefetch(thread: ServerThread) {
     // So that posts scrolled past in a long forum don't load
     PREFETCH_DELAY_MS
   );
+}
+
+/**
+ * Prefetches the two posts before and after an open one in its forum's list,
+ * and the list's next page once it's near.
+ */
+export function useAdjacentPostPrefetch(
+  channel: ForumServerChannel,
+  list: PostList,
+  { previous, next }: AdjacentPosts
+): void {
+  const connectedAccountKey = useConnectedAccountKey();
+  const posts = [...next.slice(0, 2), ...previous.slice(0, 2)];
+  const loadPosts = useEffectEvent(() => {
+    for (const post of posts) runInBackground(loadThread(post, true));
+  });
+  const postsKey = posts.map(resourceKey).join(" ");
+  useEffect(() => {
+    loadPosts();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Loads for other posts or another connection.
+  }, [postsKey, connectedAccountKey]);
+
+  // With none before it, the open post may be many pages past those loaded.
+  // Those pages, and one that failed, only load on going to the next post.
+  const isNextPageNeeded =
+    connectedAccountKey !== null &&
+    previous.length > 0 &&
+    next.length < NEXT_PAGE_DISTANCE &&
+    list.next !== null &&
+    !list.isLoading &&
+    list.error === null;
+  useEffect(() => {
+    if (isNextPageNeeded) runInBackground(loadPostPage(channel, "next"));
+  }, [channel, isNextPageNeeded]);
 }
 
 /**

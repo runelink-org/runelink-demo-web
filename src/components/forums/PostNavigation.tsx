@@ -7,8 +7,10 @@ import { useLayoutEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { threadOriginRoute } from "@/lib/app-route";
 import type { AppRoute } from "@/lib/app-route";
+import { useAdjacentPostPrefetch } from "@/lib/channel-prefetch";
 import { threadRoute } from "@/lib/conversation";
 import {
+  NO_ADJACENT_POSTS,
   adjacentPosts,
   findNextPost,
   isUnreadKnown,
@@ -52,7 +54,7 @@ export function PostNavigation({
   useLayoutEffect(() => {
     if (isKnown) keepPostOrder(channel);
   }, [channel, isKnown]);
-  const { previous, next } = adjacentPosts(
+  const adjacent = adjacentPosts(
     threads,
     readPositions,
     nameSources,
@@ -60,6 +62,14 @@ export function PostNavigation({
     list,
     thread
   );
+  // Every post sorts as unread until the read position is known
+  useAdjacentPostPrefetch(
+    channel,
+    list,
+    isKnown ? adjacent : NO_ADJACENT_POSTS
+  );
+  const previous = adjacent.previous.at(0);
+  const next = adjacent.next.at(0);
   const canFindNext = next !== undefined || list.next !== null;
 
   return (
